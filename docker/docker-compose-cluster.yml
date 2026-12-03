@@ -52,7 +52,6 @@ services:
       FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       FAQ_DB_USER: faq
       FAQ_DB_PASSWORD: faq123456
-      FAQ_MODE: LITE
       # 共享状态：多实例必须走 Redis
       FAQ_REDIS_HOST: redis
       FAQ_REDIS_PORT: "6379"
@@ -63,6 +62,10 @@ services:
       FAQ_TENANT_CACHE_TTL: 5s
       FAQ_ADMIN_TOKEN: local-admin-token
       FAQ_DEMO_APP_SECRET: demo-secret-please-change
+      # 凭据加密主密钥（64 位 hex）：配置后平台端才能签发/轮换接入凭据；留空则只能用配置文件凭据
+      FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
+      # 凭据缓存：轮换/停用的生效延迟，多实例下调小
+      FAQ_APP_CREDENTIAL_CACHE_TTL: 5s
       # 节点号 1（app2 覆盖为 2）；不配置时回退为「主机名-PID」，节点号不可预测
       FAQ_INSTANCE_ID: "1"
     expose:

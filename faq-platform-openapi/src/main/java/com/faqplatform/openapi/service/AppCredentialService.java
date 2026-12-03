@@ -1,0 +1,293 @@
+package com.faqplatform.openapi.service;
+
+import com.faqplatform.core.event.FaqAuditEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.openapi.config.OpenApiProperties;
+import com.faqplatform.openapi.support.AppCredentialStore;
+import com.faqplatform.openapi.support.AppSecretCipher;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+
+/**
+ * 接入应用凭据治理：平台端开通/改配额式地管理 appId 与密钥。
+ *
+ * <p>为什么密钥不落明文：一旦库被拖走，明文密钥等于所有接入方通行证。
+ * 这里用 {@link AppSecretCipher}（AES-256-GCM）加密后只存密文，主密钥只存在于部署环境变量。</p>
+ *
+ * <p>为什么 appId 不可改：appId 参与签名串，改了等于换一个应用；需要换标识就新建一个再停用旧的，
+ * 这样审计与历史调用日志都还能对上号。</p>
+ */
+public class AppCredentialService {
+
+    private static final Logger log = LoggerFactory.getLogger(AppCredentialService.class);
+
+    private static final Pattern APP_ID_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{1,63}$");
+
+    private static final int MIN_SECRET_LENGTH = 16;
+
+    private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, app_secret, "
+            + "app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app WHERE deleted = 0 ORDER BY id";
+
+    private static final String SQL_FIND = "SELECT id FROM tenant_app WHERE app_id = ? AND deleted = 0";
+
+    private static final String SQL_INSERT = "INSERT INTO tenant_app (tenant_id, app_id, app_secret_cipher, "
+            + "name, status, secret_rotated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))";
+
+    private static final String SQL_UPDATE = "UPDATE tenant_app SET tenant_id = ?, name = ?, status = ? WHERE app_id = ? AND deleted = 0";
+
+    private static final String SQL_ROTATE = "UPDATE tenant_app SET app_secret_cipher = ?, app_secret = NULL, "
+            + "secret_rotated_at = CURRENT_TIMESTAMP(3) WHERE app_id = ? AND deleted = 0";
+
+    private static final String SQL_DELETE = "UPDATE tenant_app SET deleted = 1 WHERE app_id = ? AND deleted = 0";
+
+    private final JdbcTemplate jdbc;
+
+    private final OpenApiProperties properties;
+
+    private final AppSecretCipher cipher;
+
+    private final TenantGuard tenantGuard;
+
+    private final AppCredentialStore store;
+
+    private final ApplicationEventPublisher eventPublisher;
+
+    public AppCredentialService(JdbcTemplate jdbc, OpenApiProperties properties, AppSecretCipher cipher,
+                                TenantGuard tenantGuard, AppCredentialStore store,
+                                ApplicationEventPublisher eventPublisher) {
+        this.jdbc = jdbc;
+        this.properties = properties;
+        this.cipher = cipher;
+        this.tenantGuard = tenantGuard;
+        this.store = store;
+        this.eventPublisher = eventPublisher;
+    }
+
+    /** 数据库应用与配置文件应用的合并视图，密钥一律掩码。 */
+    public List<AppView> list() {
+        Map<String, AppView> merged = new LinkedHashMap<>();
+        for (Map<String, Object> row : jdbc.queryForList(SQL_LIST)) {
+            String appId = String.valueOf(row.get("app_id"));
+            merged.put(appId, new AppView(appId,
+                    toLong(row.get("tenant_id")),
+                    row.get("name") == null ? null : row.get("name").toString(),
+                    row.get("status") == null ? null : row.get("status").toString(),
+                    maskedSecret(row),
+                    "DB",
+                    toInstant(row.get("secret_rotated_at"))));
+        }
+        for (OpenApiProperties.AppCredential app : properties.apps()) {
+            merged.putIfAbsent(app.appId(), new AppView(app.appId(), app.tenantId(), null, "ENABLED",
+                    mask(app.appSecret()), "CONFIG", null));
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    public AppView create(CreateCommand command, String operator) {
+        String appId = normalizeAppId(command.appId());
+        String secret = requireSecret(command.secret());
+        requireCipherConfigured();
+        if (properties.find(appId).isPresent()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "appId " + appId + " 由配置文件 faq.openapi.apps 管理，不能在平台端重复创建");
+        }
+        if (!jdbc.queryForList(SQL_FIND, appId).isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 已存在");
+        }
+        requireActiveTenant(command.tenantId());
+        jdbc.update(SQL_INSERT, command.tenantId(), appId, cipher.encrypt(secret),
+                command.name(), command.enabled() ? "ENABLED" : "DISABLED");
+        store.invalidate(appId);
+        publish("APP_CREATE", appId, command.tenantId(),
+                "name=" + nullToDash(command.name()) + ", status=" + (command.enabled() ? "ENABLED" : "DISABLED"),
+                operator);
+        log.info("平台端创建接入应用：appId={}, tenantId={}, operator={}", appId, command.tenantId(), operator);
+        return findView(appId);
+    }
+
+    /** 更新元信息（租户、名称、启停）；密钥轮换走独立分支，避免"改个名字顺手把密钥清空"。 */
+    public AppView update(String rawAppId, UpdateCommand command, String operator) {
+        String appId = normalizeAppId(rawAppId);
+        Map<String, Object> current = requireDbApp(appId);
+        Long tenantId = command.tenantId() != null ? command.tenantId() : toLong(current.get("tenant_id"));
+        if (command.tenantId() != null) {
+            requireActiveTenant(tenantId);
+        }
+        String name = command.name() != null ? command.name() : null;
+        String status = command.enabled() != null ? (command.enabled() ? "ENABLED" : "DISABLED") : null;
+        jdbc.update(SQL_UPDATE,
+                tenantId,
+                name == null ? (current.get("name") == null ? null : current.get("name").toString()) : name,
+                status == null ? String.valueOf(current.get("status")) : status,
+                appId);
+        boolean rotated = command.secret() != null && !command.secret().isBlank();
+        if (rotated) {
+            requireCipherConfigured();
+            jdbc.update(SQL_ROTATE, cipher.encrypt(requireSecret(command.secret())), appId);
+        }
+        store.invalidate(appId);
+        publish("APP_UPDATE", appId, tenantId,
+                "status=" + (status == null ? String.valueOf(current.get("status")) : status)
+                        + (rotated ? ", secret=rotated" : ""),
+                operator);
+        return findView(appId);
+    }
+
+    /** 软删：保留行以便审计与历史调用日志仍能解析 appId。 */
+    public void delete(String rawAppId, String operator) {
+        String appId = normalizeAppId(rawAppId);
+        Long tenantId = currentTenant(appId);
+        int changed = jdbc.update(SQL_DELETE, appId);
+        if (changed == 0) {
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        store.invalidate(appId);
+        publish("APP_DELETE", appId, tenantId, "deleted=1", operator);
+        log.info("平台端删除接入应用：appId={}, operator={}", appId, operator);
+    }
+
+    /** 手动失效缓存：多实例下其余实例仍需等 TTL。 */
+    public void invalidate(String rawAppId) {
+        store.invalidate(normalizeAppId(rawAppId));
+    }
+
+    private AppView findView(String appId) {
+        return list().stream().filter(view -> view.appId().equals(appId)).findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId));
+    }
+
+    /** 取数据库里的应用行；不在库里时区分「由配置管理」与「不存在」，给出不同的错误文案。 */
+    private Map<String, Object> requireDbApp(String appId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT tenant_id, name, status FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
+        if (rows.isEmpty()) {
+            if (properties.find(appId).isPresent()) {
+                throw new BizException(ErrorCode.PARAM_INVALID,
+                        "appId " + appId + " 由配置文件管理，平台端不能修改");
+            }
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        return rows.get(0);
+    }
+
+    private void requireActiveTenant(Long tenantId) {
+        if (tenantId == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "tenantId 不能为空");
+        }
+        if (tenantGuard != null) {
+            tenantGuard.requireActive(tenantId);
+        }
+    }
+
+    private void requireCipherConfigured() {
+        if (cipher == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "未配置 FAQ_APP_SECRET_KEY（64 位十六进制），无法加密存储应用密钥");
+        }
+    }
+
+    private String requireSecret(String secret) {
+        if (secret == null || secret.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "appSecret 不能为空");
+        }
+        if (secret.length() < MIN_SECRET_LENGTH) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "appSecret 长度不能少于 " + MIN_SECRET_LENGTH + " 位");
+        }
+        return secret;
+    }
+
+    private String normalizeAppId(String rawAppId) {
+        String appId = rawAppId == null ? null : rawAppId.trim();
+        if (appId == null || !APP_ID_PATTERN.matcher(appId).matches()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "appId 只能是小写字母、数字与中划线，长度 2-64，且以字母或数字开头");
+        }
+        return appId;
+    }
+
+    private Long currentTenant(String appId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT tenant_id FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
+        return rows.isEmpty() ? null : toLong(rows.get(0).get("tenant_id"));
+    }
+
+    private void publish(String action, String appId, Long tenantId, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action, "app:" + appId, detail, operator));
+    }
+
+    /** 列表展示用：密文行只回一个标记，明文行回掩码；任何情况下都不解密。 */
+    private String maskedSecret(Map<String, Object> row) {
+        Object cipherValue = row.get("app_secret_cipher");
+        if (cipherValue != null && AppSecretCipher.isCipher(cipherValue.toString())) {
+            return "v1:cipher";
+        }
+        Object plain = row.get("app_secret");
+        return mask(plain == null ? null : plain.toString());
+    }
+
+    private static String mask(String secret) {
+        if (secret == null || secret.isBlank()) {
+            return "未配置";
+        }
+        if (secret.length() <= 8) {
+            return "****";
+        }
+        return secret.substring(0, 4) + "****" + secret.substring(secret.length() - 4);
+    }
+
+    private static Long toLong(Object value) {
+        return value instanceof Number number ? number.longValue() : null;
+    }
+
+    private static Instant toInstant(Object value) {
+        return value instanceof Timestamp timestamp ? timestamp.toInstant() : null;
+    }
+
+    private static String nullToDash(String value) {
+        return value == null || value.isBlank() ? "-" : value;
+    }
+
+    /**
+     * @param appId    应用标识：小写字母/数字/中划线，2-64 位
+     * @param tenantId 绑定租户
+     * @param name     应用名称，可空
+     * @param secret   签名密钥明文，≥16 位
+     * @param enabled  是否立即启用
+     */
+    public record CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled) {
+    }
+
+    /**
+     * @param tenantId 新租户，null 表示不改
+     * @param name     新名称，null 表示不改
+     * @param enabled  启停，null 表示不改
+     * @param secret   新密钥，null/空表示不轮换
+     */
+    public record UpdateCommand(Long tenantId, String name, Boolean enabled, String secret) {
+    }
+
+    /**
+     * @param appId         应用标识
+     * @param tenantId      绑定租户
+     * @param name          应用名称
+     * @param status        ENABLED / DISABLED
+     * @param secretMasked  掩码后的密钥，密文行固定显示 v1:cipher
+     * @param source        凭据来源：DB / CONFIG
+     * @param secretRotatedAt 最近一次密钥轮换时间
+     */
+    public record AppView(String appId, Long tenantId, String name, String status,
+                          String secretMasked, String source, Instant secretRotatedAt) {
+    }
+}

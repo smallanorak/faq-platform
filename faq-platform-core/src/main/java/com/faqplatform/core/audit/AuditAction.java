@@ -20,7 +20,13 @@ public enum AuditAction {
     FAQ_IMPORT,
     CATEGORY_CREATE,
     CATEGORY_UPDATE,
-    CATEGORY_DELETE;
+    CATEGORY_DELETE,
+    /** 平台端签发接入方凭据 */
+    APP_CREATE,
+    /** 平台端修改接入应用或轮换密钥 */
+    APP_UPDATE,
+    /** 平台端删除接入应用 */
+    APP_DELETE;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

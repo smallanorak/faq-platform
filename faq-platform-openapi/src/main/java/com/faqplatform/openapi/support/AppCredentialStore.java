@@ -1,0 +1,191 @@
+package com.faqplatform.openapi.support;
+
+import com.faqplatform.openapi.config.OpenApiProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 应用凭据解析：表优先、配置文件兜底，带进程内 TTL 缓存。
+ *
+ * <p>优先级为什么是「表优先」：平台端的 {@code /api/v1/platform/app} 是运维主路径，
+ * 建完/停用后必须立即（或一个 TTL 内）生效；配置文件里的凭据只服务本地开发与遗留部署。
+ * 若反过来，运维在平台端停用一个应用，会被 yml 里的同一 appId 悄悄"复活"，这是最危险的失效模式。</p>
+ *
+ * <p>缓存语义：只缓存「命中」与「表内已停用」两种结果，表内查不到不缓存——
+ * 新建应用要能立刻用，不能被一次 miss 挡住 60 秒。命中缓存的代价是停用/轮换最长延迟一个 TTL，
+ * 与租户缓存（{@code faq.tenant.cache-ttl}）保持一致的心智模型。</p>
+ */
+public class AppCredentialStore implements AppCredentialResolver {
+
+    private static final Logger log = LoggerFactory.getLogger(AppCredentialStore.class);
+
+    private static final String SQL_FIND = "SELECT tenant_id, app_secret, app_secret_cipher, status "
+            + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
+
+    private final JdbcTemplate jdbc;
+
+    private final OpenApiProperties properties;
+
+    /** 主密钥未配置时为 null：此时只能使用配置文件里的凭据，表内密文一律按不可用处理。 */
+    private final AppSecretCipher cipher;
+
+    private final long cacheTtlMillis;
+
+    private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
+
+    /** 明文密钥只告警一次，避免每次请求刷日志。 */
+    private final Set<String> plaintextWarned = ConcurrentHashMap.newKeySet();
+
+    public AppCredentialStore(JdbcTemplate jdbc, OpenApiProperties properties,
+                              AppSecretCipher cipher, long cacheTtlMillis) {
+        this.jdbc = jdbc;
+        this.properties = properties;
+        this.cipher = cipher;
+        this.cacheTtlMillis = Math.max(cacheTtlMillis, 0L);
+    }
+
+    @Override
+    public Optional<OpenApiProperties.AppCredential> resolve(String appId) {
+        if (appId == null || appId.isBlank()) {
+            return Optional.empty();
+        }
+        String key = appId.trim();
+        long now = System.currentTimeMillis();
+        CacheEntry cached = cache.get(key);
+        if (cached != null && cached.expireAt() > now) {
+            return cached.credential();
+        }
+
+        DbResult result = loadFromDb(key);
+        switch (result.status()) {
+            case OK -> {
+                cache.put(key, new CacheEntry(Optional.of(result.credential()), now + cacheTtlMillis));
+                return Optional.of(result.credential());
+            }
+            case DISABLED -> {
+                // 表里明确停用：不回落配置，否则配置里的同名 appId 会把停用状态覆盖掉
+                cache.put(key, new CacheEntry(Optional.empty(), now + cacheTtlMillis));
+                return Optional.empty();
+            }
+            case MISS -> {
+                cache.remove(key);
+                return properties.find(key);
+            }
+            default -> {
+                return Optional.empty();
+            }
+        }
+    }
+
+    /** 失效单个应用缓存：平台端写入后立即调用，不依赖 TTL。 */
+    public void invalidate(String appId) {
+        if (appId != null) {
+            cache.remove(appId.trim());
+        }
+    }
+
+    /** 全量失效：密钥轮换或排障时使用。 */
+    public void invalidateAll() {
+        cache.clear();
+    }
+
+    private DbResult loadFromDb(String appId) {
+        List<Map<String, Object>> rows;
+        try {
+            rows = jdbc.queryForList(SQL_FIND, appId);
+        } catch (RuntimeException ex) {
+            // 数据库不可用时不阻断鉴权：回落配置文件，保证本地开发与应急场景仍可调用
+            log.warn("读取 tenant_app 失败，本次鉴权回退配置文件凭据：appId={}, cause={}", appId, ex.toString());
+            return DbResult.miss();
+        }
+        if (rows.isEmpty()) {
+            return DbResult.miss();
+        }
+        Map<String, Object> row = rows.get(0);
+        String status = row.get("status") == null ? "" : row.get("status").toString();
+        if (!"ENABLED".equalsIgnoreCase(status)) {
+            return DbResult.disabled();
+        }
+        Object tenantIdValue = row.get("tenant_id");
+        if (!(tenantIdValue instanceof Number tenantIdNumber)) {
+            log.error("tenant_app.app_id={} 的 tenant_id 非法，该应用视为不可用", appId);
+            return DbResult.disabled();
+        }
+        String secret = resolveSecret(appId, row);
+        if (secret == null) {
+            return DbResult.disabled();
+        }
+        return DbResult.ok(new OpenApiProperties.AppCredential(appId, secret, tenantIdNumber.longValue()));
+    }
+
+    /**
+     * 密文优先、明文兼容。
+     * <p>明文分支只用于 V7 之前已入库的历史行：解不开或缺失都会让该应用不可用，
+     * 绝不会"解不开就当空密钥放过去"。</p>
+     */
+    private String resolveSecret(String appId, Map<String, Object> row) {
+        Object cipherValue = row.get("app_secret_cipher");
+        String storedCipher = cipherValue == null ? null : cipherValue.toString();
+        if (AppSecretCipher.isCipher(storedCipher)) {
+            if (cipher == null) {
+                log.error("tenant_app.app_id={} 存的是密文，但未配置 FAQ_APP_SECRET_KEY，无法解密；"
+                        + "该应用在补齐主密钥前不可用", appId);
+                return null;
+            }
+            try {
+                return cipher.decrypt(storedCipher);
+            } catch (IllegalArgumentException ex) {
+                log.error("tenant_app.app_id={} 密钥解密失败（主密钥不匹配或密文被篡改），该应用视为不可用", appId);
+                return null;
+            }
+        }
+        Object plainValue = row.get("app_secret");
+        String plain = plainValue == null ? null : plainValue.toString();
+        if (plain == null || plain.isBlank()) {
+            log.error("tenant_app.app_id={} 既没有密文也没有明文密钥，该应用不可用", appId);
+            return null;
+        }
+        if (plaintextWarned.add(appId)) {
+            log.warn("tenant_app.app_id={} 仍在使用明文密钥，请通过平台端 PUT /api/v1/platform/app/{} 轮换一次以转成密文",
+                    appId, appId);
+        }
+        return plain;
+    }
+
+    private enum Status {
+        OK, DISABLED, MISS
+    }
+
+    /**
+     * @param status     表内状态
+     * @param credential 仅 {@link Status#OK} 时有值
+     */
+    private record DbResult(Status status, OpenApiProperties.AppCredential credential) {
+
+        static DbResult ok(OpenApiProperties.AppCredential credential) {
+            return new DbResult(Status.OK, credential);
+        }
+
+        static DbResult disabled() {
+            return new DbResult(Status.DISABLED, null);
+        }
+
+        static DbResult miss() {
+            return new DbResult(Status.MISS, null);
+        }
+    }
+
+    /**
+     * @param credential 命中时为凭据，停用/不可用时为 empty
+     * @param expireAt   过期时间戳（毫秒）
+     */
+    private record CacheEntry(Optional<OpenApiProperties.AppCredential> credential, long expireAt) {
+    }
+}

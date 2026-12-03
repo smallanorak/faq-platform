@@ -27,6 +27,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- 凭据入库：JdbcTemplate 直接读写 tenant_app，与租户模块保持同一套访问方式 -->
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-jdbc</artifactId>
+        </dependency>
         <!-- 源码级可选：只有 server 引入 redis starter 时才会装配 RedisNonceStore / RedisTenantRateLimiter -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

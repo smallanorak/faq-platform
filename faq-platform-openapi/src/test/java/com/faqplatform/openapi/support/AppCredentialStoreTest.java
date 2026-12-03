@@ -1,0 +1,120 @@
+package com.faqplatform.openapi.support;
+
+import com.faqplatform.openapi.config.OpenApiProperties;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 凭据解析：表优先、配置兜底、停用不回退、缓存与失效。
+ */
+class AppCredentialStoreTest {
+
+    private static final String KEY_HEX = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    private final AppSecretCipher cipher = AppSecretCipher.fromHex(KEY_HEX).orElseThrow();
+
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+
+    private final OpenApiProperties properties = new OpenApiProperties(
+            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L)),
+            300, Duration.ofMinutes(5), 20, "memory",
+            "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
+
+    @Test
+    void databaseCredentialWins() {
+        when(jdbc.queryForList(anyString(), eq("db-app")))
+                .thenReturn(List.of(row(2L, null, cipher.encrypt("db-secret"), "ENABLED")));
+        AppCredentialStore store = store(cipher);
+
+        Optional<OpenApiProperties.AppCredential> found = store.resolve("db-app");
+
+        assertTrue(found.isPresent());
+        assertEquals(2L, found.get().tenantId());
+        assertEquals("db-secret", found.get().appSecret(), "密文必须被解开后再参与验签");
+    }
+
+    @Test
+    void disabledInDatabaseDoesNotFallBackToConfig() {
+        Map<String, Object> disabled = row(1L, null, cipher.encrypt("config-secret"), "DISABLED");
+        when(jdbc.queryForList(anyString(), eq("config-app"))).thenReturn(List.of(disabled));
+        AppCredentialStore store = store(cipher);
+
+        assertTrue(store.resolve("config-app").isEmpty(),
+                "表里明确停用后，不能被配置文件里的同名 appId 复活");
+    }
+
+    @Test
+    void missingInDatabaseFallsBackToConfig() {
+        when(jdbc.queryForList(anyString(), eq("config-app"))).thenReturn(List.of());
+        AppCredentialStore store = store(cipher);
+
+        Optional<OpenApiProperties.AppCredential> found = store.resolve("config-app");
+
+        assertTrue(found.isPresent());
+        assertEquals("config-secret", found.get().appSecret());
+    }
+
+    @Test
+    void cipherRowWithoutMasterKeyIsUnavailable() {
+        when(jdbc.queryForList(anyString(), eq("db-app")))
+                .thenReturn(List.of(row(2L, null, cipher.encrypt("db-secret"), "ENABLED")));
+        AppCredentialStore store = store(null);
+
+        assertTrue(store.resolve("db-app").isEmpty(), "没有主密钥就不能假装能解密密文");
+    }
+
+    @Test
+    void legacyPlaintextRowStillWorks() {
+        when(jdbc.queryForList(anyString(), eq("legacy")))
+                .thenReturn(List.of(row(3L, "legacy-secret", null, "ENABLED")));
+        AppCredentialStore store = store(cipher);
+
+        Optional<OpenApiProperties.AppCredential> found = store.resolve("legacy");
+
+        assertTrue(found.isPresent());
+        assertEquals("legacy-secret", found.get().appSecret(), "V7 之前的历史明文行要能继续用，轮换后再转密文");
+    }
+
+    @Test
+    void hitIsCachedUntilInvalidated() {
+        when(jdbc.queryForList(anyString(), eq("db-app")))
+                .thenReturn(List.of(row(2L, null, cipher.encrypt("db-secret"), "ENABLED")));
+        AppCredentialStore store = store(cipher);
+
+        store.resolve("db-app");
+        store.resolve("db-app");
+        verify(jdbc, times(1)).queryForList(anyString(), eq("db-app"));
+
+        store.invalidate("db-app");
+        store.resolve("db-app");
+        verify(jdbc, times(2)).queryForList(anyString(), eq("db-app"));
+    }
+
+    private AppCredentialStore store(AppSecretCipher cipherOrNull) {
+        return new AppCredentialStore(jdbc, properties, cipherOrNull, Duration.ofMinutes(1).toMillis());
+    }
+
+    private Map<String, Object> row(Long tenantId, String plainSecret, String cipherText, String status) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("tenant_id", tenantId);
+        row.put("app_secret", plainSecret);
+        row.put("app_secret_cipher", cipherText);
+        row.put("status", status);
+        return row;
+    }
+}

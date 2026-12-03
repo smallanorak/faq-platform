@@ -2,6 +2,10 @@ package com.faqplatform.openapi.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.openapi.service.AppCredentialService;
+import com.faqplatform.openapi.support.AppCredentialResolver;
+import com.faqplatform.openapi.support.AppCredentialStore;
+import com.faqplatform.openapi.support.AppSecretCipher;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
 import com.faqplatform.openapi.support.InMemoryTenantRateLimiter;
 import com.faqplatform.openapi.support.NonceStore;
@@ -15,22 +19,33 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import javax.sql.DataSource;
+import java.time.Duration;
 
 /**
  * 开放接口自动装配：签名过滤器 order=10，限流过滤器 order=15（均在租户过滤器之后）。
  * <p>防重放与限流默认进程内实现；多实例部署设置 {@code faq.openapi.store=redis} 切换为 Redis 共享实现。</p>
+ * <p>凭据来源：有数据源且配置了 {@code faq.openapi.secret-key} 时「表优先、配置兜底」，
+ * 否则退化为只读配置文件——本地开发与无库场景保持原有行为。</p>
  */
-@AutoConfiguration(after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class})
+@AutoConfiguration(after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class,
+        DataSourceAutoConfiguration.class})
 @EnableConfigurationProperties(OpenApiProperties.class)
 public class OpenApiAutoConfiguration {
 
@@ -95,15 +110,64 @@ public class OpenApiAutoConfiguration {
         }
     }
 
+    /**
+     * 凭据存储：表优先、配置兜底。只有存在数据源时才装配；否则签名过滤器直接用配置文件凭据。
+     */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public AppCredentialStore appCredentialStore(DataSource dataSource, OpenApiProperties properties,
+                                                 @Value("${faq.openapi.secret-key:}") String secretKey,
+                                                 @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
+        AppSecretCipher cipher = resolveCipher(secretKey);
+        return new AppCredentialStore(new JdbcTemplate(dataSource), properties, cipher, cacheTtl.toMillis());
+    }
+
+    /**
+     * 平台端凭据治理服务：只在有库时可用（凭据要落库，没有库就没得管）。
+     */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public AppCredentialService appCredentialService(DataSource dataSource, OpenApiProperties properties,
+                                                     AppCredentialStore store,
+                                                     ObjectProvider<TenantGuard> tenantGuard,
+                                                     ApplicationEventPublisher eventPublisher,
+                                                     @Value("${faq.openapi.secret-key:}") String secretKey) {
+        return new AppCredentialService(new JdbcTemplate(dataSource), properties, resolveCipher(secretKey),
+                tenantGuard.getIfAvailable(), store, eventPublisher);
+    }
+
+    /**
+     * 主密钥解析：未配置返回 null（表内密文一律不可用，但仍可用配置凭据）；
+     * 配置了但格式不对直接抛异常——把"密钥写错"暴露在启动阶段，而不是等到第一个接入方验签失败。
+     */
+    private AppSecretCipher resolveCipher(String secretKey) {
+        try {
+            AppSecretCipher cipher = AppSecretCipher.fromHex(secretKey).orElse(null);
+            if (cipher == null) {
+                log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），"
+                        + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");
+            }
+            return cipher;
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(ex.getMessage()
+                    + "；生成方式：openssl rand -hex 32", ex);
+        }
+    }
+
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     public FilterRegistrationBean<Filter> openApiSignatureFilter(OpenApiProperties properties,
+                                                                 ObjectProvider<AppCredentialResolver> resolverProvider,
                                                                  NonceStore nonceStore,
                                                                  ObjectProvider<TenantGuard> tenantGuard,
                                                                  ObjectMapper objectMapper) {
         warnWeakSecrets(properties);
+        // 没有数据源时退化为「只读配置文件」，与 V7 之前的行为完全一致
+        AppCredentialResolver resolver = resolverProvider.getIfAvailable(() -> properties::find);
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
-        registration.setFilter(new OpenApiSignatureFilter(properties, nonceStore,
+        registration.setFilter(new OpenApiSignatureFilter(properties, resolver, nonceStore,
                 tenantGuard.getIfAvailable(), objectMapper));
         registration.addUrlPatterns("/openapi/*");
         registration.setName("openApiSignatureFilter");

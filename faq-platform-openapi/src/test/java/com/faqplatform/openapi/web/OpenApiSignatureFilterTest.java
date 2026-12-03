@@ -35,11 +35,12 @@ class OpenApiSignatureFilterTest {
     private static final String PATH = "/openapi/v1/qa/ask";
 
     private final NonceStore nonceStore = new InMemoryNonceStore();
-    private final OpenApiSignatureFilter filter = new OpenApiSignatureFilter(
+    private final OpenApiProperties properties =
             new OpenApiProperties(List.of(new OpenApiProperties.AppCredential(APP_ID, SECRET, 1L)),
                     300, Duration.ofMinutes(5), 20, "memory",
-                    "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature"),
-            nonceStore, null, new ObjectMapper());
+                    "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
+    private final OpenApiSignatureFilter filter = new OpenApiSignatureFilter(
+            properties, appId -> properties.find(appId), nonceStore, null, new ObjectMapper());
 
     @AfterEach
     void clearContext() {

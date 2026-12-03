@@ -10,6 +10,7 @@ import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
+import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.NonceStore;
 import com.faqplatform.openapi.support.SignatureVerifier;
 import jakarta.servlet.FilterChain;
@@ -28,19 +29,27 @@ import java.util.Locale;
 /**
  * 开放接口签名过滤器：验签 -> 时间戳校验 -> 防重放 -> 写入租户上下文。
  * <p>租户身份只取自凭据，忽略任何外部传入的租户头。</p>
+ * <p>凭据来源抽象为 {@link AppCredentialResolver}：默认实现「表优先、配置兜底」，
+ * 过滤器本身不感知凭据存在哪，便于单测与后续换成配置中心。</p>
  */
 public class OpenApiSignatureFilter extends OncePerRequestFilter {
 
     private static final String TRACE_KEY = "traceId";
 
     private final OpenApiProperties properties;
+
+    private final AppCredentialResolver credentialResolver;
+
     private final NonceStore nonceStore;
+
     private final TenantGuard tenantGuard;
+
     private final ObjectMapper objectMapper;
 
-    public OpenApiSignatureFilter(OpenApiProperties properties, NonceStore nonceStore,
-                                  TenantGuard tenantGuard, ObjectMapper objectMapper) {
+    public OpenApiSignatureFilter(OpenApiProperties properties, AppCredentialResolver credentialResolver,
+                                  NonceStore nonceStore, TenantGuard tenantGuard, ObjectMapper objectMapper) {
         this.properties = properties;
+        this.credentialResolver = credentialResolver;
         this.nonceStore = nonceStore;
         this.tenantGuard = tenantGuard;
         this.objectMapper = objectMapper;
@@ -88,7 +97,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        OpenApiProperties.AppCredential credential = properties.find(appId.trim()).orElse(null);
+        OpenApiProperties.AppCredential credential = credentialResolver.resolve(appId.trim()).orElse(null);
         if (credential == null) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用不存在或未启用");
             return;
