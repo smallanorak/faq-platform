@@ -26,5 +26,8 @@ WORKDIR /app
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="-Xms256m -Xmx512m"
 COPY --from=build /build/faq-platform-server/target/faq-platform-server.jar /app/app.jar
+# 分发镜像时一并带上许可文本（Apache-2.0 第 4(a) 条要求随分发提供 LICENSE）
+COPY --from=build /build/LICENSE /app/LICENSE
+COPY --from=build /build/NOTICE /app/NOTICE
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]

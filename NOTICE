@@ -1,0 +1,36 @@
+faq-platform
+Copyright 2026 faq-platform contributors
+
+This product is licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full text.
+
+-------------------------------------------------------------------------------
+Third-party components
+
+This product depends on open-source libraries. The principal ones are listed
+below; the authoritative list is the dependency tree of each module's pom.xml
+(`mvn dependency:tree`).
+
+  - Spring Boot, Spring Framework, Spring Data Redis .......... Apache-2.0
+  - HikariCP ................................................. Apache-2.0
+  - Flyway (flyway-core, flyway-mysql) ....................... Apache-2.0
+  - Hibernate Validator ...................................... Apache-2.0
+  - Jackson (databind, jsr310) ............................... Apache-2.0
+  - springdoc-openapi ........................................ Apache-2.0
+  - Lettuce (Redis client) ................................... Apache-2.0
+  - SLF4J .................................................... MIT
+  - Logback .................................................. EPL-1.0 / LGPL-2.1
+
+NOTE ON MySQL CONNECTOR/J
+
+  MySQL Connector/J is distributed under the GNU General Public License v2
+  with the Universal FOSS Exception. Using it in an application served over
+  a network (SaaS) does not by itself trigger GPL obligations, but
+  redistributing it inside a container image or a packaged distribution
+  does require compliance with its license terms, or replacing it with a
+  driver under a permissive license. Review this with your legal team before
+  shipping the image to third parties.
+
+MySQL Connector/J is a runtime dependency of faq-platform-server and is
+listed here for attribution purposes only; it is not part of this project's
+source code.

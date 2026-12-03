@@ -1,5 +1,8 @@
 # FAQ Platform
 
+[![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 **多租户可插拔式 FAQ 智能问答中台。**
 
 不是又一个智能客服页面，而是给 SAP、ERP、OA、工控、运维系统统一供给问答能力的底座：租户强隔离、SPI 全链路可插拔、Lite 模式零外部依赖即可跑。
@@ -315,4 +318,10 @@ curl http://localhost:8080/actuator/health
 
 ## License
 
-待定（建议 Apache-2.0）。
+[Apache License 2.0](LICENSE)。第三方组件与 MySQL Connector/J 的许可注意事项见 [NOTICE](NOTICE)。
+
+## 质量门禁
+
+`.github/workflows/build.yml`：推送到 `main` 与 PR 都执行 `mvn -B verify`（当前 72 个用例），仅推送到 `main` 时额外构建镜像并做 `java -version` 冒烟。测试全部是单元测试，不依赖外部 MySQL / Redis，因此 CI 中没有 service 容器。
+
+覆盖率统计（JaCoCo）尚未接入：需要先统一插件版本并在本地与 CI 同时可复现，避免引入一个本地离线构建跑不了的插件。

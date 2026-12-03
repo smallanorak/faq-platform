@@ -1,0 +1,27 @@
+# 构建上下文是仓库根（compose 里 context: ..），这里排除掉与镜像无关的内容，
+# 避免 COPY . . 把构建产物、版本库、本地 IDE 配置和日志打进构建层。
+
+# 版本库与 CI
+.git
+.gitignore
+.github
+
+# 本地 IDE
+.idea
+.vscode
+*.iml
+
+# 构建产物（Maven 侧会在镜像内重新编译）
+**/target
+
+# 文档与本地契约材料
+docs
+
+# 本地运行日志与临时文件
+*.log
+*.err
+run*
+
+# 系统文件
+.DS_Store
+Thumbs.db
