@@ -66,6 +66,8 @@ services:
       FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
       # 凭据缓存：轮换/停用的生效延迟，多实例下调小
       FAQ_APP_CREDENTIAL_CACHE_TTL: 5s
+      # 管理台页面开关：生产默认关闭时对外不可见
+      FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-true}
       # 节点号 1（app2 覆盖为 2）；不配置时回退为「主机名-PID」，节点号不可预测
       FAQ_INSTANCE_ID: "1"
     expose:

@@ -58,6 +58,9 @@ springdoc:
   default-produces-media-type: application/json
 
 faq:
+  # 管理台页面开关：false 时 /admin.html 返回 404（页面仍在 jar 里，只是不对外）
+  admin-ui:
+    enabled: ${FAQ_ADMIN_UI_ENABLED:true}
   pipeline:
     default-top-k: 5
     default-threshold: 0.55

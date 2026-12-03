@@ -37,6 +37,8 @@ services:
       FAQ_DB_PASSWORD: faq123456
       # 凭据加密主密钥（64 位 hex）：配置后平台端才能签发/轮换接入凭据；留空则只能用配置文件凭据
       FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
+      # 管理台页面开关：false 时 /admin.html 返回 404
+      FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-true}
     ports:
       - "8080:8080"
 
