@@ -210,9 +210,9 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖。
+已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖 → **批次 D（本轮）**：秒级/毫秒级时间戳均被接受、5 类客户端错误不再返回 500、聚合覆盖判定改为「活跃日期是否都有聚合行」、聚合任务滚动重算今天+最近 2 天（实测补出 12-01 与 12-02 两行：1/1/0/0/0/100、1/0/1/0/0/120）、`store=Redis` 回退 memory 并告警且开放接口正常 200、`store=redis` 无 StringRedisTemplate 时启动失败。
 
-测试规模：54 个用例（core 14、tenant 4、faq 13、openapi 14、statistic 6、server 3），`mvn -B test` 全绿。
+测试规模：63 个用例（core 14、tenant 4、faq 13、openapi 19、statistic 10、server 3），`mvn -B test` 全绿。
 
 **错误映射（实测）**：请求体 JSON 非法 400 `PARAM400`、参数取值非法 400、路径不存在 404 `NOTFOUND404`、方法不支持 405 `METHOD405`（带回 `Allow` 头）、未暴露的 actuator 端点 404；只有真正未预期的异常才返回 500 `SYS500`。`X-Timestamp` 秒级与毫秒级均被接受，秒级超窗同样拒绝。
 
@@ -223,7 +223,8 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
 - 多实例相关代码（Redis nonce/限流、索引失效广播、cluster compose）只有单测与静态核对，未在真实 Redis / Docker 上端到端验证。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚会生成一个新版本而不是移动指针。
-- 聚合任务按 5 分钟窗口重算当天，当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。
+- 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。
+- `spring.data.redis.lettuce.pool` 未配置：classpath 没有 `commons-pool2`，Lettuce 默认使用共享单连接（Netty 异步复用），普通 QPS 下无需连接池；确有需要时再引入 `commons-pool2` 并显式开启。
 
 ## 配置要点
 
@@ -254,13 +255,16 @@ faq:
   openapi:
     default-qps: 20              # 租户未取到 max_qps 时的兜底限流
     store: memory                # memory（单实例，进程内）/ redis（多实例共享 nonce 与限流）
+                                 # 其它取值（含 Redis 这类大小写不符）回退 memory 并打 WARN；
+                                 # 写 redis 但容器没有 StringRedisTemplate 时启动失败
     apps:
       - app-id: demo-app
         app-secret: ${FAQ_DEMO_APP_SECRET:demo-secret-please-change}  # 生产必须覆盖
         tenant-id: 1
   stat:
     aggregation:
-      enabled: true              # 每 5 分钟重算当天、每天 00:10 补算昨天到 qa_stat_daily
+      enabled: true              # 每 5 分钟滚动重算今天与最近 backfill-days 天到 qa_stat_daily
+      backfill-days: 2           # 回补窗口，跨零点写入/异步落库延迟/历史补录都靠它收敛
   cluster:
     enabled: false               # 多实例时置 true，开启 Redis 索引失效广播
   tenant:
@@ -272,7 +276,7 @@ faq:
       timeout: 2s
 ```
 
-关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_OPENAPI_STORE`、`FAQ_CLUSTER_ENABLED`、`FAQ_TENANT_CACHE_TTL`、`FAQ_REDIS_HOST`、`FAQ_REDIS_PORT`、`FAQ_REDIS_PASSWORD`、`FAQ_REDIS_HEALTH`。
+关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_OPENAPI_STORE`、`FAQ_CLUSTER_ENABLED`、`FAQ_TENANT_CACHE_TTL`、`FAQ_STAT_BACKFILL_DAYS`、`FAQ_REDIS_HOST`、`FAQ_REDIS_PORT`、`FAQ_REDIS_PASSWORD`、`FAQ_REDIS_HEALTH`。
 
 ## 多实例部署
 

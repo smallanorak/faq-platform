@@ -28,17 +28,13 @@ spring:
   jackson:
     default-property-inclusion: non_null
   # Redis：多实例部署必须配置。单实例 Lite 不连也不影响启动（惰性连接）
+  # 不配置 lettuce 连接池：Lettuce 默认共享单连接（Netty 异步复用），加池需要额外引入 commons-pool2
   data:
     redis:
       host: ${FAQ_REDIS_HOST:localhost}
       port: ${FAQ_REDIS_PORT:6379}
       password: ${FAQ_REDIS_PASSWORD:}
       timeout: 2s
-      lettuce:
-        pool:
-          max-active: 16
-          max-idle: 8
-          min-idle: 1
 
 # 接口契约：/v3/api-docs 与 /swagger-ui.html。生产环境建议 api-docs.enabled=false
 springdoc:
@@ -103,10 +99,10 @@ faq:
         tenant-id: 1
   stat:
     aggregation:
-      # 日聚合：每 5 分钟重算今天，每天 00:10 补算昨天；聚合幂等，多实例同时跑无副作用
+      # 日聚合：每 5 分钟重算「今天 + 最近 backfill-days 天」，覆盖晚到与补录的数据；聚合幂等，多实例同时跑无副作用
       enabled: ${FAQ_STAT_AGGREGATION:true}
       today-interval: PT5M
-      daily-cron: "0 10 0 * * *"
+      backfill-days: ${FAQ_STAT_BACKFILL_DAYS:2}
   cluster:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}

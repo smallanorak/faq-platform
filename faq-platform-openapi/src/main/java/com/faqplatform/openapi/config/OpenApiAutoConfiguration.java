@@ -13,16 +13,16 @@ import com.faqplatform.openapi.web.RateLimitFilter;
 import jakarta.servlet.Filter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
@@ -40,38 +40,59 @@ public class OpenApiAutoConfiguration {
 
     private static final int MIN_SECRET_LENGTH = 16;
 
+    private static final java.util.concurrent.atomic.AtomicBoolean UNKNOWN_STORE_WARNED =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
     /**
-     * 防重放存储：redis 模式下必须有 StringRedisTemplate，缺失直接启动失败——
-     * 悄悄退回进程内实现在多实例下是安全漏洞，宁可起不来。
+     * 防重放存储：按 {@code faq.openapi.store} 选择实现。
+     * <p>取值容错规则：明确写 redis 但容器里没有 StringRedisTemplate 时必须启动失败——
+     * 静默退回进程内实现会让多实例下的防重放失效；其它任何取值（含大小写不符、拼写错误）
+     * 一律按 memory 处理并告警，避免一个错别字把服务卡在启动阶段。</p>
      */
     @Bean
-    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "redis")
-    @ConditionalOnClass(StringRedisTemplate.class)
-    public NonceStore redisNonceStore(StringRedisTemplate redisTemplate) {
-        log.info("开放接口防重放使用 Redis 共享存储");
-        return new RedisNonceStore(redisTemplate);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "redis")
-    @ConditionalOnClass(StringRedisTemplate.class)
-    public TenantRateLimiter redisTenantRateLimiter(StringRedisTemplate redisTemplate) {
-        log.info("开放接口限流使用 Redis 共享计数");
-        return new RedisTenantRateLimiter(redisTemplate);
-    }
-
-    @Bean
-    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "memory", matchIfMissing = true)
     @ConditionalOnMissingBean
-    public NonceStore nonceStore() {
+    public NonceStore nonceStore(OpenApiProperties properties, ApplicationContext context) {
+        if (properties.redisStore()) {
+            StringRedisTemplate redisTemplate = lookupRedis(context);
+            if (redisTemplate == null) {
+                throw new IllegalStateException("faq.openapi.store=redis，但容器中没有 StringRedisTemplate："
+                        + "请引入 spring-boot-starter-data-redis 并配置 spring.data.redis，或改回 memory");
+            }
+            log.info("开放接口防重放使用 Redis 共享存储");
+            return new RedisNonceStore(redisTemplate);
+        }
+        if (!properties.memoryStore() && UNKNOWN_STORE_WARNED.compareAndSet(false, true)) {
+            log.warn("未识别的 faq.openapi.store={}，已按 memory 处理；多实例部署请设为 redis", properties.store());
+        }
         return new InMemoryNonceStore();
     }
 
     @Bean
-    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "memory", matchIfMissing = true)
     @ConditionalOnMissingBean
-    public TenantRateLimiter tenantRateLimiter() {
+    public TenantRateLimiter tenantRateLimiter(OpenApiProperties properties, ApplicationContext context) {
+        if (properties.redisStore()) {
+            StringRedisTemplate redisTemplate = lookupRedis(context);
+            if (redisTemplate == null) {
+                throw new IllegalStateException("faq.openapi.store=redis，但容器中没有 StringRedisTemplate："
+                        + "请引入 spring-boot-starter-data-redis 并配置 spring.data.redis，或改回 memory");
+            }
+            log.info("开放接口限流使用 Redis 共享计数");
+            return new RedisTenantRateLimiter(redisTemplate);
+        }
         return new InMemoryTenantRateLimiter();
+    }
+
+    /**
+     * 用类名查找，避免在未引入 redis 的场景下让本类的常量池解析 StringRedisTemplate。
+     */
+    private StringRedisTemplate lookupRedis(ApplicationContext context) {
+        try {
+            Class<?> type = Class.forName("org.springframework.data.redis.core.StringRedisTemplate");
+            Object bean = context.getBean(type);
+            return (StringRedisTemplate) bean;
+        } catch (ClassNotFoundException | NoSuchBeanDefinitionException ex) {
+            return null;
+        }
     }
 
     @Bean

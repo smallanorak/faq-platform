@@ -7,6 +7,7 @@ import com.faqplatform.statistic.QaCallLogRecorder;
 import com.faqplatform.statistic.QaStatAggregationJob;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -69,7 +70,8 @@ public class StatisticAutoConfiguration {
     @Bean
     @ConditionalOnBean(QaStatAggregator.class)
     @ConditionalOnProperty(prefix = "faq.stat.aggregation", name = "enabled", matchIfMissing = true)
-    public QaStatAggregationJob qaStatAggregationJob(QaStatAggregator aggregator) {
-        return new QaStatAggregationJob(aggregator);
+    public QaStatAggregationJob qaStatAggregationJob(QaStatAggregator aggregator,
+                                                     @Value("${faq.stat.aggregation.backfill-days:2}") int backfillDays) {
+        return new QaStatAggregationJob(aggregator, backfillDays);
     }
 }

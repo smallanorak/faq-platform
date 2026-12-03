@@ -32,8 +32,16 @@ public record OpenApiProperties(
         return apps.stream().filter(app -> app.appId().equals(appId)).findFirst();
     }
 
+    /**
+     * 是否使用 Redis 共享实现。严格匹配小写 {@code redis}：
+     * 其它写法（如 {@code Redis}）由装配层按 memory 处理并告警，避免误配成"看似多实例其实进程内"。
+     */
     public boolean redisStore() {
-        return "redis".equalsIgnoreCase(store);
+        return "redis".equals(store);
+    }
+
+    public boolean memoryStore() {
+        return "memory".equals(store);
     }
 
     /**

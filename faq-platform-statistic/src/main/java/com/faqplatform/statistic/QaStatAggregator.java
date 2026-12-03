@@ -83,7 +83,7 @@ public class QaStatAggregator {
                 written.add(row.tenantId());
             }
         }
-        log.info("统计聚合完成：date={} 租户数={}", date, written.size());
+        log.debug("统计聚合完成：date={} 租户数={}", date, written.size());
         return written.size();
     }
 
