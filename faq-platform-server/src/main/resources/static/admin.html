@@ -1,0 +1,1256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ Platform 管理台</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #fff;
+    --line: #e3e6eb;
+    --text: #1f2329;
+    --muted: #8a9099;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --danger: #dc2626;
+    --green: #16a34a;
+    --orange: #d97706;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  }
+  button { font: inherit; cursor: pointer; }
+  input, select, textarea { font: inherit; }
+  [hidden] { display: none !important; }
+
+  /* ---------- 登录 ---------- */
+  .login-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .login-card {
+    width: 420px;
+    max-width: 100%;
+    background: var(--panel);
+    border-radius: 12px;
+    box-shadow: 0 8px 32px rgba(15, 23, 42, .1);
+    padding: 32px;
+  }
+  .login-card h1 { font-size: 20px; margin: 0 0 4px; }
+  .login-card .sub { color: var(--muted); font-size: 13px; margin-bottom: 24px; }
+  .login-card .hint {
+    margin-top: 16px; padding: 10px 12px; background: #f1f5f9;
+    border-radius: var(--radius); color: var(--muted); font-size: 12px;
+  }
+
+  /* ---------- 布局 ---------- */
+  .topbar {
+    height: 56px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 0 20px;
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+  .brand { font-weight: 600; font-size: 15px; white-space: nowrap; }
+  .brand span { color: var(--primary); }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    border: 0; background: transparent; padding: 8px 14px;
+    border-radius: 6px; color: var(--muted);
+  }
+  .tab:hover { background: #f1f5f9; }
+  .tab.active { background: #eef2ff; color: var(--primary); font-weight: 500; }
+  .topbar .spacer { flex: 1; }
+  .who { color: var(--muted); font-size: 12px; }
+
+  main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .toolbar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+  }
+  .toolbar .grow { flex: 1; }
+  .toolbar .right { display: flex; gap: 8px; margin-left: auto; }
+
+  .btn {
+    border: 1px solid var(--line); background: var(--panel); color: var(--text);
+    padding: 6px 12px; border-radius: 6px; white-space: nowrap;
+  }
+  .btn:hover { border-color: #c9ced6; background: #fafbfc; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.primary:hover { background: var(--primary-dark); }
+  .btn.danger { color: var(--danger); border-color: #f3c9c9; }
+  .btn.danger:hover { background: #fef2f2; }
+  .btn.sm { padding: 3px 8px; font-size: 12px; }
+  .btn.link {
+    border: 0; background: transparent; color: var(--primary);
+    padding: 2px 6px; font-size: 12px;
+  }
+  .btn.link:hover { text-decoration: underline; }
+  .btn.link.danger { color: var(--danger); }
+
+  .field { margin-bottom: 14px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input, .field select, .field textarea {
+    width: 100%; padding: 7px 10px; border: 1px solid var(--line);
+    border-radius: 6px; background: #fff; color: var(--text);
+  }
+  .field textarea { resize: vertical; min-height: 90px; }
+  .field input:focus, .field select:focus, .field textarea:focus {
+    outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+  }
+  .field .tip { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .row2 { display: flex; gap: 12px; }
+  .row2 > * { flex: 1; }
+  .check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+  .check input { width: auto; }
+
+  /* ---------- 表格 ---------- */
+  table { width: 100%; border-collapse: collapse; }
+  th, td {
+    text-align: left; padding: 10px 16px; border-bottom: 1px solid var(--line);
+    vertical-align: top;
+  }
+  th {
+    background: #fafbfc; font-weight: 500; font-size: 12px;
+    color: var(--muted); position: sticky; top: 0;
+  }
+  tbody tr:hover { background: #fbfcfe; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.num { color: var(--muted); width: 60px; }
+  td.q { max-width: 380px; }
+  td.q .txt {
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; word-break: break-word;
+  }
+  td.acts { white-space: nowrap; width: 1%; }
+  .muted { color: var(--muted); }
+  .mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+
+  .badge {
+    display: inline-block; padding: 1px 8px; border-radius: 10px;
+    font-size: 12px; line-height: 1.7; white-space: nowrap;
+  }
+  .badge.DRAFT { background: #f1f5f9; color: #64748b; }
+  .badge.PENDING { background: #fef3c7; color: #b45309; }
+  .badge.PUBLISHED { background: #dcfce7; color: #15803d; }
+  .badge.OFFLINE { background: #fee2e2; color: #b91c1c; }
+  .badge.DB { background: #e0e7ff; color: #3730a3; }
+  .badge.CONFIG { background: #f3e8ff; color: #7e22ce; }
+  .badge.ENABLED { background: #dcfce7; color: #15803d; }
+  .badge.DISABLED { background: #fee2e2; color: #b91c1c; }
+
+  .tagchip {
+    display: inline-block; padding: 0 6px; margin: 1px 3px 1px 0;
+    background: #f1f5f9; border-radius: 4px; font-size: 12px; color: #475569;
+  }
+
+  .pager {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 13px;
+  }
+  .pager .right { margin-left: auto; display: flex; gap: 6px; }
+
+  .empty, .loading {
+    padding: 56px 16px; text-align: center; color: var(--muted);
+  }
+
+  /* ---------- 模态 ---------- */
+  .mask {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, .45);
+    display: flex; align-items: flex-start; justify-content: center;
+    padding: 48px 16px; overflow-y: auto; z-index: 50;
+  }
+  .modal {
+    background: var(--panel); border-radius: 12px; width: 640px; max-width: 100%;
+    box-shadow: 0 16px 48px rgba(15, 23, 42, .2);
+  }
+  .modal.sm { width: 420px; }
+  .modal.lg { width: 860px; }
+  .modal-head {
+    display: flex; align-items: center; padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+  }
+  .modal-head h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .modal-head .x {
+    margin-left: auto; border: 0; background: transparent;
+    font-size: 20px; line-height: 1; color: var(--muted); padding: 0 4px;
+  }
+  .modal-body { padding: 20px; max-height: calc(100vh - 220px); overflow-y: auto; }
+  .modal-foot {
+    display: flex; justify-content: flex-end; gap: 8px;
+    padding: 14px 20px; border-top: 1px solid var(--line);
+  }
+
+  pre.snap {
+    background: #f8fafc; border: 1px solid var(--line); border-radius: 6px;
+    padding: 10px; font-size: 12px; overflow: auto; max-height: 180px;
+    white-space: pre-wrap; word-break: break-all; margin: 6px 0 0;
+  }
+
+  .secret-box {
+    display: flex; gap: 8px; align-items: center;
+    background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px;
+    padding: 10px 12px; margin: 8px 0 4px;
+  }
+  .secret-box code {
+    flex: 1; font-family: Consolas, monospace; font-size: 13px; word-break: break-all;
+  }
+
+  /* ---------- toast ---------- */
+  #toast-host {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: 8px; z-index: 100;
+  }
+  .toast {
+    padding: 9px 16px; border-radius: 6px; color: #fff; font-size: 13px;
+    background: #334155; box-shadow: 0 4px 16px rgba(15, 23, 42, .2);
+    max-width: 520px; word-break: break-word;
+  }
+  .toast.ok { background: var(--green); }
+  .toast.err { background: var(--danger); }
+</style>
+</head>
+<body>
+
+<!-- 登录 -->
+<div id="login-view" class="login-wrap">
+  <form id="login-form" class="login-card">
+    <h1>FAQ Platform 管理台</h1>
+    <div class="sub">填一个或两个令牌，各自对应不同接口，页面内自动按路径选择</div>
+
+    <div class="field">
+      <label>租户管理令牌 · X-Admin-Token</label>
+      <input id="in-admin-token" type="password" autocomplete="off" placeholder="local-admin-token">
+      <div class="tip">用于 FAQ、分类等 <span class="mono">/api/v1/tenant/*</span> 接口</div>
+    </div>
+
+    <div class="field">
+      <label>平台治理令牌 · X-Platform-Token</label>
+      <input id="in-platform-token" type="password" autocomplete="off" placeholder="local-platform-token">
+      <div class="tip">用于凭据签发等 <span class="mono">/api/v1/platform/*</span> 接口</div>
+    </div>
+
+    <button type="submit" class="btn primary" style="width:100%;padding:9px">进入</button>
+
+    <div class="hint">
+      两个令牌都可留空，但至少填一个，否则没有可用菜单。令牌只存在本标签页的
+      sessionStorage，关闭标签页即清除，不会写入磁盘。
+    </div>
+  </form>
+</div>
+
+<!-- 主体 -->
+<div id="app-view" hidden>
+  <div class="topbar">
+    <div class="brand">FAQ <span>Platform</span></div>
+    <div class="tabs">
+      <button class="tab" data-tab="faq">FAQ 管理</button>
+      <button class="tab" data-tab="app">接入凭据</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="who" id="who"></div>
+    <button class="btn sm" id="btn-logout">退出</button>
+  </div>
+
+  <main>
+    <!-- FAQ -->
+    <section id="tab-faq" class="card" hidden>
+      <div class="toolbar">
+        <select id="faq-status">
+          <option value="">全部状态</option>
+          <option value="DRAFT">草稿</option>
+          <option value="PENDING">待审</option>
+          <option value="PUBLISHED">已发布</option>
+          <option value="OFFLINE">已下线</option>
+        </select>
+        <select id="faq-size">
+          <option value="20">20 条/页</option>
+          <option value="50">50 条/页</option>
+          <option value="100">100 条/页</option>
+        </select>
+        <input id="faq-filter" placeholder="在当前页内过滤问题" style="width:220px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <div class="right">
+          <button class="btn" id="btn-refresh-faq">刷新</button>
+          <button class="btn" id="btn-export">导出 CSV</button>
+          <button class="btn" id="btn-import">导入</button>
+          <button class="btn primary" id="btn-new-faq">新建 FAQ</button>
+        </div>
+      </div>
+      <div id="faq-body">
+        <div class="loading">加载中…</div>
+      </div>
+      <div class="pager">
+        <span id="faq-pageinfo" class="muted"></span>
+        <div class="right">
+          <button class="btn sm" id="btn-prev">上一页</button>
+          <button class="btn sm" id="btn-next">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 凭据 -->
+    <section id="tab-app" class="card" hidden>
+      <div class="toolbar">
+        <span class="muted">凭据来源 DB 表示平台端签发，CONFIG 表示配置文件兜底，密钥一律掩码</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-app">刷新</button>
+          <button class="btn primary" id="btn-new-app">签发凭据</button>
+        </div>
+      </div>
+      <div id="app-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal-host"></div>
+<div id="toast-host"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ============ 基础工具 ============
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function make(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+  function toast(msg, type) {
+    var host = $('#toast-host');
+    var node = make('div', 'toast' + (type ? ' ' + type : ''), msg);
+    host.appendChild(node);
+    setTimeout(function () {
+      if (node.parentNode) node.parentNode.removeChild(node);
+    }, type === 'err' ? 6000 : 3000);
+  }
+
+  /** 自定义确认框，返回 Promise<boolean> */
+  function confirmBox(title, msg, okText) {
+    return new Promise(function (resolve) {
+      var mask = make('div', 'mask');
+      var modal = make('div', 'modal sm');
+      var head = make('div', 'modal-head');
+      head.appendChild(make('h2', null, title));
+      var body = make('div', 'modal-body');
+      body.appendChild(make('div', null, msg));
+      var foot = make('div', 'modal-foot');
+      var cancel = make('button', 'btn', '取消');
+      var ok = make('button', 'btn primary', okText || '确定');
+      foot.appendChild(cancel); foot.appendChild(ok);
+      modal.appendChild(head); modal.appendChild(body); modal.appendChild(foot);
+      mask.appendChild(modal);
+      $('#modal-host').appendChild(mask);
+
+      function close(result) {
+        $('#modal-host').removeChild(mask);
+        resolve(result);
+      }
+      cancel.onclick = function () { close(false); };
+      ok.onclick = function () { close(true); };
+      mask.onclick = function (e) { if (e.target === mask) close(false); };
+    });
+  }
+
+  /** 通用模态，返回 { mask, body, close } */
+  function openModal(title, opts) {
+    opts = opts || {};
+    var mask = make('div', 'mask');
+    var modal = make('div', 'modal' + (opts.size ? ' ' + opts.size : ''));
+    var head = make('div', 'modal-head');
+    head.appendChild(make('h2', null, title));
+    var x = make('button', 'x', '×');
+    head.appendChild(x);
+    var body = make('div', 'modal-body');
+    var foot = opts.noFoot ? null : make('div', 'modal-foot');
+    modal.appendChild(head); modal.appendChild(body);
+    if (foot) modal.appendChild(foot);
+    mask.appendChild(modal);
+    $('#modal-host').appendChild(mask);
+
+    function close() {
+      if (mask.parentNode) mask.parentNode.removeChild(mask);
+    }
+    x.onclick = close;
+    mask.onclick = function (e) { if (e.target === mask) close(); };
+    return { mask: mask, body: body, foot: foot, close: close };
+  }
+
+  function fmtTime(v) {
+    if (!v) return '—';
+    var d = new Date(v);
+    if (isNaN(d.getTime())) return String(v);
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+      ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  var STATUS_CN = { DRAFT: '草稿', PENDING: '待审', PUBLISHED: '已发布', OFFLINE: '已下线' };
+
+  // ============ 全局状态 ============
+  var S = {
+    adminToken: '',
+    platformToken: '',
+    tab: 'faq',
+    faq: { page: 1, size: 20, status: '', total: 0, rows: [] },
+    cats: [],
+    catMap: {}
+  };
+
+  // ============ 请求 ============
+  async function api(path, opts) {
+    opts = opts || {};
+    var headers = {};
+    if (path.indexOf('/api/v1/platform/') === 0) {
+      if (!S.platformToken) throw new Error('该操作需要平台治理令牌，请重新登录填写');
+      headers['X-Platform-Token'] = S.platformToken;
+    } else {
+      if (!S.adminToken) throw new Error('该操作需要租户管理令牌，请重新登录填写');
+      headers['X-Admin-Token'] = S.adminToken;
+    }
+    var init = { method: opts.method || 'GET', headers: headers };
+    if (opts.body !== undefined) {
+      headers['Content-Type'] = opts.contentType || 'application/json';
+      init.body = opts.contentType ? opts.body : JSON.stringify(opts.body);
+    }
+    var res = await fetch(path, init);
+    if (opts.raw) return res;
+    var json;
+    try {
+      json = await res.json();
+    } catch (e) {
+      throw new Error('HTTP ' + res.status + ' 返回了非 JSON 内容');
+    }
+    if (!res.ok || (json.code && json.code !== 'OK')) {
+      var msg = json.message || ('HTTP ' + res.status);
+      if (json.code) msg += '（' + json.code + '）';
+      if (res.status === 401) msg += '：令牌无效或已失效，请退出后重新填写';
+      throw new Error(msg);
+    }
+    return json.data;
+  }
+
+  // ============ 登录 ============
+  function readToken(key) {
+    try { return sessionStorage.getItem(key) || ''; } catch (e) { return ''; }
+  }
+  function writeToken(key, val) {
+    try { if (val) sessionStorage.setItem(key, val); else sessionStorage.removeItem(key); } catch (e) { /* 忽略 */ }
+  }
+
+  function enterApp() {
+    $('#login-view').hidden = true;
+    $('#app-view').hidden = false;
+
+    var who = [];
+    if (S.adminToken) who.push('租户管理');
+    if (S.platformToken) who.push('平台治理');
+    $('#who').textContent = '身份：' + who.join(' + ');
+
+    // 没有某类令牌就藏掉对应入口
+    $('#btn-new-faq').hidden = !S.adminToken;
+    document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
+    if (!S.adminToken) {
+      switchTab('app');
+    } else {
+      switchTab('faq');
+      loadFaq();
+    }
+  }
+
+  function logout() {
+    S.adminToken = ''; S.platformToken = '';
+    writeToken('faq.admin', ''); writeToken('faq.platform', '');
+    $('#app-view').hidden = true;
+    $('#login-view').hidden = false;
+    $('#in-admin-token').value = '';
+    $('#in-platform-token').value = '';
+  }
+
+  $('#login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var a = $('#in-admin-token').value.trim();
+    var p = $('#in-platform-token').value.trim();
+    if (!a && !p) {
+      toast('至少填一个令牌', 'err');
+      return;
+    }
+    S.adminToken = a;
+    S.platformToken = p;
+    writeToken('faq.admin', a);
+    writeToken('faq.platform', p);
+    enterApp();
+  });
+
+  $('#btn-logout').onclick = logout;
+
+  // ============ Tab 切换 ============
+  function switchTab(name) {
+    S.tab = name;
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === name);
+    });
+    $('#tab-faq').hidden = name !== 'faq';
+    $('#tab-app').hidden = name !== 'app';
+    if (name === 'app') loadApps();
+  }
+
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
+    b.onclick = function () {
+      var name = b.getAttribute('data-tab');
+      if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
+      switchTab(name);
+    };
+  });
+
+  // ============ FAQ 列表 ============
+  async function loadCats() {
+    if (!S.adminToken) return;
+    try {
+      var list = await api('/api/v1/tenant/category');
+      S.cats = list || [];
+      S.catMap = {};
+      S.cats.forEach(function (c) { S.catMap[c.id] = c.name; });
+    } catch (e) {
+      // 分类拉不到不影响主流程
+      S.cats = []; S.catMap = {};
+    }
+  }
+
+  async function loadFaq() {
+    var box = $('#faq-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var q = '?page=' + S.faq.page + '&size=' + S.faq.size +
+        (S.faq.status ? '&status=' + encodeURIComponent(S.faq.status) : '');
+      var data = await api('/api/v1/tenant/faq' + q);
+      S.faq.total = data.total;
+      S.faq.rows = data.records || [];
+      renderFaq();
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+      toast(e.message, 'err');
+    }
+  }
+
+  function renderFaq() {
+    var box = $('#faq-body');
+    clear(box);
+    var rows = S.faq.rows;
+    var keyword = ($('#faq-filter').value || '').trim().toLowerCase();
+    if (keyword) {
+      rows = rows.filter(function (r) {
+        return (r.question || '').toLowerCase().indexOf(keyword) >= 0;
+      });
+    }
+
+    if (!rows.length) {
+      box.appendChild(make('div', 'empty',
+        S.faq.rows.length ? '当前页没有匹配「' + keyword + '」的记录' : '还没有 FAQ，点右上角新建'));
+    } else {
+      var table = make('table');
+      var thead = make('thead');
+      var trh = make('tr');
+      ['ID', '问题', '分类', '状态', '权重', '标签', '操作'].forEach(function (h) {
+        trh.appendChild(make('th', null, h));
+      });
+      thead.appendChild(trh);
+      table.appendChild(thead);
+
+      var tbody = make('tbody');
+      rows.forEach(function (row) {
+        var tr = make('tr');
+
+        tr.appendChild(make('td', 'num', row.id));
+
+        var tdq = make('td', 'q');
+        tdq.appendChild(make('div', 'txt', row.question));
+        tr.appendChild(tdq);
+
+        tr.appendChild(make('td', null, row.categoryId ? (S.catMap[row.categoryId] || ('#' + row.categoryId)) : '—'));
+        var tdStatus = make('td');
+        tdStatus.appendChild(make('span', 'badge ' + row.status, STATUS_CN[row.status] || row.status));
+        tr.appendChild(tdStatus);
+
+        tr.appendChild(make('td', 'muted', row.weight));
+
+        var tdTags = make('td');
+        var tags = row.tags || [];
+        if (!tags.length) {
+          tdTags.appendChild(make('span', 'muted', '—'));
+        } else {
+          tags.slice(0, 3).forEach(function (t) { tdTags.appendChild(make('span', 'tagchip', t)); });
+          if (tags.length > 3) tdTags.appendChild(make('span', 'muted', '+' + (tags.length - 3)));
+        }
+        tr.appendChild(tdTags);
+
+        var acts = make('td', 'acts');
+        acts.appendChild(actionButton('编辑', function () { openFaqEditor(row.id); }));
+        if (row.status === 'DRAFT') {
+          acts.appendChild(actionButton('提交审核', function () { transition(row, '提交审核', '/submit'); }));
+        } else if (row.status === 'PENDING') {
+          acts.appendChild(actionButton('发布', function () { transition(row, '发布', '/publish'); }));
+          acts.appendChild(actionButton('驳回', function () { transition(row, '驳回', '/reject'); }));
+        } else if (row.status === 'PUBLISHED') {
+          acts.appendChild(actionButton('下线', function () { transition(row, '下线', '/offline'); }));
+        } else if (row.status === 'OFFLINE') {
+          acts.appendChild(actionButton('重新发布', function () { transition(row, '重新发布', '/publish'); }));
+        }
+        acts.appendChild(actionButton('版本', function () { openVersions(row.id); }));
+        acts.appendChild(actionButton('删除', function () { removeFaq(row); }, true));
+        tr.appendChild(acts);
+
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      box.appendChild(table);
+    }
+
+    var totalPage = Math.max(1, Math.ceil(S.faq.total / S.faq.size));
+    $('#faq-pageinfo').textContent = '共 ' + S.faq.total + ' 条，第 ' + S.faq.page + ' / ' + totalPage + ' 页';
+    $('#btn-prev').disabled = S.faq.page <= 1;
+    $('#btn-next').disabled = S.faq.page >= totalPage;
+  }
+
+  function actionButton(text, handler, danger) {
+    var b = make('button', 'btn link' + (danger ? ' danger' : ''), text);
+    b.onclick = handler;
+    return b;
+  }
+
+  async function transition(row, label, suffix) {
+    var ok = await confirmBox('确认' + label,
+      '将 FAQ #' + row.id + '「' + row.question + '」' + label + '？');
+    if (!ok) return;
+    try {
+      await api('/api/v1/tenant/faq/' + row.id + suffix, { method: 'POST', body: {} });
+      toast(label + '成功', 'ok');
+      loadFaq();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function removeFaq(row) {
+    var ok = await confirmBox('删除 FAQ',
+      '将软删 FAQ #' + row.id + '「' + row.question + '」。软删后不再被召回，但历史调用日志仍可追溯。', '删除');
+    if (!ok) return;
+    try {
+      await api('/api/v1/tenant/faq/' + row.id, { method: 'DELETE' });
+      toast('已删除', 'ok');
+      loadFaq();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  // ============ FAQ 编辑 ============
+  async function openFaqEditor(id) {
+    var doc = null;
+    if (id) {
+      try {
+        doc = await api('/api/v1/tenant/faq/' + id);
+      } catch (e) {
+        toast('读取失败：' + e.message, 'err');
+        return;
+      }
+    }
+    if (!S.cats.length) await loadCats();
+
+    var m = openModal(id ? ('编辑 FAQ #' + id) : '新建 FAQ');
+    var body = m.body;
+
+    function field(labelText, node, tip) {
+      var wrap = make('div', 'field');
+      wrap.appendChild(make('label', null, labelText));
+      wrap.appendChild(node);
+      if (tip) wrap.appendChild(make('div', 'tip', tip));
+      body.appendChild(wrap);
+      return node;
+    }
+
+    var inQuestion = field('问题', make('input'), '最多 500 字，用户提问时按这个匹配');
+    inQuestion.value = doc ? doc.question : '';
+    inQuestion.maxLength = 500;
+
+    var inAnswer = field('答案', make('textarea'), '支持纯文本 / Markdown / 链接，由下方类型决定渲染方式');
+    inAnswer.value = doc ? doc.answer : '';
+
+    var rowType = make('div', 'row2');
+    body.appendChild(rowType);
+
+    function fieldIn(container, labelText, node) {
+      var wrap = make('div', 'field');
+      wrap.appendChild(make('label', null, labelText));
+      wrap.appendChild(node);
+      container.appendChild(wrap);
+      return node;
+    }
+
+    var inType = fieldIn(rowType, '答案类型', make('select'));
+    [['TEXT', '纯文本'], ['MARKDOWN', 'Markdown'], ['LINK', '链接']].forEach(function (p) {
+      var o = make('option', null, p[1]);
+      o.value = p[0];
+      inType.appendChild(o);
+    });
+    inType.value = doc ? doc.answerType : 'TEXT';
+
+    var inCat = fieldIn(rowType, '分类', make('select'));
+    var optNone = make('option', null, '不归分类');
+    optNone.value = '';
+    inCat.appendChild(optNone);
+    S.cats.forEach(function (c) {
+      var o = make('option', null, c.name);
+      o.value = String(c.id);
+      inCat.appendChild(o);
+    });
+    if (doc && doc.categoryId) inCat.value = String(doc.categoryId);
+
+    var row2b = make('div', 'row2');
+    body.appendChild(row2b);
+
+    var inTags = fieldIn(row2b, '标签', make('input'));
+    inTags.placeholder = '多个用英文逗号分隔';
+    inTags.value = doc && doc.tags ? doc.tags.join(',') : '';
+
+    var inWeight = fieldIn(row2b, '权重', make('input'));
+    inWeight.type = 'number';
+    inWeight.min = 0;
+    inWeight.max = 100;
+    inWeight.value = doc ? doc.weight : 0;
+
+    var inSynonyms = field('同义词', make('input'), '用户可能用这些说法提问，多个用英文逗号分隔');
+    inSynonyms.placeholder = '例如：账号开通,申请账号';
+    inSynonyms.value = doc && doc.synonyms ? doc.synonyms.join(',') : '';
+
+    var inPublish = null;
+    if (!id) {
+      var chkWrap = make('div', 'check');
+      inPublish = make('input');
+      inPublish.type = 'checkbox';
+      chkWrap.appendChild(inPublish);
+      chkWrap.appendChild(make('span', null, '创建后立即发布（跳过审核流，直接可被召回）'));
+      var cw = make('div', 'field');
+      cw.appendChild(chkWrap);
+      body.appendChild(cw);
+    }
+
+    var cancel = make('button', 'btn', '取消');
+    var save = make('button', 'btn primary', '保存');
+    m.foot.appendChild(cancel); m.foot.appendChild(save);
+    cancel.onclick = m.close;
+
+    save.onclick = async function () {
+      var question = inQuestion.value.trim();
+      var answer = inAnswer.value.trim();
+      if (!question) { toast('问题不能为空', 'err'); return; }
+      if (!answer) { toast('答案不能为空', 'err'); return; }
+      var payload = {
+        question: question,
+        answer: answer,
+        answerType: inType.value,
+        categoryId: inCat.value ? Number(inCat.value) : null,
+        tags: splitList(inTags.value),
+        synonyms: splitList(inSynonyms.value),
+        weight: inWeight.value === '' ? 0 : Number(inWeight.value)
+      };
+      if (!id) payload.publish = !!(inPublish && inPublish.checked);
+
+      save.disabled = true;
+      try {
+        if (id) {
+          await api('/api/v1/tenant/faq/' + id, { method: 'PUT', body: payload });
+          toast('已保存', 'ok');
+        } else {
+          await api('/api/v1/tenant/faq', { method: 'POST', body: payload });
+          toast(payload.publish ? '已创建并发布' : '已创建，当前为草稿', 'ok');
+        }
+        m.close();
+        loadFaq();
+      } catch (e) {
+        toast(e.message, 'err');
+        save.disabled = false;
+      }
+    };
+  }
+
+  function splitList(v) {
+    return (v || '')
+      .split(/[,，]/)
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s.length > 0; });
+  }
+
+  // ============ 版本 ============
+  async function openVersions(id) {
+    var m = openModal('版本历史 · FAQ #' + id, { size: 'lg' });
+    var body = m.body;
+    body.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var list = await api('/api/v1/tenant/faq/' + id + '/versions?limit=30');
+      clear(body);
+      if (!list || !list.length) {
+        body.appendChild(make('div', 'empty', '还没有版本快照，发布后才会生成'));
+        return;
+      }
+      list.forEach(function (v) {
+        var box = make('div');
+        box.style.cssText = 'border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px';
+        var head = make('div');
+        head.style.cssText = 'display:flex;align-items:center;gap:10px';
+        head.appendChild(make('strong', null, 'v' + v.version));
+        head.appendChild(make('span', 'muted', fmtTime(v.createdAt) + ' · ' + (v.createdBy || '—')));
+        var btn = make('button', 'btn sm', '回滚到此版本');
+        btn.style.marginLeft = 'auto';
+        btn.onclick = async function () {
+          var ok = await confirmBox('回滚到 v' + v.version,
+            '内容将整体恢复为 v' + v.version + ' 的快照，并置为已发布，同时记录一个新版本。', '回滚');
+          if (!ok) return;
+          try {
+            await api('/api/v1/tenant/faq/' + id + '/rollback', { method: 'POST', body: { version: v.version } });
+            toast('已回滚到 v' + v.version, 'ok');
+            m.close();
+            loadFaq();
+          } catch (e) {
+            toast(e.message, 'err');
+          }
+        };
+        head.appendChild(btn);
+        box.appendChild(head);
+
+        var detail = make('button', 'btn link', '查看快照内容');
+        detail.onclick = function () {
+          var pre = box.querySelector('pre.snap');
+          if (pre) { pre.remove(); detail.textContent = '查看快照内容'; return; }
+          var node = make('pre', 'snap');
+          try {
+            node.textContent = JSON.stringify(JSON.parse(v.snapshot), null, 2);
+          } catch (e) {
+            node.textContent = v.snapshot || '';
+          }
+          box.appendChild(node);
+          detail.textContent = '收起';
+        };
+        box.appendChild(detail);
+        body.appendChild(box);
+      });
+    } catch (e) {
+      clear(body);
+      body.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  // ============ 导入导出 ============
+  async function exportCsv() {
+    try {
+      var res = await api('/api/v1/tenant/faq/export', { raw: true });
+      if (!res.ok) {
+        toast('导出失败：HTTP ' + res.status, 'err');
+        return;
+      }
+      var blob = await res.blob();
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'faq-export-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+      toast('已开始下载', 'ok');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  function openImport() {
+    var m = openModal('导入 FAQ（CSV）', { size: 'lg' });
+    var body = m.body;
+    var hint = make('div', 'tip', '贴入 CSV 原文，第一行是表头。建议先点「校验」确认没有问题再正式导入。');
+    hint.style.marginBottom = '10px';
+    body.appendChild(hint);
+
+    var ta = make('textarea');
+    ta.style.cssText = 'width:100%;min-height:260px;font-family:Consolas,monospace;font-size:12px;padding:10px;border:1px solid var(--line);border-radius:6px';
+    ta.placeholder = 'question,answer,answerType,categoryId,tags,synonyms,weight\n怎么开通账号,联系管理员开通,,_TEXT,,账号开通,0';
+    body.appendChild(ta);
+
+    var result = make('div');
+    result.style.marginTop = '12px';
+    body.appendChild(result);
+
+    function showReport(rep) {
+      clear(result);
+      var line = make('div');
+      line.textContent = (rep.dryRun ? '校验结果：' : '导入结果：') +
+        '共 ' + rep.total + ' 行，新增 ' + rep.created + '，更新 ' + rep.updated +
+        '，跳过 ' + rep.skipped + (rep.dryRun ? '（未写入数据库）' : '');
+      line.style.fontWeight = '500';
+      result.appendChild(line);
+      if (rep.errors && rep.errors.length) {
+        var ul = make('div');
+        ul.style.cssText = 'margin-top:8px;max-height:200px;overflow:auto;border:1px solid #f3d3d3;border-radius:6px;padding:8px;background:#fef7f7';
+        rep.errors.forEach(function (err) {
+          ul.appendChild(make('div', 'mono', '第 ' + err.line + ' 行：' + err.message +
+            (err.question ? '（' + err.question + '）' : '')));
+        });
+        result.appendChild(ul);
+      }
+    }
+
+    var cancel = make('button', 'btn', '关闭');
+    var check = make('button', 'btn', '校验');
+    var submit = make('button', 'btn primary', '正式导入');
+    m.foot.appendChild(cancel); m.foot.appendChild(check); m.foot.appendChild(submit);
+    cancel.onclick = m.close;
+
+    async function run(dryRun) {
+      var csv = ta.value;
+      if (!csv.trim()) { toast('先贴入 CSV 内容', 'err'); return; }
+      try {
+        var rep = await api('/api/v1/tenant/faq/import?dryRun=' + (dryRun ? 'true' : 'false'), {
+          method: 'POST', body: csv, contentType: 'text/plain; charset=utf-8'
+        });
+        showReport(rep);
+        if (!dryRun) {
+          toast('导入完成', 'ok');
+          loadFaq();
+        }
+      } catch (e) {
+        toast(e.message, 'err');
+      }
+    }
+    check.onclick = function () { run(true); };
+    submit.onclick = function () { run(false); };
+  }
+
+  // ============ 凭据 ============
+  async function loadApps() {
+    var box = $('#app-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var list = await api('/api/v1/platform/app');
+      renderApps(list || []);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderApps(list) {
+    var box = $('#app-body');
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有接入应用，点右上角签发'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['appId', '租户', '名称', '状态', '密钥', '来源', '最近轮换', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+
+    var tbody = make('tbody');
+    list.forEach(function (row) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono', row.appId));
+      tr.appendChild(make('td', null, row.tenantId));
+      tr.appendChild(make('td', null, row.name || '—'));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + row.status, row.status === 'ENABLED' ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'mono muted', row.secretMasked || '—'));
+      var tdSource = make('td');
+      tdSource.appendChild(make('span', 'badge ' + row.source, row.source));
+      tr.appendChild(tdSource);
+      tr.appendChild(make('td', 'muted', fmtTime(row.secretRotatedAt)));
+
+      var acts = make('td', 'acts');
+      acts.appendChild(actionButton(row.status === 'ENABLED' ? '停用' : '启用', function () {
+        toggleApp(row);
+      }));
+      acts.appendChild(actionButton('轮换密钥', function () { rotateApp(row); }));
+      if (row.source === 'DB') {
+        acts.appendChild(actionButton('删除', function () { deleteApp(row); }, true));
+      }
+      acts.appendChild(actionButton('失效缓存', function () { invalidateApp(row); }));
+      tr.appendChild(acts);
+
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function randomSecret() {
+    var bytes = new Uint8Array(24);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(bytes);
+    } else {
+      for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return Array.prototype.map.call(bytes, function (b) {
+      return ('0' + b.toString(16)).slice(-2);
+    }).join('');
+  }
+
+  function showSecretOnce(title, appId, secret) {
+    var m = openModal(title, { size: 'sm' });
+    m.body.appendChild(make('div', null, '应用 ' + appId + ' 的密钥如下：'));
+    var box = make('div', 'secret-box');
+    box.appendChild(make('code', null, secret));
+    var copy = make('button', 'btn sm', '复制');
+    copy.onclick = function () {
+      navigator.clipboard.writeText(secret).then(function () {
+        toast('已复制', 'ok');
+      }, function () {
+        toast('复制失败，请手动选中', 'err');
+      });
+    };
+    box.appendChild(copy);
+    m.body.appendChild(box);
+    var warn = make('div', 'tip',
+      '这只显示这一次。服务端按 AES-256-GCM 加密入库，之后任何接口都只能拿到掩码，丢失只能轮换。');
+    warn.style.color = '#b45309';
+    m.body.appendChild(warn);
+
+    var done = make('button', 'btn primary', '我已妥善保存');
+    m.foot.appendChild(done);
+    done.onclick = m.close;
+  }
+
+  function openCreateApp() {
+    var m = openModal('签发接入凭据', { size: 'sm' });
+    var body = m.body;
+
+    function mkField(labelText, node, tip) {
+      var wrap = make('div', 'field');
+      wrap.appendChild(make('label', null, labelText));
+      wrap.appendChild(node);
+      if (tip) wrap.appendChild(make('div', 'tip', tip));
+      body.appendChild(wrap);
+      return node;
+    }
+
+    var inAppId = mkField('appId', make('input'), '小写字母、数字、中划线，2-64 位，创建后不可改');
+    inAppId.placeholder = 'crm-portal';
+
+    var inTenant = mkField('租户 ID', make('input'), '绑定到哪个租户，凭据只能访问该租户数据');
+    inTenant.type = 'number';
+    inTenant.value = '1';
+
+    var inName = mkField('应用名称', make('input'), '便于识别的中文名，可留空');
+    inName.placeholder = 'CRM 门户';
+
+    var secretWrap = make('div', 'field');
+    secretWrap.appendChild(make('label', null, '签名密钥'));
+    var secRow = make('div');
+    secRow.style.cssText = 'display:flex;gap:8px';
+    var inSecret = make('input');
+    inSecret.type = 'text';
+    inSecret.style.flex = '1';
+    inSecret.value = randomSecret();
+    var regen = make('button', 'btn', '换一个');
+    regen.onclick = function () { inSecret.value = randomSecret(); };
+    secRow.appendChild(inSecret);
+    secRow.appendChild(regen);
+    secretWrap.appendChild(secRow);
+    secretWrap.appendChild(make('div', 'tip', '至少 16 位，建议直接用生成的随机串'));
+    body.appendChild(secretWrap);
+
+    var chkWrap = make('div', 'check');
+    var chk = make('input'); chk.type = 'checkbox'; chk.checked = true;
+    chkWrap.appendChild(chk);
+    chkWrap.appendChild(make('span', null, '立即启用'));
+    var cw = make('div', 'field');
+    cw.appendChild(chkWrap);
+    body.appendChild(cw);
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '签发');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var appId = inAppId.value.trim();
+      var tenantId = Number(inTenant.value);
+      var secret = inSecret.value.trim();
+      if (!appId) { toast('appId 不能为空', 'err'); return; }
+      if (!/^[a-z0-9][a-z0-9-]{1,63}$/.test(appId)) {
+        toast('appId 只能用小写字母、数字、中划线，2-64 位', 'err');
+        return;
+      }
+      if (!tenantId) { toast('租户 ID 必须是数字', 'err'); return; }
+      if (secret.length < 16) { toast('密钥至少 16 位', 'err'); return; }
+
+      ok.disabled = true;
+      try {
+        await api('/api/v1/platform/app', {
+          method: 'POST',
+          body: { appId: appId, tenantId: tenantId, name: inName.value.trim() || null, secret: secret, enabled: chk.checked }
+        });
+        m.close();
+        showSecretOnce('凭据已签发', appId, secret);
+        loadApps();
+      } catch (e) {
+        toast(e.message, 'err');
+        ok.disabled = false;
+      }
+    };
+  }
+
+  async function toggleApp(row) {
+    var target = row.status === 'ENABLED' ? '停用' : '启用';
+    var ok = await confirmBox(target + '应用',
+      target + ' ' + row.appId + ' 后，该应用的签名请求会立即被拒绝（最多有缓存 TTL 的延迟）。');
+    if (!ok) return;
+    try {
+      await api('/api/v1/platform/app/' + encodeURIComponent(row.appId), {
+        method: 'PUT',
+        body: { enabled: row.status !== 'ENABLED' }
+      });
+      await api('/api/v1/platform/app/' + encodeURIComponent(row.appId) + '/invalidate', { method: 'POST', body: {} });
+      toast(target + '成功', 'ok');
+      loadApps();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  function rotateApp(row) {
+    var m = openModal('轮换密钥 · ' + row.appId, { size: 'sm' });
+    var tip = make('div', 'tip',
+      '填新密钥后，旧密钥在下一次缓存过期（或点「失效缓存」）后失效。建议先跟接入方约好切换时间。');
+    tip.style.marginBottom = '12px';
+    m.body.appendChild(tip);
+
+    var secRow = make('div');
+    secRow.style.cssText = 'display:flex;gap:8px';
+    var input = make('input');
+    input.style.flex = '1';
+    input.value = randomSecret();
+    var regen = make('button', 'btn', '换一个');
+    regen.onclick = function () { input.value = randomSecret(); };
+    secRow.appendChild(input);
+    secRow.appendChild(regen);
+    m.body.appendChild(secRow);
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '确认轮换');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var secret = input.value.trim();
+      if (secret.length < 16) { toast('密钥至少 16 位', 'err'); return; }
+      ok.disabled = true;
+      try {
+        await api('/api/v1/platform/app/' + encodeURIComponent(row.appId), {
+          method: 'PUT', body: { secret: secret }
+        });
+        await api('/api/v1/platform/app/' + encodeURIComponent(row.appId) + '/invalidate', { method: 'POST', body: {} });
+        m.close();
+        showSecretOnce('密钥已轮换', row.appId, secret);
+        loadApps();
+      } catch (e) {
+        toast(e.message, 'err');
+        ok.disabled = false;
+      }
+    };
+  }
+
+  async function deleteApp(row) {
+    var ok = await confirmBox('删除接入应用',
+      '将软删 ' + row.appId + '。删除后该应用无法再调用接口，历史调用日志仍可按 appId 追溯。', '删除');
+    if (!ok) return;
+    try {
+      await api('/api/v1/platform/app/' + encodeURIComponent(row.appId), { method: 'DELETE' });
+      toast('已删除', 'ok');
+      loadApps();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function invalidateApp(row) {
+    try {
+      await api('/api/v1/platform/app/' + encodeURIComponent(row.appId) + '/invalidate', { method: 'POST', body: {} });
+      toast('本实例缓存已失效', 'ok');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  // ============ 事件绑定 ============
+  $('#faq-status').onchange = function () {
+    S.faq.status = this.value;
+    S.faq.page = 1;
+    loadFaq();
+  };
+  $('#faq-size').onchange = function () {
+    S.faq.size = Number(this.value);
+    S.faq.page = 1;
+    loadFaq();
+  };
+  $('#faq-filter').oninput = function () { renderFaq(); };
+  $('#btn-refresh-faq').onclick = function () { loadFaq(); };
+  $('#btn-new-faq').onclick = function () { openFaqEditor(null); };
+  $('#btn-export').onclick = exportCsv;
+  $('#btn-import').onclick = openImport;
+  $('#btn-prev').onclick = function () {
+    if (S.faq.page > 1) { S.faq.page--; loadFaq(); }
+  };
+  $('#btn-next').onclick = function () {
+    var totalPage = Math.max(1, Math.ceil(S.faq.total / S.faq.size));
+    if (S.faq.page < totalPage) { S.faq.page++; loadFaq(); }
+  };
+  $('#btn-refresh-app').onclick = function () { loadApps(); };
+  $('#btn-new-app').onclick = openCreateApp;
+
+  // ============ 启动：恢复会话 ============
+  S.adminToken = readToken('faq.admin');
+  S.platformToken = readToken('faq.platform');
+  if (S.adminToken || S.platformToken) {
+    $('#in-admin-token').value = S.adminToken;
+    $('#in-platform-token').value = S.platformToken;
+    enterApp();
+  }
+})();
+</script>
+</body>
+</html>
