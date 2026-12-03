@@ -75,7 +75,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
         long now = System.currentTimeMillis();
-        if (Math.abs(now - requestTime) > properties.timestampToleranceSeconds() * 1000L) {
+        if (Math.abs(now - toEpochMillis(requestTime)) > properties.timestampToleranceSeconds() * 1000L) {
             writeError(response, ErrorCode.AUTH_TIMESTAMP_EXPIRED, ErrorCode.AUTH_TIMESTAMP_EXPIRED.message());
             return;
         }
@@ -131,8 +131,15 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
         }
     }
 
-    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {
-        response.setStatus(ErrorCodeStatus.of(code).value());
+    /**
+     * 时间戳单位兼容：10 位按秒、13 位按毫秒。
+     * <p>签名串里用的始终是原始字符串，换算只影响时效判断，不改变签名规则。</p>
+     */
+    static long toEpochMillis(long raw) {
+        return raw < 100_000_000_000L ? raw * 1000L : raw;
+    }
+
+    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {        response.setStatus(ErrorCodeStatus.of(code).value());
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.fail(code, message)));

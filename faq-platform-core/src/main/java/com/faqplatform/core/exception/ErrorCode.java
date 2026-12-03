@@ -9,6 +9,8 @@ public enum ErrorCode {
 
     SYSTEM_ERROR("SYS500", "系统异常，请稍后重试"),
     PARAM_INVALID("PARAM400", "参数校验失败"),
+    NOT_FOUND("NOTFOUND404", "请求的资源不存在"),
+    METHOD_NOT_ALLOWED("METHOD405", "请求方法不被支持"),
 
     TENANT_MISSING("TENANT400", "缺少租户上下文"),
     TENANT_DISABLED("TENANT403", "租户已被禁用"),

@@ -82,6 +82,8 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Rebuild # 先�
 
 开放接口必须签名，签名串为 `appId\ntimestamp\nnonce\nbody`，HMAC-SHA256 后转小写十六进制，放在 `X-Signature` 头。
 
+`X-Timestamp` 支持 **秒（10 位）或毫秒（13 位）** Unix 时间戳，两种都可以，推荐毫秒；服务端统一按毫秒与服务器时间比对，默认容差 300 秒。签名串里使用的是**你发送的原始字符串**，不做单位换算——发什么就签什么。
+
 ```bash
 # Windows PowerShell 一键演示（自动计算签名）
 powershell -ExecutionPolicy Bypass -File scripts/qa-demo.ps1 -Question "怎么开通账号"
@@ -90,6 +92,7 @@ powershell -ExecutionPolicy Bypass -File scripts/qa-demo.ps1 -Question "怎么�
 等价的 curl（签名需自行计算）：
 
 ```bash
+# X-Timestamp 为毫秒；秒级（10 位）同样支持
 curl -X POST http://localhost:8080/openapi/v1/qa/ask \
   -H "Content-Type: application/json" \
   -H "X-App-Id: demo-app" \
@@ -209,7 +212,9 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 
 已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖。
 
-测试规模：43 个用例（core 8、tenant 4、faq 13、openapi 11、statistic 4、server 3），`mvn -B test` 全绿。
+测试规模：52 个用例（core 14、tenant 4、faq 13、openapi 14、statistic 4、server 3），`mvn -B test` 全绿。
+
+**错误映射（实测）**：请求体 JSON 非法 400 `PARAM400`、参数取值非法 400、路径不存在 404 `NOTFOUND404`、方法不支持 405 `METHOD405`（带回 `Allow` 头）、未暴露的 actuator 端点 404；只有真正未预期的异常才返回 500 `SYS500`。`X-Timestamp` 秒级与毫秒级均被接受，秒级超窗同样拒绝。
 
 **已知问题**
 

@@ -98,6 +98,42 @@ class OpenApiSignatureFilterTest {
         assertEquals(true, second.getContentAsString(StandardCharsets.UTF_8).contains("AUTH403"));
     }
 
+    @Test
+    void secondPrecisionTimestampAccepted() throws Exception {
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<TenantInfo> captured = new AtomicReference<>();
+
+        filter.doFilter(request(timestamp, "nonce-sec",
+                        SignatureVerifier.sign(SECRET, APP_ID, timestamp, "nonce-sec", BODY)),
+                response, (req, res) -> captured.set(TenantContext.get()));
+
+        assertEquals(200, response.getStatus(), "10 位秒级时间戳必须被接受，接入方按行业惯例传秒");
+        assertNotNull(captured.get());
+    }
+
+    @Test
+    void expiredSecondPrecisionTimestampRejected() throws Exception {
+        String timestamp = String.valueOf(System.currentTimeMillis() / 1000 - 3600);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilter(request(timestamp, "nonce-sec-old",
+                        SignatureVerifier.sign(SECRET, APP_ID, timestamp, "nonce-sec-old", BODY)),
+                response, (req, res) -> {
+                });
+
+        assertEquals(401, response.getStatus());
+        assertEquals(true, response.getContentAsString(StandardCharsets.UTF_8).contains("AUTH402"),
+                "秒级超窗必须同样被拒绝，不能因为换算放过旧请求");
+    }
+
+    @Test
+    void timestampUnitConversion() {
+        long seconds = 1_760_000_000L;
+        assertEquals(seconds * 1000L, OpenApiSignatureFilter.toEpochMillis(seconds));
+        long millis = 1_760_000_000_123L;
+        assertEquals(millis, OpenApiSignatureFilter.toEpochMillis(millis));
+    }
+
     private MockHttpServletRequest request(String timestamp, String nonce, String signature) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/openapi/v1/qa/ask");
         request.setContent(BODY.getBytes(StandardCharsets.UTF_8));
