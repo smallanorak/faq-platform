@@ -32,7 +32,13 @@ public enum AuditAction {
     /** 平台端修改接入应用或轮换密钥 */
     APP_UPDATE,
     /** 平台端删除接入应用 */
-    APP_DELETE;
+    APP_DELETE,
+    /** 租户新建 WebHook 订阅 */
+    WEBHOOK_CREATE,
+    /** 租户修改 / 启停 WebHook 订阅 */
+    WEBHOOK_UPDATE,
+    /** 租户删除 WebHook 订阅 */
+    WEBHOOK_DELETE;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {
