@@ -6,7 +6,7 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialStore;
-import com.faqplatform.openapi.support.AppSecretCipher;
+import com.faqplatform.core.crypto.SecretCipher;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -40,7 +40,7 @@ class AppCredentialServiceTest {
 
     private static final String KEY_HEX = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
-    private final AppSecretCipher cipher = AppSecretCipher.fromHex(KEY_HEX).orElseThrow();
+    private final SecretCipher cipher = SecretCipher.fromHex(KEY_HEX).orElseThrow();
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
 
@@ -73,7 +73,7 @@ class AppCredentialServiceTest {
 
         verify(jdbc).update(anyString(), eq(1L), eq("crm-portal"),
                 org.mockito.ArgumentMatchers.<String>argThat(stored -> {
-                    assertTrue(stored.startsWith(AppSecretCipher.PREFIX), "入库必须是密文");
+                    assertTrue(stored.startsWith(SecretCipher.PREFIX), "入库必须是密文");
                     assertEquals("crm-portal-secret-2026", cipher.decrypt(stored), "密文必须能解回原文");
                     return true;
                 }), any(), eq("ENABLED"), eq(0), isNull());

@@ -45,8 +45,9 @@ class AppSecretCipherTest {
     void tamperedCipherTextRejected() {
         String stored = cipher.encrypt("tamper-me");
         char[] chars = stored.toCharArray();
-        int last = chars.length - 3;
-        chars[last] = chars[last] == 'A' ? 'B' : 'A';
+        // 改中段字符：Base64 末位字符的低位是填充位，改它可能解出同样的字节，测试会假绿
+        int idx = chars.length / 2;
+        chars[idx] = chars[idx] == 'A' ? 'B' : 'A';
 
         assertThrows(IllegalArgumentException.class, () -> cipher.decrypt(new String(chars)),
                 "GCM tag 必须拒绝被篡改的密文");

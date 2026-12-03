@@ -1,5 +1,6 @@
 package com.faqplatform.openapi.support;
 
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,7 +30,7 @@ class AppCredentialStoreTest {
 
     private static final String KEY_HEX = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
 
-    private final AppSecretCipher cipher = AppSecretCipher.fromHex(KEY_HEX).orElseThrow();
+    private final SecretCipher cipher = SecretCipher.fromHex(KEY_HEX).orElseThrow();
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
 
@@ -149,7 +150,7 @@ class AppCredentialStoreTest {
                 "真实 MySQL 驱动返回 LocalDateTime 时也必须判定过期");
     }
 
-    private AppCredentialStore store(AppSecretCipher cipherOrNull) {
+    private AppCredentialStore store(SecretCipher cipherOrNull) {
         return new AppCredentialStore(jdbc, properties, cipherOrNull, Duration.ofMinutes(1).toMillis());
     }
 

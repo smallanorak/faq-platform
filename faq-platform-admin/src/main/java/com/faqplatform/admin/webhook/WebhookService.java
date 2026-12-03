@@ -1,5 +1,6 @@
 package com.faqplatform.admin.webhook;
 
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
@@ -42,8 +43,9 @@ import java.util.Set;
  * 再由 {@link WebhookDeliveryJob} 按 {@code next_retry_at} 扫描发送。
  * 这样业务回滚不会产生幽灵投递，HTTP 失败也不会丢事件，重试只是改这一行的尝试次数。</p>
  *
- * <p>密钥当前明文入库（GET 只回掩码）；它只用于对方校验我方签名，与能调用接口的 appSecret 不同级，
- * 但生产环境仍建议接 KMS。</p>
+ * <p>签名密钥与接入凭据共用一把主密钥（{@code FAQ_APP_SECRET_KEY}），AES-256-GCM 加密入库；
+ * GET 只回掩码，明文只在创建/轮换时由调用方自己持有。主密钥未配置时退化为明文存储并告警，
+ * 保证本地开发不必先配密钥也能用。</p>
  */
 public class WebhookService {
 
@@ -87,21 +89,28 @@ public class WebhookService {
     private final HttpClient httpClient;
     private final int maxAttempts;
     private final Duration timeout;
+    /** 可为 null：主密钥没配时密钥只能明文存，仅适合本地开发。 */
+    private final SecretCipher cipher;
 
     public WebhookService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper,
-                          ApplicationEventPublisher eventPublisher, int maxAttempts, int timeoutSeconds) {
+                          ApplicationEventPublisher eventPublisher, int maxAttempts, int timeoutSeconds,
+                          SecretCipher cipher) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
         this.maxAttempts = Math.max(1, maxAttempts);
         this.timeout = Duration.ofSeconds(Math.max(1, timeoutSeconds));
+        this.cipher = cipher;
         this.httpClient = HttpClient.newBuilder().connectTimeout(this.timeout).build();
+        if (cipher == null) {
+            log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），WebHook 签名密钥将以明文入库；生产环境必须配置");
+        }
     }
 
     // ---------------- 订阅 CRUD ----------------
 
     public List<WebhookView> list(Long tenantId) {
-        return jdbcTemplate.query(SQL_SELECT_HOOKS, HOOK_MAPPER, tenantId);
+        return jdbcTemplate.query(SQL_SELECT_HOOKS, hookMapper(), tenantId);
     }
 
     public Long create(Long tenantId, String url, String secret, String events, Boolean enabled,
@@ -115,7 +124,7 @@ public class WebhookService {
             PreparedStatement ps = connection.prepareStatement(SQL_INSERT_HOOK, Statement.RETURN_GENERATED_KEYS);
             ps.setLong(1, tenantId);
             ps.setString(2, cleanUrl);
-            ps.setString(3, cleanSecret);
+            ps.setString(3, storeSecret(cleanSecret));
             ps.setString(4, cleanEvents);
             ps.setInt(5, enabled == null || enabled ? 1 : 0);
             ps.setString(6, cleanRemark);
@@ -136,10 +145,11 @@ public class WebhookService {
                        String remark, String operator) {
         WebhookView current = require(tenantId, id);
         String cleanUrl = url == null ? current.url() : requireUrl(url);
-        String cleanSecret = secret == null || secret.isBlank() ? null : requireSecret(secret);
+        String plainSecret = secret == null || secret.isBlank() ? null : requireSecret(secret);
+        String storedSecret = plainSecret == null ? null : storeSecret(plainSecret);
         String cleanEvents = events == null ? current.events() : normalizeEvents(events);
         String cleanRemark = remark == null ? current.remark() : trimTo(remark, MAX_REMARK_LENGTH);
-        if (cleanSecret == null) {
+        if (storedSecret == null) {
             jdbcTemplate.update("UPDATE tenant_webhook SET url = ?, events = ?, enabled = ?, remark = ?, "
                             + "updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND id = ?",
                     cleanUrl, cleanEvents, enabled == null ? current.enabled() : enabled,
@@ -147,12 +157,12 @@ public class WebhookService {
         } else {
             jdbcTemplate.update("UPDATE tenant_webhook SET url = ?, secret = ?, events = ?, enabled = ?, "
                             + "remark = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND id = ?",
-                    cleanUrl, cleanSecret, cleanEvents, enabled == null ? current.enabled() : enabled,
+                    cleanUrl, storedSecret, cleanEvents, enabled == null ? current.enabled() : enabled,
                     cleanRemark, tenantId, id);
         }
         audit(tenantId, "WEBHOOK_UPDATE", id,
                 "url=" + cleanUrl + ", enabled=" + (enabled == null ? current.enabled() : enabled)
-                        + (cleanSecret == null ? "" : ", secret=rotated"), operator);
+                        + (plainSecret == null ? "" : ", secret=rotated"), operator);
     }
 
     public void delete(Long tenantId, Long id, String operator) {
@@ -163,7 +173,7 @@ public class WebhookService {
     }
 
     private WebhookView require(Long tenantId, Long id) {
-        List<WebhookView> list = jdbcTemplate.query(SQL_SELECT_HOOK, HOOK_MAPPER, tenantId, id);
+        List<WebhookView> list = jdbcTemplate.query(SQL_SELECT_HOOK, hookMapper(), tenantId, id);
         if (list.isEmpty()) {
             throw new BizException(ErrorCode.NOT_FOUND, "WebHook 不存在或已删除");
         }
@@ -202,8 +212,11 @@ public class WebhookService {
      */
     public TestResult test(Long tenantId, Long webhookId) {
         WebhookView hook = require(tenantId, webhookId);
-        String secret = jdbcTemplate.queryForObject("SELECT secret FROM tenant_webhook "
-                + "WHERE tenant_id = ? AND id = ? AND deleted = 0", String.class, tenantId, webhookId);
+        String secret = plainSecret(jdbcTemplate.queryForObject("SELECT secret FROM tenant_webhook "
+                + "WHERE tenant_id = ? AND id = ? AND deleted = 0", String.class, tenantId, webhookId));
+        if (secret == null) {
+            return new TestResult(false, 0, 0, "订阅密钥不可用（主密钥未配置或密文损坏），无法签名");
+        }
         Map<String, Object> payload = envelope("webhook.test", tenantId,
                 Map.of("webhookId", hook.id(), "message", "这是一条测试投递"));
         long start = System.currentTimeMillis();
@@ -223,18 +236,20 @@ public class WebhookService {
             return;
         }
         try {
-            List<WebhookView> hooks = jdbcTemplate.query(SQL_SELECT_HOOKS, HOOK_MAPPER, tenantId);
+            List<WebhookView> hooks = jdbcTemplate.query(SQL_SELECT_HOOKS, hookMapper(), tenantId);
             if (hooks.isEmpty()) {
                 return;
             }
             Map<String, Object> payload = envelope(eventType, tenantId, data);
             String body = objectMapper.writeValueAsString(payload);
-            Timestamp now = Timestamp.from(Instant.now());
+            // 提前 1 秒到期：MySQL TIMESTAMP 是秒级精度且超精度会四舍五入，写"当前时刻"有概率被舍到下一秒，
+            // 让本轮扫描错过、白等一个周期。入队即应尽快投递，这里直接写过去时间。
+            Timestamp due = Timestamp.from(Instant.now().minusSeconds(1));
             for (WebhookView hook : hooks) {
                 if (!hook.enabled() || !matches(hook.events(), eventType)) {
                     continue;
                 }
-                jdbcTemplate.update(SQL_INSERT_DELIVERY, tenantId, hook.id(), eventType, body, now);
+                jdbcTemplate.update(SQL_INSERT_DELIVERY, tenantId, hook.id(), eventType, body, due);
             }
         } catch (RuntimeException | com.fasterxml.jackson.core.JsonProcessingException ex) {
             log.warn("[tenant={}] WebHook 事件入队失败 event={}：{}", tenantId, eventType, ex.getMessage());
@@ -278,7 +293,7 @@ public class WebhookService {
         int handled = 0;
         for (DueDelivery d : due) {
             int attempts = d.attempts() + 1;
-            Attempt attempt = sendRaw(d.url(), d.secret(), d.payload(), d.eventType(), d.id());
+            Attempt attempt = sendRaw(d.url(), plainSecret(d.secret()), d.payload(), d.eventType(), d.id());
             handled++;
             if (attempt.ok()) {
                 jdbcTemplate.update("UPDATE webhook_delivery SET status = 'SUCCESS', attempts = ?, "
@@ -312,6 +327,9 @@ public class WebhookService {
     }
 
     private Attempt sendRaw(String url, String secret, String body, String eventType, Long deliveryId) {
+        if (secret == null) {
+            return new Attempt(false, 0, "订阅密钥不可用（主密钥未配置或密文损坏），无法签名");
+        }
         long timestamp = Instant.now().getEpochSecond();
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(url))
                 .timeout(timeout)
@@ -474,10 +492,34 @@ public class WebhookService {
         return secret.substring(0, 4) + "****" + secret.substring(secret.length() - 4);
     }
 
-    private static final RowMapper<WebhookView> HOOK_MAPPER = (rs, rowNum) -> new WebhookView(
-            rs.getLong("id"), rs.getString("url"), mask(rs.getString("secret")), rs.getString("events"),
-            rs.getInt("enabled") == 1, rs.getString("remark"),
-            toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+    private RowMapper<WebhookView> hookMapper() {
+        return (rs, rowNum) -> new WebhookView(
+                rs.getLong("id"), rs.getString("url"), mask(plainSecret(rs.getString("secret"))),
+                rs.getString("events"), rs.getInt("enabled") == 1, rs.getString("remark"),
+                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+    }
+
+    /** 入库前加密；主密钥未配置时原样存明文（构造时已告警，只适合本地开发）。 */
+    private String storeSecret(String plain) {
+        return cipher == null ? plain : cipher.encrypt(plain);
+    }
+
+    /** 读取密钥：历史明文原样返回，密文尝试解密；解不开返回 null，由调用方按不可用处理。 */
+    private String plainSecret(String stored) {
+        if (stored == null || !SecretCipher.isCipher(stored)) {
+            return stored;
+        }
+        if (cipher == null) {
+            log.warn("WebHook 密钥是密文，但主密钥未配置，无法解密");
+            return null;
+        }
+        try {
+            return cipher.decrypt(stored);
+        } catch (IllegalArgumentException ex) {
+            log.warn("WebHook 密钥解密失败：{}", ex.getMessage());
+            return null;
+        }
+    }
 
     private static final RowMapper<DeliveryView> DELIVERY_MAPPER = (rs, rowNum) -> new DeliveryView(
             rs.getLong("id"), rs.getString("event_type"), rs.getString("status"), rs.getInt("attempts"),

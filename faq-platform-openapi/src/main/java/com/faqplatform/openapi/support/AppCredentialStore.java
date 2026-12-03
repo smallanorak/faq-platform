@@ -1,5 +1,6 @@
 package com.faqplatform.openapi.support;
 
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,7 +35,7 @@ public class AppCredentialStore implements AppCredentialResolver {
     private final OpenApiProperties properties;
 
     /** 主密钥未配置时为 null：此时只能使用配置文件里的凭据，表内密文一律按不可用处理。 */
-    private final AppSecretCipher cipher;
+    private final SecretCipher cipher;
 
     private final long cacheTtlMillis;
 
@@ -44,7 +45,7 @@ public class AppCredentialStore implements AppCredentialResolver {
     private final Set<String> plaintextWarned = ConcurrentHashMap.newKeySet();
 
     public AppCredentialStore(JdbcTemplate jdbc, OpenApiProperties properties,
-                              AppSecretCipher cipher, long cacheTtlMillis) {
+                              SecretCipher cipher, long cacheTtlMillis) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.cipher = cipher;
@@ -167,7 +168,7 @@ public class AppCredentialStore implements AppCredentialResolver {
     private String resolveSecret(String appId, Map<String, Object> row) {
         Object cipherValue = row.get("app_secret_cipher");
         String storedCipher = cipherValue == null ? null : cipherValue.toString();
-        if (AppSecretCipher.isCipher(storedCipher)) {
+        if (SecretCipher.isCipher(storedCipher)) {
             if (cipher == null) {
                 log.error("tenant_app.app_id={} 存的是密文，但未配置 FAQ_APP_SECRET_KEY，无法解密；"
                         + "该应用在补齐主密钥前不可用", appId);

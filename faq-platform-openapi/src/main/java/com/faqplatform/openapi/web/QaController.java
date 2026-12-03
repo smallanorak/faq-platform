@@ -1,5 +1,7 @@
 package com.faqplatform.openapi.web;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.event.AnswerCompletedEvent;
@@ -10,10 +12,14 @@ import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.openapi.support.IdempotencyStore;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -22,6 +28,9 @@ import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Duration;
+import java.util.regex.Pattern;
 
 /**
  * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
@@ -32,17 +41,36 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/openapi/v1")
 public class QaController {
 
+    /** 幂等键的合法形状：可打印 ASCII 子集，1–64 位，便于直接落 Redis key。 */
+    private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
+
+    /** 响应头：本次是否命中幂等回放。 */
+    private static final String REPLAY_HEADER = "Idempotent-Replay";
+
     private final AnswerPipeline pipeline;
     private final ApplicationEventPublisher eventPublisher;
+    private final IdempotencyStore idempotencyStore;
+    private final ObjectMapper objectMapper;
+    private final Duration idempotencyTtl;
 
-    public QaController(AnswerPipeline pipeline, ApplicationEventPublisher eventPublisher) {
+    public QaController(AnswerPipeline pipeline,
+                        ApplicationEventPublisher eventPublisher,
+                        IdempotencyStore idempotencyStore,
+                        ObjectMapper objectMapper,
+                        @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl) {
         this.pipeline = pipeline;
         this.eventPublisher = eventPublisher;
+        this.idempotencyStore = idempotencyStore;
+        this.objectMapper = objectMapper;
+        this.idempotencyTtl = idempotencyTtl;
     }
 
-    @Operation(summary = "问答（HMAC-SHA256 签名）",
+    @Operation(summary = "问答（HMAC-SHA256 签名 + 可选幂等）",
             description = "签名串六段：appId\\nPOST\\n/openapi/v1/qa/ask\\ntimestamp\\nnonce\\nbody，"
-                    + "HMAC-SHA256 后转小写十六进制放 X-Signature。四个签名头每次都变，Swagger 里逐次填写。")
+                    + "HMAC-SHA256 后转小写十六进制放 X-Signature。四个签名头每次都变，Swagger 里逐次填写。"
+                    + "带 Idempotency-Key 时同一 key 只处理一次：重复请求直接回放首次结果并带响应头 "
+                    + "Idempotent-Replay: true；首次仍在处理中返回 409；结果保留 24 小时。"
+                    + "注意幂等键与签名 nonce 是两件事：客户端重试要换 nonce，但必须复用同一个 Idempotency-Key。")
     @Parameters({
             @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true,
                     description = "应用标识，平台端签发"),
@@ -51,20 +79,43 @@ public class QaController {
             @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true,
                     description = "一次性随机串，重试必须换新值，5 分钟内不可重复"),
             @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true,
-                    description = "按六段签名串计算的 HMAC-SHA256 小写十六进制")
+                    description = "按六段签名串计算的 HMAC-SHA256 小写十六进制"),
+            @Parameter(name = "Idempotency-Key", in = ParameterIn.HEADER, required = false,
+                    description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同 key 重复请求只处理一次，结果保留 24 小时")
     })
     @PostMapping("/qa/ask")
-    public ApiResponse<AnswerResult> ask(@Valid @RequestBody AskRequest request) {
+    public ApiResponse<AnswerResult> ask(@Valid @RequestBody AskRequest request,
+                                         @RequestHeader(value = "Idempotency-Key", required = false)
+                                         String idempotencyKey,
+                                         HttpServletResponse response) {
         TenantInfo info = requireTenant();
-        AnswerResult result = pipeline.answer(new AskCommand(info.tenantId(), info.appId(),
-                request.question(), request.topK(), request.sessionId(), info.traceId()));
-        eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            response.setHeader(REPLAY_HEADER, "false");
+            return ApiResponse.ok(answer(info, request));
+        }
+        String key = idempotencyKey(info, idempotencyKey);
+        if (!idempotencyStore.tryLock(key, idempotencyTtl)) {
+            return idempotencyStore.result(key)
+                    .map(json -> replay(json, response))
+                    .orElseThrow(() -> new BizException(ErrorCode.IDEMPOTENT_IN_PROGRESS));
+        }
+        AnswerResult result;
+        try {
+            result = answer(info, request);
+        } catch (RuntimeException ex) {
+            // 处理失败要放开占位，否则客户端改什么都拿不到结果，只能等 24 小时过期
+            idempotencyStore.release(key);
+            throw ex;
+        }
+        idempotencyStore.complete(key, serialize(result), idempotencyTtl);
+        response.setHeader(REPLAY_HEADER, "false");
         return ApiResponse.ok(result);
     }
 
     @Operation(summary = "反馈（有用/无用 + 备注）",
             description = "traceId 传 ask 响应里的 traceId，负反馈进入租户的待优化列表；签名规则同问答接口，"
-                    + "签名串第二段为 POST、第三段为 /openapi/v1/qa/feedback。")
+                    + "签名串第二段为 POST、第三段为 /openapi/v1/qa/feedback。该接口不支持 Idempotency-Key，"
+                    + "重复提交会重复计数。")
     @Parameters({
             @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
             @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
@@ -80,6 +131,42 @@ public class QaController {
         eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId, faqId,
                 Boolean.TRUE.equals(request.useful()), request.remark()));
         return ApiResponse.<Void>ok(null);
+    }
+
+    private AnswerResult answer(TenantInfo info, AskRequest request) {
+        AnswerResult result = pipeline.answer(new AskCommand(info.tenantId(), info.appId(),
+                request.question(), request.topK(), request.sessionId(), info.traceId()));
+        eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
+                request.question(), result));
+        return result;
+    }
+
+    /** 幂等键按应用隔离：同一串 key 在两个应用下互不影响。 */
+    private String idempotencyKey(TenantInfo info, String rawKey) {
+        if (!IDEMPOTENCY_KEY.matcher(rawKey).matches()) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "Idempotency-Key 只能由 1–64 位字母、数字、点、下划线、冒号、短横线组成");
+        }
+        String appId = info.appId() == null ? "unknown" : info.appId();
+        return appId + ":" + rawKey;
+    }
+
+    private ApiResponse<AnswerResult> replay(String json, HttpServletResponse response) {
+        try {
+            AnswerResult result = objectMapper.readValue(json, AnswerResult.class);
+            response.setHeader(REPLAY_HEADER, "true");
+            return ApiResponse.ok(result);
+        } catch (JsonProcessingException ex) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "幂等结果无法回放，请更换 Idempotency-Key 重试");
+        }
+    }
+
+    private String serialize(AnswerResult result) {
+        try {
+            return objectMapper.writeValueAsString(result);
+        } catch (JsonProcessingException ex) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "问答结果序列化失败");
+        }
     }
 
     private TenantInfo requireTenant() {

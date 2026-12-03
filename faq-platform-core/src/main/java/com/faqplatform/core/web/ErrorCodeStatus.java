@@ -22,7 +22,7 @@ public final class ErrorCodeStatus {
             case TENANT_DISABLED, ACCESS_DENIED -> HttpStatus.FORBIDDEN;
             case TENANT_QUOTA_EXCEEDED, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case AUTH_SIGN_INVALID, AUTH_TIMESTAMP_EXPIRED, AUTH_NONCE_REPLAY -> HttpStatus.UNAUTHORIZED;
-            case FAQ_CONFLICT, FAQ_STATUS_INVALID -> HttpStatus.CONFLICT;
+            case FAQ_CONFLICT, FAQ_STATUS_INVALID, IDEMPOTENT_IN_PROGRESS -> HttpStatus.CONFLICT;
             case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

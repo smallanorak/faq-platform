@@ -1,12 +1,12 @@
 package com.faqplatform.openapi.service;
 
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialStore;
-import com.faqplatform.openapi.support.AppSecretCipher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  * 接入应用凭据治理：平台端开通/改配额式地管理 appId 与密钥。
  *
  * <p>为什么密钥不落明文：一旦库被拖走，明文密钥等于所有接入方通行证。
- * 这里用 {@link AppSecretCipher}（AES-256-GCM）加密后只存密文，主密钥只存在于部署环境变量。</p>
+ * 这里用 {@link SecretCipher}（AES-256-GCM）加密后只存密文，主密钥只存在于部署环境变量。</p>
  *
  * <p>为什么 appId 不可改：appId 参与签名串，改了等于换一个应用；需要换标识就新建一个再停用旧的，
  * 这样审计与历史调用日志都还能对上号。</p>
@@ -60,7 +60,7 @@ public class AppCredentialService {
 
     private final OpenApiProperties properties;
 
-    private final AppSecretCipher cipher;
+    private final SecretCipher cipher;
 
     private final TenantGuard tenantGuard;
 
@@ -68,7 +68,7 @@ public class AppCredentialService {
 
     private final ApplicationEventPublisher eventPublisher;
 
-    public AppCredentialService(JdbcTemplate jdbc, OpenApiProperties properties, AppSecretCipher cipher,
+    public AppCredentialService(JdbcTemplate jdbc, OpenApiProperties properties, SecretCipher cipher,
                                 TenantGuard tenantGuard, AppCredentialStore store,
                                 ApplicationEventPublisher eventPublisher) {
         this.jdbc = jdbc;
@@ -256,7 +256,7 @@ public class AppCredentialService {
     /** 列表展示用：密文行只回一个标记，明文行回掩码；任何情况下都不解密。 */
     private String maskedSecret(Map<String, Object> row) {
         Object cipherValue = row.get("app_secret_cipher");
-        if (cipherValue != null && AppSecretCipher.isCipher(cipherValue.toString())) {
+        if (cipherValue != null && SecretCipher.isCipher(cipherValue.toString())) {
             return "v1:cipher";
         }
         Object plain = row.get("app_secret");

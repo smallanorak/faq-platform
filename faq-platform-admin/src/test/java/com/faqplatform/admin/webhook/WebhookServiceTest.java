@@ -1,6 +1,7 @@
 package com.faqplatform.admin.webhook;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.crypto.SecretCipher;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,7 +47,7 @@ class WebhookServiceTest {
         try (Connection connection = dataSource.getConnection()) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema-h2.sql"));
         }
-        this.service = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 3, 3);
+        this.service = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 3, 3, cipher());
 
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/hook", exchange -> {
@@ -145,7 +146,7 @@ class WebhookServiceTest {
 
     @Test
     void failureSchedulesRetryThenFailsAtMaxAttempts() {
-        WebhookService strict = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 1, 2);
+        WebhookService strict = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 1, 2, cipher());
         Long id = strict.create(1L, "http://127.0.0.1:1/hook", "0123456789abcdef", "*", true, null, "admin");
         strict.publish(1L, "faq.published", Map.of("faqId", 5L));
 
@@ -196,6 +197,29 @@ class WebhookServiceTest {
 
         service.delete(1L, id, "admin");
         assertEquals(0, service.list(1L).size(), "软删后列表不可见");
+    }
+
+    private static SecretCipher cipher() {
+        return SecretCipher.fromHex("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
+                .orElseThrow();
+    }
+
+    @Test
+    void secretIsEncryptedInStorageButStillSignsPlaintext() {
+        Long id = service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        String stored = jdbc.queryForObject("SELECT secret FROM tenant_webhook WHERE id = ?", String.class, id);
+        assertTrue(stored.startsWith(SecretCipher.PREFIX), "入库必须是密文");
+        assertFalse(stored.contains("0123456789abcdef"), "库里不能出现明文片段");
+
+        service.publish(1L, "faq.published", Map.of("faqId", 7L));
+        assertEquals(1, service.deliverDue());
+        String body = bodies.get(0);
+        Map<String, String> headers = calls.get(0);
+        String expected = "sha256=" + WebhookService.sign("0123456789abcdef", body,
+                Long.parseLong(headers.get("X-FAQ-Timestamp")));
+        assertEquals(expected, headers.get("X-FAQ-Signature"), "解密后必须用原明文签名");
+
+        assertEquals("0123****cdef", service.list(1L).get(0).secretMasked());
     }
 
     private int countDeliveries() {

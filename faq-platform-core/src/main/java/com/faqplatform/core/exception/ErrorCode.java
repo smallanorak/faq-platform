@@ -27,6 +27,8 @@ public enum ErrorCode {
     FAQ_CONFLICT("FAQ409", "同租户下已存在相同问题"),
     FAQ_STATUS_INVALID("FAQ409S", "当前状态不允许该操作"),
 
+    IDEMPOTENT_IN_PROGRESS("IDEMPOTENT409", "相同 Idempotency-Key 的请求正在处理中，请稍后用同一个键重试"),
+
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
     IMPORT_FAILED("IMPORT400", "导入失败"),
     PAYLOAD_TOO_LARGE("PAYLOAD413", "请求体超过允许大小");

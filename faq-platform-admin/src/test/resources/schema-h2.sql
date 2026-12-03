@@ -2,7 +2,7 @@ CREATE TABLE tenant_webhook (
     id         BIGINT       NOT NULL AUTO_INCREMENT PRIMARY KEY,
     tenant_id  BIGINT       NOT NULL,
     url        VARCHAR(500) NOT NULL,
-    secret     VARCHAR(128) NOT NULL,
+    secret     VARCHAR(512) NOT NULL,
     events     VARCHAR(255) NOT NULL DEFAULT '*',
     enabled    TINYINT      NOT NULL DEFAULT 1,
     remark     VARCHAR(200) NULL,

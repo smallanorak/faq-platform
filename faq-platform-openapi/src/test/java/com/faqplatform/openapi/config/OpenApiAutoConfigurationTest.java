@@ -1,7 +1,10 @@
 package com.faqplatform.openapi.config;
 
+import com.faqplatform.openapi.support.IdempotencyStore;
+import com.faqplatform.openapi.support.InMemoryIdempotencyStore;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
 import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.RedisIdempotencyStore;
 import com.faqplatform.openapi.support.RedisNonceStore;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import org.junit.jupiter.api.Test;
@@ -26,6 +29,7 @@ class OpenApiAutoConfigurationTest {
             assertThat(context).hasSingleBean(NonceStore.class);
             assertThat(context.getBean(NonceStore.class)).isInstanceOf(InMemoryNonceStore.class);
             assertThat(context.getBean(TenantRateLimiter.class)).isNotNull();
+            assertThat(context.getBean(IdempotencyStore.class)).isInstanceOf(InMemoryIdempotencyStore.class);
         });
     }
 
@@ -63,6 +67,7 @@ class OpenApiAutoConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context.getBean(NonceStore.class)).isInstanceOf(RedisNonceStore.class);
+                    assertThat(context.getBean(IdempotencyStore.class)).isInstanceOf(RedisIdempotencyStore.class);
                 });
     }
 }

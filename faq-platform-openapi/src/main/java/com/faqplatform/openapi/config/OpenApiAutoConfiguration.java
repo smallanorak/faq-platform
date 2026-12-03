@@ -1,14 +1,17 @@
 package com.faqplatform.openapi.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.service.AppCredentialService;
 import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.AppCredentialStore;
-import com.faqplatform.openapi.support.AppSecretCipher;
+import com.faqplatform.openapi.support.IdempotencyStore;
+import com.faqplatform.openapi.support.InMemoryIdempotencyStore;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
 import com.faqplatform.openapi.support.InMemoryTenantRateLimiter;
 import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.RedisIdempotencyStore;
 import com.faqplatform.openapi.support.RedisNonceStore;
 import com.faqplatform.openapi.support.RedisTenantRateLimiter;
 import com.faqplatform.openapi.support.TenantRateLimiter;
@@ -98,6 +101,26 @@ public class OpenApiAutoConfiguration {
     }
 
     /**
+     * 幂等存储：与防重放/限流同一套 memory / redis 选择规则。
+     * <p>幂等是"少算一次"的收益，不是安全边界，因此取值写错时按 memory 告警降级，
+     * 不像 {@code store=redis} 那样直接让启动失败。</p>
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public IdempotencyStore idempotencyStore(OpenApiProperties properties, ApplicationContext context) {
+        if (properties.redisStore()) {
+            StringRedisTemplate redisTemplate = lookupRedis(context);
+            if (redisTemplate == null) {
+                throw new IllegalStateException("faq.openapi.store=redis，但容器中没有 StringRedisTemplate："
+                        + "请引入 spring-boot-starter-data-redis 并配置 spring.data.redis，或改回 memory");
+            }
+            log.info("开放接口幂等使用 Redis 共享存储");
+            return new RedisIdempotencyStore(redisTemplate);
+        }
+        return new InMemoryIdempotencyStore();
+    }
+
+    /**
      * 用类名查找，避免在未引入 redis 的场景下让本类的常量池解析 StringRedisTemplate。
      */
     private StringRedisTemplate lookupRedis(ApplicationContext context) {
@@ -119,7 +142,7 @@ public class OpenApiAutoConfiguration {
     public AppCredentialStore appCredentialStore(DataSource dataSource, OpenApiProperties properties,
                                                  @Value("${faq.openapi.secret-key:}") String secretKey,
                                                  @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
-        AppSecretCipher cipher = resolveCipher(secretKey);
+        SecretCipher cipher = resolveCipher(secretKey);
         return new AppCredentialStore(new JdbcTemplate(dataSource), properties, cipher, cacheTtl.toMillis());
     }
 
@@ -142,9 +165,9 @@ public class OpenApiAutoConfiguration {
      * 主密钥解析：未配置返回 null（表内密文一律不可用，但仍可用配置凭据）；
      * 配置了但格式不对直接抛异常——把"密钥写错"暴露在启动阶段，而不是等到第一个接入方验签失败。
      */
-    private AppSecretCipher resolveCipher(String secretKey) {
+    private SecretCipher resolveCipher(String secretKey) {
         try {
-            AppSecretCipher cipher = AppSecretCipher.fromHex(secretKey).orElse(null);
+            SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
             if (cipher == null) {
                 log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），"
                         + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");

@@ -160,6 +160,8 @@
   .badge.CONFIG { background: #f3e8ff; color: #7e22ce; }
   .badge.ENABLED { background: #dcfce7; color: #15803d; }
   .badge.DISABLED { background: #fee2e2; color: #b91c1c; }
+.badge.SUCCESS { background: #dcfce7; color: #15803d; }
+.badge.FAILED { background: #fee2e2; color: #b91c1c; }
 
   .tagchip {
     display: inline-block; padding: 0 6px; margin: 1px 3px 1px 0;
@@ -296,6 +298,7 @@
       <button class="tab" data-tab="faq">FAQ 管理</button>
       <button class="tab" data-tab="stat">统计</button>
       <button class="tab" data-tab="audit">审计</button>
+      <button class="tab" data-tab="webhook">WebHook</button>
       <button class="tab" data-tab="app">接入凭据</button>
     </div>
     <div class="spacer"></div>
@@ -397,6 +400,20 @@
           <button class="btn sm" id="btn-audit-prev">上一页</button>
           <button class="btn sm" id="btn-audit-next">下一页</button>
         </div>
+      </div>
+    </section>
+
+    <!-- WebHook -->
+    <section id="tab-webhook" class="card" hidden>
+      <div class="toolbar">
+        <span class="muted">事件先落库、再由定时任务投递；签名密钥 AES-256-GCM 加密，列表只回掩码</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-webhook">刷新</button>
+          <button class="btn primary" id="btn-new-webhook">新建订阅</button>
+        </div>
+      </div>
+      <div id="webhook-body">
+        <div class="loading">加载中…</div>
       </div>
     </section>
 
@@ -519,6 +536,7 @@
       selected: {}, tags: [] },
     stat: { days: 7, source: '' },
     audit: { page: 1, size: 20, total: 0, rows: [] },
+    webhook: { rows: [] },
     cats: [],
     catMap: {}
   };
@@ -575,6 +593,7 @@
 
     // 没有某类令牌就藏掉对应入口
     $('#btn-new-faq').hidden = !S.adminToken;
+    document.querySelector('[data-tab="webhook"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
     $('#audit-tenant').disabled = !S.platformToken;
@@ -624,7 +643,9 @@
     $('#tab-faq').hidden = name !== 'faq';
     $('#tab-stat').hidden = name !== 'stat';
     $('#tab-audit').hidden = name !== 'audit';
+    $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-app').hidden = name !== 'app';
+    if (name === 'webhook') loadWebhooks();
     if (name === 'app') loadApps();
     if (name === 'stat') loadStat();
     if (name === 'audit') loadAudit(1);
@@ -635,6 +656,7 @@
       var name = b.getAttribute('data-tab');
       if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'audit' && !S.adminToken && !S.platformToken) { toast('未填任何令牌', 'err'); return; }
       switchTab(name);
@@ -1479,6 +1501,291 @@
   $('#audit-operator').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') loadAudit(1);
   });
+
+  // ============ WebHook ============
+  var WEBHOOK_EVENTS = ['faq.created', 'faq.updated', 'faq.published', 'faq.offline', 'faq.deleted',
+    'feedback.negative', 'feedback.positive'];
+
+  async function loadWebhooks() {
+    var box = $('#webhook-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      S.webhook.rows = (await api('/api/v1/tenant/webhook')) || [];
+      renderWebhooks(S.webhook.rows);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderWebhooks(list) {
+    var box = $('#webhook-body');
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有订阅，点右上角「新建订阅」'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['ID', '回调地址', '事件', '状态', '备注', '密钥', '创建时间', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    list.forEach(function (row) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono muted', row.id));
+      var tdUrl = make('td', 'mono', row.url);
+      tdUrl.title = row.url;
+      tr.appendChild(tdUrl);
+      tr.appendChild(make('td', 'mono', row.events === '*' ? '全部' : row.events));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + (row.enabled ? 'ENABLED' : 'DISABLED'),
+        row.enabled ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'muted', row.remark || '—'));
+      tr.appendChild(make('td', 'mono muted', row.secretMasked || '****'));
+      tr.appendChild(make('td', 'muted', fmtTime(row.createdAt)));
+      var acts = make('td', 'acts');
+      acts.appendChild(actionButton('测试', function () { testWebhook(row); }));
+      acts.appendChild(actionButton('编辑', function () { openWebhookEditor(row); }));
+      acts.appendChild(actionButton('投递记录', function () { openDeliveries(row); }));
+      acts.appendChild(actionButton('删除', function () { deleteWebhook(row); }, true));
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function openWebhookEditor(row) {
+    var m = openModal(row ? '编辑订阅 #' + row.id : '新建 WebHook 订阅', { size: 'sm' });
+    var body = m.body;
+
+    function field(labelText, node, tip) {
+      var wrap = make('div', 'field');
+      wrap.appendChild(make('label', null, labelText));
+      wrap.appendChild(node);
+      if (tip) wrap.appendChild(make('div', 'tip', tip));
+      body.appendChild(wrap);
+      return node;
+    }
+
+    var inUrl = field('回调地址', make('input'), '仅 http/https，长度不超过 500');
+    inUrl.placeholder = 'https://example.com/faq-hook';
+    if (row) inUrl.value = row.url;
+
+    var inSecret = field('签名密钥', make('input'),
+      row ? '留空表示不修改；填写即轮换密钥' : '16–128 位，对方用它重算 HMAC-SHA256');
+    inSecret.type = 'text';
+    inSecret.autocomplete = 'off';
+    if (!row) inSecret.value = randomSecret();
+
+    var evWrap = make('div', 'field');
+    evWrap.appendChild(make('label', null, '订阅事件'));
+    var evBox = make('div');
+    evBox.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:4px';
+    function evItem(value, text) {
+      var lab = make('label');
+      lab.style.cssText = 'display:flex;align-items:center;gap:5px;font-size:13px;color:var(--muted)';
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.value = value;
+      lab.appendChild(box);
+      lab.appendChild(make('span', null, text));
+      evBox.appendChild(lab);
+      return box;
+    }
+    var allBox = evItem('*', '全部（*）');
+    var eventBoxes = WEBHOOK_EVENTS.map(function (e) { return evItem(e, e); });
+    var currentEvents = row ? row.events : '*';
+    if (currentEvents === '*') {
+      allBox.checked = true;
+    } else {
+      currentEvents.split(',').forEach(function (v) {
+        eventBoxes.forEach(function (b) { if (b.value === v.trim()) b.checked = true; });
+      });
+    }
+    function syncAll() {
+      eventBoxes.forEach(function (b) { b.disabled = allBox.checked; if (allBox.checked) b.checked = false; });
+    }
+    allBox.onchange = syncAll;
+    syncAll();
+    evWrap.appendChild(evBox);
+    body.appendChild(evWrap);
+
+    var enWrap = make('div', 'field');
+    var enLab = make('label');
+    enLab.style.cssText = 'display:flex;align-items:center;gap:6px';
+    var inEnabled = document.createElement('input');
+    inEnabled.type = 'checkbox';
+    inEnabled.checked = row ? row.enabled : true;
+    enLab.appendChild(inEnabled);
+    enLab.appendChild(make('span', null, '启用（停用后事件只入队不投递）'));
+    enWrap.appendChild(enLab);
+    body.appendChild(enWrap);
+
+    var inRemark = field('备注', make('input'), '便于识别，最多 200 字');
+    if (row) inRemark.value = row.remark || '';
+
+    var submit = make('button', 'btn primary', row ? '保存' : '创建');
+    m.foot.appendChild(submit);
+    submit.onclick = async function () {
+      var events = allBox.checked ? '*' : eventBoxes.filter(function (b) { return b.checked; })
+        .map(function (b) { return b.value; }).join(',');
+      if (!events) {
+        toast('至少选一个事件', 'err');
+        return;
+      }
+      var payload = {
+        url: inUrl.value.trim(),
+        events: events,
+        enabled: inEnabled.checked,
+        remark: inRemark.value.trim()
+      };
+      if (inSecret.value.trim()) payload.secret = inSecret.value.trim();
+      submit.disabled = true;
+      try {
+        if (row) {
+          await api('/api/v1/tenant/webhook/' + row.id, { method: 'PUT', body: payload });
+          toast('已保存', 'ok');
+        } else {
+          await api('/api/v1/tenant/webhook', { method: 'POST', body: payload });
+          toast('已创建', 'ok');
+        }
+        m.close();
+        loadWebhooks();
+      } catch (e) {
+        toast(e.message, 'err');
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
+  async function testWebhook(row) {
+    try {
+      var r = await api('/api/v1/tenant/webhook/' + row.id + '/test', { method: 'POST' });
+      if (r.ok) {
+        toast('投递成功：HTTP ' + r.responseCode + '，耗时 ' + r.costMs + 'ms', 'ok');
+      } else {
+        toast('投递失败：' + (r.error || ('HTTP ' + r.responseCode)), 'err');
+      }
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function deleteWebhook(row) {
+    var okd = await confirmBox('删除订阅', '删除后不再向 ' + row.url + ' 推送事件，历史投递记录保留。', '删除');
+    if (!okd) return;
+    try {
+      await api('/api/v1/tenant/webhook/' + row.id, { method: 'DELETE' });
+      toast('已删除', 'ok');
+      loadWebhooks();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  function renderDeliveries(box, rows) {
+    clear(box);
+    if (!rows.length) {
+      box.appendChild(make('div', 'empty', '还没有投递记录'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['ID', '事件', '状态', '尝试', '响应码', '失败原因', '入队时间', '成功时间'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    rows.forEach(function (r) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono muted', r.id));
+      tr.appendChild(make('td', 'mono', r.eventType));
+      var tdS = make('td');
+      var cn = r.status === 'SUCCESS' ? '成功' : (r.status === 'FAILED' ? '失败' : '待投递');
+      tdS.appendChild(make('span', 'badge ' + r.status, cn));
+      tr.appendChild(tdS);
+      tr.appendChild(make('td', null, r.attempts));
+      tr.appendChild(make('td', 'mono muted',
+        r.responseCode === null || r.responseCode === undefined ? '—' : r.responseCode));
+      var tdErr = make('td', 'detail', r.lastError || '—');
+      if (r.lastError && r.lastError.length > 80) tdErr.title = r.lastError;
+      tr.appendChild(tdErr);
+      tr.appendChild(make('td', 'muted', fmtTime(r.createdAt)));
+      tr.appendChild(make('td', 'muted', fmtTime(r.deliveredAt)));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function openDeliveries(row) {
+    var m = openModal('投递记录 · 订阅 #' + row.id, { size: 'lg' });
+    var bar = make('div', 'toolbar');
+    bar.style.padding = '0 0 10px';
+    var sel = document.createElement('select');
+    [['', '全部状态'], ['PENDING', '待投递 / 重试中'], ['SUCCESS', '成功'], ['FAILED', '最终失败']]
+      .forEach(function (p) {
+        var o = document.createElement('option');
+        o.value = p[0];
+        o.textContent = p[1];
+        sel.appendChild(o);
+      });
+    bar.appendChild(sel);
+    bar.appendChild(make('span', 'muted', '重试时 X-FAQ-Delivery 不变，可按它做幂等'));
+    m.body.appendChild(bar);
+
+    var box = make('div');
+    m.body.appendChild(box);
+    var pager = make('div', 'pager');
+    var pageInfo = make('span', 'muted');
+    var right = make('div', 'right');
+    var prev = make('button', 'btn sm', '上一页');
+    var next = make('button', 'btn sm', '下一页');
+    right.appendChild(prev);
+    right.appendChild(next);
+    pager.appendChild(pageInfo);
+    pager.appendChild(right);
+    m.body.appendChild(pager);
+
+    var page = 1;
+    var pages = 1;
+    async function load(p) {
+      page = p;
+      clear(box);
+      box.appendChild(make('div', 'loading', '加载中…'));
+      try {
+        var q = '/api/v1/tenant/webhook/' + row.id + '/deliveries?page=' + page + '&size=10';
+        if (sel.value) q += '&status=' + sel.value;
+        var data = await api(q);
+        renderDeliveries(box, data.records || []);
+        var total = data.total || 0;
+        pages = Math.max(1, Math.ceil(total / 10));
+        pageInfo.textContent = '共 ' + total + ' 条 · 第 ' + page + '/' + pages + ' 页';
+        prev.disabled = page <= 1;
+        next.disabled = page >= pages;
+      } catch (e) {
+        clear(box);
+        box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+      }
+    }
+    sel.onchange = function () { load(1); };
+    prev.onclick = function () { if (page > 1) load(page - 1); };
+    next.onclick = function () { if (page < pages) load(page + 1); };
+    load(1);
+  }
+
+  $('#btn-refresh-webhook').onclick = loadWebhooks;
+  $('#btn-new-webhook').onclick = function () { openWebhookEditor(null); };
 
   async function loadApps() {
     var box = $('#app-body');
