@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,6 +24,7 @@ import java.util.List;
  * <p>与租户侧 {@code /api/v1/tenant/**} 完全隔离：平台令牌无租户绑定，租户令牌打不到这里。</p>
  */
 @Tag(name = "平台-租户治理", description = "开通、改配额、启停、失效缓存")
+@SecurityRequirement(name = "platform-token")
 @RestController
 @RequestMapping("/api/v1/platform/tenant")
 public class PlatformTenantController {

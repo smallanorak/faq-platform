@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,6 +24,7 @@ import java.time.temporal.ChronoUnit;
  * 租户问答概览：命中率、未命中问题、负反馈数；以及历史区间补算。
  */
 @Tag(name = "租户-统计", description = "问答概览与历史聚合补算")
+@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/stat")
 public class StatController {

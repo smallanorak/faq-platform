@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -23,6 +24,7 @@ import java.util.List;
  * 租户管理员 FAQ 分类接口。
  */
 @Tag(name = "租户-分类", description = "FAQ 分类树维护")
+@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/category")
 public class CategoryController {

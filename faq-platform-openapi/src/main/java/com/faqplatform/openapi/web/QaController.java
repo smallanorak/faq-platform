@@ -19,6 +19,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,6 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
  */
 @Tag(name = "开放接口", description = "签名鉴权的问答与反馈")
+@SecurityRequirement(name = "app-signature")
 @RestController
 @RequestMapping("/openapi/v1")
 public class QaController {

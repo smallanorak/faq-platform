@@ -48,6 +48,13 @@ springdoc:
   swagger-ui:
     path: /swagger-ui.html
     operations-sorter: method
+    tags-sorter: alpha
+    # 刷新页面不丢已填的令牌
+    persist-authorization: true
+    # 显示每个请求耗时，自测时有用
+    display-request-duration: true
+    # 顶部搜索框，按路径或标签过滤接口
+    filter: true
   default-produces-media-type: application/json
 
 faq:

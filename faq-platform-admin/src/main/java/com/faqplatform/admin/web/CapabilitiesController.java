@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -18,6 +19,7 @@ import java.util.List;
  * <p>结论由「插件是否装配」与「步骤开关」共同推导：任一侧关闭，对应能力就是 false。</p>
  */
 @Tag(name = "租户-能力", description = "实例能力矩阵")
+@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant")
 public class CapabilitiesController {

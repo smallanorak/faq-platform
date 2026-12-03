@@ -13,6 +13,7 @@ import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
 import com.faqplatform.faq.service.FaqVersionService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.ContentDisposition;
@@ -39,6 +40,7 @@ import java.util.List;
  * 全部经过同一个状态机，非法流转返回 409。</p>
  */
 @Tag(name = "租户-FAQ", description = "FAQ 增删改查、状态流转、版本与导入导出")
+@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/faq")
 public class FaqAdminController {

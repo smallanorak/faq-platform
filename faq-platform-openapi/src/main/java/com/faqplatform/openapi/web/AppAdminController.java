@@ -5,6 +5,7 @@ import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.openapi.service.AppCredentialService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -29,6 +30,7 @@ import java.util.List;
  * {@code PlatformAuthFilter} 在 {@code /api/v1/platform/*} 上统一校验，本类不再重复鉴权。</p>
  */
 @Tag(name = "平台-接入应用", description = "签发、轮换、启停接入方凭据")
+@SecurityRequirement(name = "platform-token")
 @RestController
 @RequestMapping("/api/v1/platform/app")
 public class AppAdminController {

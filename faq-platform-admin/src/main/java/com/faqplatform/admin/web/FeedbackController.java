@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,6 +23,7 @@ import java.util.List;
  * 反馈闭环：把未命中的问题与负反馈收敛成待办，并支持一键转 FAQ 草稿。
  */
 @Tag(name = "租户-反馈", description = "负反馈待办与转 FAQ")
+@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/feedback")
 public class FeedbackController {
