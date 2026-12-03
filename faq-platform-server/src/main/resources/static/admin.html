@@ -482,7 +482,8 @@
       switchTab('app');
     } else {
       switchTab('faq');
-      loadFaq();
+      // 先取分类再取列表，否则分类列只能显示 #id
+      loadCats().then(loadFaq, loadFaq);
     }
   }
 
