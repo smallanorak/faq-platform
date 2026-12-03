@@ -1,0 +1,28 @@
+package com.faqplatform.core.web;
+
+import com.faqplatform.core.exception.ErrorCode;
+import org.springframework.http.HttpStatus;
+
+/**
+ * 错误码到 HTTP 状态码的唯一映射。
+ * <p>过滤器与全局异常处理器共用：前者在 DispatcherServlet 之前写响应，拿不到 {@code @RestControllerAdvice}。</p>
+ */
+public final class ErrorCodeStatus {
+
+    private ErrorCodeStatus() {
+    }
+
+    public static HttpStatus of(ErrorCode code) {
+        return switch (code) {
+            case OK -> HttpStatus.OK;
+            case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING -> HttpStatus.BAD_REQUEST;
+            case TENANT_DISABLED -> HttpStatus.FORBIDDEN;
+            case TENANT_QUOTA_EXCEEDED, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
+            case AUTH_SIGN_INVALID, AUTH_TIMESTAMP_EXPIRED, AUTH_NONCE_REPLAY -> HttpStatus.UNAUTHORIZED;
+            case FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case FAQ_CONFLICT -> HttpStatus.CONFLICT;
+            case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
+        };
+    }
+}

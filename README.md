@@ -118,14 +118,18 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
 
 ## 管理端接口
 
-需带 `X-Tenant-Id` 请求头（当前由租户过滤器注入，登录态接入后由鉴权替换）：
+管理端身份**只认令牌**：令牌与租户在 `faq.admin.tokens` 绑定，租户身份不再来自请求头。请求头 `X-Tenant-Id` 仅做一致性校验，与令牌不一致直接 403。
+
+```bash
+curl "http://localhost:8080/api/tenant/faq?page=1&size=20" -H "X-Admin-Token: local-admin-token"
+```
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/tenant/faq?page=1&size=20&status=PUBLISHED` | 分页查询 |
 | GET | `/api/tenant/faq/{id}` | 详情 |
 | POST | `/api/tenant/faq` | 新增（`publish=true` 直接发布） |
-| PUT | `/api/tenant/faq/{id}` | 修改 |
+| PUT | `/api/tenant/faq/{id}` | 修改内容（**不改变发布状态**） |
 | POST | `/api/tenant/faq/{id}/publish` | 发布 |
 | POST | `/api/tenant/faq/{id}/offline` | 下线 |
 | DELETE | `/api/tenant/faq/{id}` | 软删除 |
@@ -150,7 +154,7 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移 → 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空。
+已验证路径：Flyway 自动迁移（v1→v3）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403**。
 
 **已知问题**
 
@@ -163,6 +167,13 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 ```yaml
 faq:
   mode: lite                     # lite / standard / rag
+  admin:                         # 管理端鉴权：令牌绑定租户
+    enabled: true
+    token-header: X-Admin-Token
+    tokens:
+      - token: ${FAQ_ADMIN_TOKEN:local-admin-token}   # 生产必须用环境变量覆盖
+        tenant-id: 1
+        role: TENANT_ADMIN
   pipeline:
     default-threshold: 0.55      # 命中阈值，低于则兜底或走生成
     recall-factor: 3             # 开启 rerank 时召回池放大倍数（topK*factor 召回，重排后截断回 topK）
@@ -177,9 +188,22 @@ faq:
   filter:
     sensitive:
       words: ["敏感词示例"]
+  openapi:
+    default-qps: 20              # 租户未取到 max_qps 时的兜底限流
+    apps:
+      - app-id: demo-app
+        app-secret: ${FAQ_DEMO_APP_SECRET:demo-secret-please-change}  # 生产必须覆盖
+        tenant-id: 1
 ```
 
-关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`。
+关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`。
+
+## 安全基线
+
+- 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；`faq.admin.enabled=false` 仅供本地调试，启动会打告警。
+- 开放接口：HMAC-SHA256 签名 + 时间戳窗口（默认 300s）+ nonce 防重放 + 按租户 `max_qps` 限流（超限 429）。
+- 租户校验：不存在 / 已禁用 / 已过期一律拒绝；租户信息本地缓存 60 秒，停用后最多 60 秒生效。
+- 密钥：`FAQ_ADMIN_TOKEN` 与 `FAQ_DEMO_APP_SECRET` 必须覆盖默认值；应用启动时若检测到默认或过短密钥会打印 WARN。
 
 ## Roadmap
 

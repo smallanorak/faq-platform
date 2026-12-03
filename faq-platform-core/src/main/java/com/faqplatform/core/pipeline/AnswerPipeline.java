@@ -13,6 +13,7 @@ import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
+import com.faqplatform.core.text.TextNormalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,7 +44,7 @@ public class AnswerPipeline {
         if (command.tenantId() == null) {
             throw new BizException(ErrorCode.TENANT_MISSING);
         }
-        String question = normalize(command.question());
+        String question = TextNormalizer.normalize(command.question());
         if (question.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "问题不能为空");
         }
@@ -179,23 +180,5 @@ public class AnswerPipeline {
             return hits;
         }
         return List.copyOf(hits.subList(0, topK));
-    }
-
-    /** 归一化：去首尾空白、压缩连续空白、英文转小写；全角标点转半角。 */
-    private String normalize(String raw) {
-        if (raw == null) {
-            return "";
-        }
-        StringBuilder builder = new StringBuilder(raw.length());
-        for (char c : raw.toCharArray()) {
-            if (c >= '！' && c <= '～') {
-                builder.append((char) (c - 0xFEE0));
-            } else if (c == '　') {
-                builder.append(' ');
-            } else {
-                builder.append(c);
-            }
-        }
-        return builder.toString().trim().replaceAll("\\s+", " ").toLowerCase();
     }
 }

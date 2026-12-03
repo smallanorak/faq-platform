@@ -27,7 +27,7 @@ public class GlobalExceptionHandler {
         } else {
             log.info("业务异常：{} {}", code.code(), ex.getMessage());
         }
-        return ResponseEntity.status(toStatus(code))
+        return ResponseEntity.status(ErrorCodeStatus.of(code))
                 .body(ApiResponse.fail(code, ex.getMessage()));
     }
 
@@ -45,28 +45,5 @@ public class GlobalExceptionHandler {
         log.error("未预期异常", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiResponse.fail(ErrorCode.SYSTEM_ERROR, ErrorCode.SYSTEM_ERROR.message()));
-    }
-
-    private HttpStatus toStatus(ErrorCode code) {
-        String value = code.code();
-        if (value.startsWith("AUTH")) {
-            return HttpStatus.UNAUTHORIZED;
-        }
-        if (value.startsWith("TENANT429") || value.startsWith("RATE")) {
-            return HttpStatus.TOO_MANY_REQUESTS;
-        }
-        if (value.startsWith("TENANT403")) {
-            return HttpStatus.FORBIDDEN;
-        }
-        if (value.endsWith("404")) {
-            return HttpStatus.NOT_FOUND;
-        }
-        if (value.startsWith("PARAM") || value.startsWith("IMPORT") || value.endsWith("409")) {
-            return HttpStatus.BAD_REQUEST;
-        }
-        if (value.startsWith("PLUGIN")) {
-            return HttpStatus.SERVICE_UNAVAILABLE;
-        }
-        return HttpStatus.INTERNAL_SERVER_ERROR;
     }
 }

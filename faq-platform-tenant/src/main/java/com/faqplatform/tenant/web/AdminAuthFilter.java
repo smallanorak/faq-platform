@@ -1,0 +1,128 @@
+package com.faqplatform.tenant.web;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.core.web.ErrorCodeStatus;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.http.MediaType;
+import org.springframework.util.StringUtils;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * 管理端鉴权过滤器。
+ * <p>管理端身份只来自令牌：令牌校验通过后，用令牌绑定的租户覆盖上下文，
+ * 请求头中的租户标识不再作为身份来源，仅用于一致性校验。</p>
+ * <p>order=5，晚于通用租户过滤器、早于控制器；/openapi/** 由签名过滤器负责，不经过本过滤器。</p>
+ */
+public class AdminAuthFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminAuthFilter.class);
+
+    private static final String TRACE_KEY = "traceId";
+
+    private final AdminProperties adminProperties;
+    private final TenantProperties tenantProperties;
+    private final TenantGuard tenantGuard;
+    private final ObjectMapper objectMapper;
+
+    public AdminAuthFilter(AdminProperties adminProperties, TenantProperties tenantProperties,
+                           TenantGuard tenantGuard, ObjectMapper objectMapper) {
+        this.adminProperties = adminProperties;
+        this.tenantProperties = tenantProperties;
+        this.tenantGuard = tenantGuard;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri == null || !uri.startsWith("/api/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        if (!adminProperties.enabled()) {
+            log.warn("管理端鉴权已关闭（faq.admin.enabled=false），当前实例不允许对外暴露");
+            chain.doFilter(request, response);
+            return;
+        }
+
+        String traceId = resolveTraceId(request.getHeader(tenantProperties.traceHeader()));
+        TenantInfo previous = TenantContext.get();
+        MDC.put(TRACE_KEY, traceId);
+        TenantContext.set(new TenantInfo(null, null, traceId, resolveLocale(request)));
+        try {
+            AdminProperties.AdminToken token = adminProperties.find(request.getHeader(adminProperties.tokenHeader()))
+                    .orElse(null);
+            if (token == null) {
+                writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少或无效的管理端令牌");
+                return;
+            }
+            if (token.tenantId() == null) {
+                log.error("管理端令牌未绑定租户，拒绝请求：appRole={}", token.role());
+                writeError(response, ErrorCode.AUTH_SIGN_INVALID, "管理端令牌未绑定租户");
+                return;
+            }
+            String headerTenant = request.getHeader(tenantProperties.tenantHeader());
+            if (adminProperties.rejectTenantHeader() && StringUtils.hasText(headerTenant)
+                    && !headerTenant.trim().equals(String.valueOf(token.tenantId()))) {
+                log.warn("[tenant={}] 请求头租户与令牌绑定租户不一致，已拒绝", token.tenantId());
+                writeError(response, ErrorCode.TENANT_DISABLED, "请求头租户与令牌不一致");
+                return;
+            }
+            if (tenantGuard != null) {
+                tenantGuard.requireActive(token.tenantId());
+            }
+            TenantContext.set(new TenantInfo(token.tenantId(),
+                    trimToNull(request.getHeader(tenantProperties.appHeader())),
+                    traceId, resolveLocale(request)));
+            chain.doFilter(request, response);
+        } catch (BizException ex) {
+            writeError(response, ex.errorCode(), ex.getMessage());
+        } finally {
+            if (previous == null) {
+                TenantContext.clear();
+                MDC.remove(TRACE_KEY);
+            } else {
+                TenantContext.set(previous);
+            }
+        }
+    }
+
+    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {
+        response.setStatus(ErrorCodeStatus.of(code).value());
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.fail(code, message)));
+    }
+
+    private String resolveTraceId(String header) {
+        return StringUtils.hasText(header) ? header.trim() : UUID.randomUUID().toString().replace("-", "");
+    }
+
+    private String resolveLocale(HttpServletRequest request) {
+        Locale locale = request.getLocale();
+        return locale == null ? "zh-CN" : locale.toLanguageTag();
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+}

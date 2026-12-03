@@ -13,12 +13,14 @@ import java.util.Optional;
  * @param apps                     接入应用凭据列表
  * @param timestampToleranceSeconds 允许的时间戳偏移（秒）
  * @param nonceTtl                 nonce 去重窗口
+ * @param defaultQps               租户未取到配额时的默认每秒请求上限
  */
 @ConfigurationProperties(prefix = "faq.openapi")
 public record OpenApiProperties(
         @DefaultValue List<AppCredential> apps,
         @DefaultValue("300") long timestampToleranceSeconds,
         @DefaultValue("5m") Duration nonceTtl,
+        @DefaultValue("20") int defaultQps,
         @DefaultValue("X-App-Id") String appHeader,
         @DefaultValue("X-Timestamp") String timestampHeader,
         @DefaultValue("X-Nonce") String nonceHeader,

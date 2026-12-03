@@ -56,13 +56,25 @@ faq:
     tenant-header: X-Tenant-Id
     app-header: X-App-Id
     trace-header: X-Trace-Id
+  # 管理端鉴权：身份只认令牌，令牌绑定租户；请求头租户仅做一致性校验
+  # 生产环境必须通过 FAQ_ADMIN_TOKEN 覆盖默认值，或替换为 OAuth2 / OIDC
+  admin:
+    enabled: true
+    token-header: X-Admin-Token
+    reject-tenant-header: true
+    tokens:
+      - token: ${FAQ_ADMIN_TOKEN:local-admin-token}
+        tenant-id: 1
+        role: TENANT_ADMIN
   openapi:
     timestamp-tolerance-seconds: 300
     nonce-ttl: 5m
-    # 演示凭据：生产环境改为数据库存储 + 密钥加密
+    # 租户未取到 max_qps 时的兜底限流值
+    default-qps: 20
+    # 演示凭据：生产环境用环境变量覆盖密钥（FAQ_DEMO_APP_SECRET），并迁移到 tenant_app 表加密存储
     apps:
       - app-id: demo-app
-        app-secret: demo-secret-please-change
+        app-secret: ${FAQ_DEMO_APP_SECRET:demo-secret-please-change}
         tenant-id: 1
 
 management:

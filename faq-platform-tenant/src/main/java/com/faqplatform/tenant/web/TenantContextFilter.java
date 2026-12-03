@@ -17,9 +17,9 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * 管理端租户上下文过滤器。
- * <p>开放接口（/openapi/**）不经过本过滤器：其租户身份必须由签名凭据决定，
- * 禁止信任请求头中的租户标识。</p>
+ * 通用租户上下文过滤器（order=0）。
+ * <p>/openapi/** 不经过本过滤器：其租户身份必须由签名凭据决定，禁止信任请求头中的租户标识。</p>
+ * <p>/api/** 也不经过本过滤器：管理端身份由 {@link AdminAuthFilter} 用令牌解析，同样不信任请求头。</p>
  */
 public class TenantContextFilter extends OncePerRequestFilter {
 
@@ -34,7 +34,11 @@ public class TenantContextFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        return uri != null && uri.startsWith("/openapi/");
+        if (uri == null) {
+            return true;
+        }
+        // 开放接口租户身份由签名凭据决定；管理端身份由令牌决定，均不信任请求头租户标识
+        return uri.startsWith("/openapi/") || uri.startsWith("/api/");
     }
 
     @Override

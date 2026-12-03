@@ -3,11 +3,8 @@ package com.faqplatform.faq.repository;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.repository.FaqStore;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
-import java.sql.ResultSet;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -44,7 +41,7 @@ public class JdbcFaqStore implements FaqStore {
 
     @Override
     public List<FaqDoc> listPublished(Long tenantId) {
-        List<FaqDoc> docs = jdbcTemplate.query(SQL_LIST_PUBLISHED, ROW_MAPPER, tenantId);
+        List<FaqDoc> docs = jdbcTemplate.query(SQL_LIST_PUBLISHED, FaqRowMapper.INSTANCE, tenantId);
         if (docs.isEmpty()) {
             return List.of();
         }
@@ -58,7 +55,7 @@ public class JdbcFaqStore implements FaqStore {
 
     @Override
     public Optional<FaqDoc> findById(Long tenantId, Long faqId) {
-        List<FaqDoc> docs = jdbcTemplate.query(SQL_FIND_BY_ID, ROW_MAPPER, tenantId, faqId);
+        List<FaqDoc> docs = jdbcTemplate.query(SQL_FIND_BY_ID, FaqRowMapper.INSTANCE, tenantId, faqId);
         if (docs.isEmpty()) {
             return Optional.empty();
         }
@@ -79,47 +76,5 @@ public class JdbcFaqStore implements FaqStore {
                     .add(rs.getString("synonym"));
         }, tenantId);
         return result;
-    }
-
-    private static final RowMapper<FaqDoc> ROW_MAPPER = (ResultSet rs, int rowNum) -> {
-        long rawCategoryId = rs.getLong("category_id");
-        Long categoryId = rs.wasNull() ? null : rawCategoryId;
-        return new FaqDoc(
-                rs.getLong("id"),
-                rs.getLong("tenant_id"),
-                rs.getString("question"),
-                rs.getString("answer"),
-                parseAnswerType(rs.getString("answer_type")),
-                categoryId,
-                splitTags(rs.getString("tags")),
-                List.of(),
-                rs.getInt("weight"),
-                parseStatus(rs.getString("status")));
-    };
-
-    private static FaqDoc.AnswerType parseAnswerType(String value) {
-        try {
-            return FaqDoc.AnswerType.valueOf(value);
-        } catch (IllegalArgumentException | NullPointerException ex) {
-            return FaqDoc.AnswerType.TEXT;
-        }
-    }
-
-    private static FaqDoc.Status parseStatus(String value) {
-        try {
-            return FaqDoc.Status.valueOf(value);
-        } catch (IllegalArgumentException | NullPointerException ex) {
-            return FaqDoc.Status.DRAFT;
-        }
-    }
-
-    private static List<String> splitTags(String value) {
-        if (value == null || value.isBlank()) {
-            return List.of();
-        }
-        return Arrays.stream(value.split(","))
-                .map(String::trim)
-                .filter(tag -> !tag.isEmpty())
-                .toList();
     }
 }

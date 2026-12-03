@@ -1,8 +1,10 @@
 package com.faqplatform.faq.config;
 
 import com.faqplatform.core.repository.FaqStore;
+import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.faq.repository.JdbcFaqStore;
 import com.faqplatform.faq.service.FaqService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -36,7 +38,8 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
-    public FaqService faqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
-        return new FaqService(jdbcTemplate, eventPublisher);
+    public FaqService faqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher,
+                                 ObjectProvider<TenantGuard> tenantGuard) {
+        return new FaqService(jdbcTemplate, eventPublisher, tenantGuard.getIfAvailable());
     }
 }

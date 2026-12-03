@@ -3,8 +3,11 @@ package com.faqplatform.openapi.web;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.NonceStore;
 import com.faqplatform.openapi.support.SignatureVerifier;
@@ -32,11 +35,14 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
 
     private final OpenApiProperties properties;
     private final NonceStore nonceStore;
+    private final TenantGuard tenantGuard;
     private final ObjectMapper objectMapper;
 
-    public OpenApiSignatureFilter(OpenApiProperties properties, NonceStore nonceStore, ObjectMapper objectMapper) {
+    public OpenApiSignatureFilter(OpenApiProperties properties, NonceStore nonceStore,
+                                  TenantGuard tenantGuard, ObjectMapper objectMapper) {
         this.properties = properties;
         this.nonceStore = nonceStore;
+        this.tenantGuard = tenantGuard;
         this.objectMapper = objectMapper;
     }
 
@@ -79,6 +85,10 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用不存在或未启用");
             return;
         }
+        if (!StringUtils.hasText(credential.appSecret())) {
+            writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用未配置签名密钥");
+            return;
+        }
 
         String expected = SignatureVerifier.sign(credential.appSecret(), appId.trim(), timestamp.trim(),
                 nonce.trim(), wrapped.bodyAsString());
@@ -91,6 +101,15 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
         if (!firstUse) {
             writeError(response, ErrorCode.AUTH_NONCE_REPLAY, ErrorCode.AUTH_NONCE_REPLAY.message());
             return;
+        }
+
+        if (tenantGuard != null) {
+            try {
+                tenantGuard.requireActive(credential.tenantId());
+            } catch (BizException ex) {
+                writeError(response, ex.errorCode(), ex.getMessage());
+                return;
+            }
         }
 
         TenantInfo previous = TenantContext.get();
@@ -113,7 +132,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
     }
 
     private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {
-        response.setStatus(code == ErrorCode.RATE_LIMITED ? 429 : 401);
+        response.setStatus(ErrorCodeStatus.of(code).value());
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.fail(code, message)));
