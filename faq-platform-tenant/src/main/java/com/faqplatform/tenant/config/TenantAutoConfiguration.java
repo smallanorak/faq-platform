@@ -16,12 +16,14 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import javax.sql.DataSource;
+import java.time.Duration;
 
 /**
  * 租户模块自动装配：上下文过滤器、管理端鉴权过滤器、隔离策略与租户注册表。
@@ -36,12 +38,16 @@ public class TenantAutoConfiguration {
         return new RowIsolationStrategy();
     }
 
-    /** 租户守卫：直接从数据源建 JdbcTemplate，避免与业务模块的 JdbcTemplate 产生装配顺序耦合。 */
+    /**
+     * 租户守卫：直接从数据源建 JdbcTemplate，避免与业务模块的 JdbcTemplate 产生装配顺序耦合。
+     * <p>缓存时长可配 {@code faq.tenant.cache-ttl}：多实例部署时它就是「停用租户」的生效延迟。</p>
+     */
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public TenantGuard tenantGuard(DataSource dataSource) {
-        return new JdbcTenantRegistry(new JdbcTemplate(dataSource));
+    public TenantGuard tenantGuard(DataSource dataSource,
+                                   @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
+        return new JdbcTenantRegistry(new JdbcTemplate(dataSource), cacheTtl);
     }
 
     @Bean

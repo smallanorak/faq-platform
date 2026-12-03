@@ -1,0 +1,95 @@
+# 多实例部署：MySQL + Redis + 2 个应用实例 + Nginx 负载均衡
+# 用法：cd docker && docker compose -f docker-compose-cluster.yml up -d --build
+# 验证：curl http://localhost:8080/actuator/health，反复请求应看到两个实例的 X-Instance 头
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: faq-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_DATABASE: faq_platform
+      MYSQL_USER: faq
+      MYSQL_PASSWORD: faq123456
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    volumes:
+      - faq-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-pfaq123456"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    container_name: faq-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - faq-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app1:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: faq-platform:latest
+    container_name: faq-app1
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment: &app-env
+      TZ: Asia/Shanghai
+      FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      FAQ_DB_USER: faq
+      FAQ_DB_PASSWORD: faq123456
+      FAQ_MODE: LITE
+      # 共享状态：多实例必须走 Redis
+      FAQ_REDIS_HOST: redis
+      FAQ_REDIS_PORT: "6379"
+      FAQ_OPENAPI_STORE: redis
+      FAQ_CLUSTER_ENABLED: "true"
+      FAQ_REDIS_HEALTH: "true"
+      # 停用租户在多实例下的生效延迟
+      FAQ_TENANT_CACHE_TTL: 5s
+      FAQ_ADMIN_TOKEN: local-admin-token
+      FAQ_DEMO_APP_SECRET: demo-secret-please-change
+    expose:
+      - "8080"
+
+  app2:
+    image: faq-platform:latest
+    container_name: faq-app2
+    depends_on:
+      app1:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      # 每个实例一个标识，便于日志区分与广播去重
+      FAQ_INSTANCE_ID: app2
+    expose:
+      - "8080"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: faq-nginx
+    depends_on:
+      - app1
+      - app2
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+
+volumes:
+  faq-mysql-data:
+  faq-redis-data:

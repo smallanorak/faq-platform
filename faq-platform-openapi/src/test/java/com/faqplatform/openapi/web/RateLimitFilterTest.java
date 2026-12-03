@@ -26,7 +26,7 @@ class RateLimitFilterTest {
 
     private final TenantRateLimiter limiter = new InMemoryTenantRateLimiter();
     private final RateLimitFilter filter = new RateLimitFilter(
-            new OpenApiProperties(List.of(), 300, Duration.ofMinutes(5), 2,
+            new OpenApiProperties(List.of(), 300, Duration.ofMinutes(5), 2, "memory",
                     "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature"),
             limiter, null, new ObjectMapper());
 

@@ -207,15 +207,18 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移（v1→v4）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问。
+已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖。
+
+测试规模：43 个用例（core 8、tenant 4、faq 13、openapi 11、statistic 4、server 3），`mvn -B test` 全绿。
 
 **已知问题**
 
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
-- 开放接口的 nonce 去重是进程内实现，多实例部署需替换为 Redis（`NonceStore` 接口已预留）。
+- MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
+- 多实例相关代码（Redis nonce/限流、索引失效广播、cluster compose）只有单测与静态核对，未在真实 Redis / Docker 上端到端验证。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚会生成一个新版本而不是移动指针。
-- 统计概览直接扫 `qa_call_log` 明细，数据量到百万级后应改为按日聚合表 `qa_stat_daily`。
+- 聚合任务按 5 分钟窗口重算当天，当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间若聚合行不完整（例如任务停过）会自动回退明细。
 
 ## 配置要点
 
@@ -245,26 +248,57 @@ faq:
       words: ["敏感词示例"]
   openapi:
     default-qps: 20              # 租户未取到 max_qps 时的兜底限流
+    store: memory                # memory（单实例，进程内）/ redis（多实例共享 nonce 与限流）
     apps:
       - app-id: demo-app
         app-secret: ${FAQ_DEMO_APP_SECRET:demo-secret-please-change}  # 生产必须覆盖
         tenant-id: 1
+  stat:
+    aggregation:
+      enabled: true              # 每 5 分钟重算当天、每天 00:10 补算昨天到 qa_stat_daily
+  cluster:
+    enabled: false               # 多实例时置 true，开启 Redis 索引失效广播
+  tenant:
+    cache-ttl: 60s               # 租户信息本地缓存时长，停用后最迟这么久生效
+  data:
+    redis:                       # 仅在 openapi.store=redis 或 cluster.enabled=true 时需要
+      host: ${FAQ_REDIS_HOST:localhost}
+      port: ${FAQ_REDIS_PORT:6379}
+      timeout: 2s
 ```
 
-关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`。
+关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_OPENAPI_STORE`、`FAQ_CLUSTER_ENABLED`、`FAQ_TENANT_CACHE_TTL`、`FAQ_REDIS_HOST`、`FAQ_REDIS_PORT`、`FAQ_REDIS_PASSWORD`、`FAQ_REDIS_HEALTH`。
+
+## 多实例部署
+
+单实例用 `docker/docker-compose.yml`（MySQL + app）。多实例用 `docker/docker-compose-cluster.yml`：MySQL + Redis + app1/app2（同一镜像）+ Nginx 负载均衡。
+
+```bash
+cd docker
+docker compose -f docker-compose-cluster.yml up -d --build
+curl http://localhost:8080/actuator/health
+```
+
+三个必须同时满足的条件：
+
+1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则两台实例各算各的，重放和超限都能绕过。
+2. `FAQ_CLUSTER_ENABLED=true`：FAQ 变更提交后，实例通过 `faq:index:invalidate` 频道广播失效事件，其它实例同步失效本地召回索引；不开启则其它实例最长一个缓存周期内仍命中旧内容。
+3. `FAQ_TENANT_CACHE_TTL`：租户信息本地缓存，默认 60s。调低租户停用/禁用的生效延迟，代价是每个实例更多 DB 查询。
+
+`memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
 ## 安全基线
 
 - 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；`faq.admin.enabled=false` 仅供本地调试，启动会打告警。
 - 开放接口：HMAC-SHA256 签名 + 时间戳窗口（默认 300s）+ nonce 防重放 + 按租户 `max_qps` 限流（超限 429）。
-- 租户校验：不存在 / 已禁用 / 已过期一律拒绝；租户信息本地缓存 60 秒，停用后最多 60 秒生效。
+- 租户校验：不存在 / 已禁用 / 已过期一律拒绝；租户信息本地缓存（`faq.tenant.cache-ttl`，默认 60 秒），停用后最迟该时长生效。
 - 密钥：`FAQ_ADMIN_TOKEN` 与 `FAQ_DEMO_APP_SECRET` 必须覆盖默认值；应用启动时若检测到默认或过短密钥会打印 WARN。
 
 ## Roadmap
 
 1. 平台端：租户 CRUD、配额校验、全局插件管理、审计查询
 2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类与标签接口
-3. 接入：DB 化应用凭据（密钥加密）、Redis nonce 与限流、WebHook 回调
+3. 接入：DB 化应用凭据（密钥加密）、WebHook 回调；Redis nonce 与限流、索引失效广播已完成
 4. 插件：es-search、ollama/qwen、bge-embedding、rerank，Standard / RAG 两套 compose
 5. 交付：Vue3 管理后台、Starter 嵌入模式、演示数据与截图
 

@@ -65,6 +65,11 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
+        <!-- Redis：多实例下共享 nonce / 限流计数，并承载索引失效广播；Lite 单实例不连也不会失败 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
         <!-- 接口契约：OpenAPI 3 + Swagger UI，仅在 server 层引入，业务模块不感知 -->
         <dependency>
             <groupId>org.springdoc</groupId>

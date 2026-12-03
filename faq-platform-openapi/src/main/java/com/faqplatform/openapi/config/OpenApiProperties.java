@@ -14,6 +14,7 @@ import java.util.Optional;
  * @param timestampToleranceSeconds 允许的时间戳偏移（秒）
  * @param nonceTtl                 nonce 去重窗口
  * @param defaultQps               租户未取到配额时的默认每秒请求上限
+ * @param store                    防重放与限流的存储实现：memory（单实例）/ redis（多实例）
  */
 @ConfigurationProperties(prefix = "faq.openapi")
 public record OpenApiProperties(
@@ -21,6 +22,7 @@ public record OpenApiProperties(
         @DefaultValue("300") long timestampToleranceSeconds,
         @DefaultValue("5m") Duration nonceTtl,
         @DefaultValue("20") int defaultQps,
+        @DefaultValue("memory") String store,
         @DefaultValue("X-App-Id") String appHeader,
         @DefaultValue("X-Timestamp") String timestampHeader,
         @DefaultValue("X-Nonce") String nonceHeader,
@@ -28,6 +30,10 @@ public record OpenApiProperties(
 
     public Optional<AppCredential> find(String appId) {
         return apps.stream().filter(app -> app.appId().equals(appId)).findFirst();
+    }
+
+    public boolean redisStore() {
+        return "redis".equalsIgnoreCase(store);
     }
 
     /**

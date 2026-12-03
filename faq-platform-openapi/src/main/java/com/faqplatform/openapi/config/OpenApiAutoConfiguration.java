@@ -5,6 +5,8 @@ import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
 import com.faqplatform.openapi.support.InMemoryTenantRateLimiter;
 import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.RedisNonceStore;
+import com.faqplatform.openapi.support.RedisTenantRateLimiter;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import com.faqplatform.openapi.web.OpenApiSignatureFilter;
 import com.faqplatform.openapi.web.RateLimitFilter;
@@ -13,17 +15,22 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.jackson.JacksonAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * 开放接口自动装配：签名过滤器 order=10，限流过滤器 order=15（均在租户过滤器之后）。
+ * <p>防重放与限流默认进程内实现；多实例部署设置 {@code faq.openapi.store=redis} 切换为 Redis 共享实现。</p>
  */
-@AutoConfiguration(after = JacksonAutoConfiguration.class)
+@AutoConfiguration(after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class})
 @EnableConfigurationProperties(OpenApiProperties.class)
 public class OpenApiAutoConfiguration {
 
@@ -33,13 +40,35 @@ public class OpenApiAutoConfiguration {
 
     private static final int MIN_SECRET_LENGTH = 16;
 
+    /**
+     * 防重放存储：redis 模式下必须有 StringRedisTemplate，缺失直接启动失败——
+     * 悄悄退回进程内实现在多实例下是安全漏洞，宁可起不来。
+     */
     @Bean
+    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "redis")
+    @ConditionalOnClass(StringRedisTemplate.class)
+    public NonceStore redisNonceStore(StringRedisTemplate redisTemplate) {
+        log.info("开放接口防重放使用 Redis 共享存储");
+        return new RedisNonceStore(redisTemplate);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "redis")
+    @ConditionalOnClass(StringRedisTemplate.class)
+    public TenantRateLimiter redisTenantRateLimiter(StringRedisTemplate redisTemplate) {
+        log.info("开放接口限流使用 Redis 共享计数");
+        return new RedisTenantRateLimiter(redisTemplate);
+    }
+
+    @Bean
+    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "memory", matchIfMissing = true)
     @ConditionalOnMissingBean
     public NonceStore nonceStore() {
         return new InMemoryNonceStore();
     }
 
     @Bean
+    @ConditionalOnProperty(prefix = "faq.openapi", name = "store", havingValue = "memory", matchIfMissing = true)
     @ConditionalOnMissingBean
     public TenantRateLimiter tenantRateLimiter() {
         return new InMemoryTenantRateLimiter();

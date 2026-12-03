@@ -4,6 +4,7 @@ import com.faqplatform.core.event.FaqChangedEvent;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.repository.FaqStore;
+import com.faqplatform.core.spi.SearchIndexInvalidator;
 import com.faqplatform.core.spi.SearchPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,9 +18,9 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Lite 模式内存召回插件。
  * <p>按租户分别建索引，租户 FAQ 变更时整体失效并惰性重建。
- * 多实例部署下各节点各自持有索引，需配合 FAQ 变更广播（后续接入消息总线）。</p>
+ * 本进程的变更由 {@link FaqChangedEvent} 触发；其他实例的变更由集群广播回调 {@link #invalidate(Long)}。</p>
  */
-public class MemorySearchPlugin implements SearchPlugin {
+public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator {
 
     private static final Logger log = LoggerFactory.getLogger(MemorySearchPlugin.class);
 
@@ -61,9 +62,17 @@ public class MemorySearchPlugin implements SearchPlugin {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
-        indexes.remove(event.tenantId());
+        invalidate(event.tenantId());
         log.debug("[tenant={}] FAQ 变更，内存索引已失效：faqId={} type={}",
                 event.tenantId(), event.faqId(), event.type());
+    }
+
+    @Override
+    public void invalidate(Long tenantId) {
+        if (tenantId != null) {
+            indexes.remove(tenantId);
+            log.debug("[tenant={}] 索引已按广播失效", tenantId);
+        }
     }
 
     private TenantIndex load(Long tenantId) {
