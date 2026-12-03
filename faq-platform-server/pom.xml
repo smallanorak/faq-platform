@@ -47,10 +47,6 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-openapi</artifactId>
         </dependency>
-        <dependency>
-            <groupId>com.faqplatform</groupId>
-            <artifactId>faq-platform-importer</artifactId>
-        </dependency>
 
         <dependency>
             <groupId>com.mysql</groupId>

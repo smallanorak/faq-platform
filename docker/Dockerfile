@@ -13,7 +13,6 @@ COPY faq-platform-plugin/memory-search/pom.xml faq-platform-plugin/memory-search
 COPY faq-platform-statistic/pom.xml faq-platform-statistic/
 COPY faq-platform-admin/pom.xml faq-platform-admin/
 COPY faq-platform-openapi/pom.xml faq-platform-openapi/
-COPY faq-platform-importer/pom.xml faq-platform-importer/
 COPY faq-platform-server/pom.xml faq-platform-server/
 RUN mvn -B -q -pl faq-platform-server -am dependency:go-offline
 

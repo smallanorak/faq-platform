@@ -45,15 +45,20 @@ public class RedisIndexBroadcaster implements MessageListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
-        publish(event.tenantId());
+        publish(event.tenantId(), event.faqId());
     }
 
-    void publish(Long tenantId) {
+    /**
+     * 消息格式 {@code instanceId:tenantId[:faqId]}。带上 faqId 是为了让对端只更新那一条，
+     * 而不是丢掉整个租户索引；faqId 缺失（旧消息或整租户失效）时对端退化为整体失效。
+     */
+    void publish(Long tenantId, Long faqId) {
         if (tenantId == null) {
             return;
         }
         try {
-            redisTemplate.convertAndSend(CHANNEL, instanceId + ":" + tenantId);
+            String payload = instanceId + ":" + tenantId + (faqId == null ? "" : ":" + faqId);
+            redisTemplate.convertAndSend(CHANNEL, payload);
         } catch (RuntimeException ex) {
             log.warn("[tenant={}] 索引失效广播失败，其他实例可能短暂使用旧索引：{}",
                     tenantId, ex.getMessage());
@@ -63,28 +68,44 @@ public class RedisIndexBroadcaster implements MessageListener {
     @Override
     public void onMessage(Message message, byte[] pattern) {
         String body = new String(message.getBody(), StandardCharsets.UTF_8);
-        int split = body.indexOf(':');
-        if (split <= 0) {
+        int first = body.indexOf(':');
+        if (first <= 0) {
             return;
         }
-        if (instanceId.equals(body.substring(0, split))) {
-            // 自己发的广播，本地已在事件监听里失效过
+        if (instanceId.equals(body.substring(0, first))) {
+            // 自己发的广播，本地已在事件监听里更新过
             return;
         }
+        String rest = body.substring(first + 1);
+        int second = rest.indexOf(':');
+        String tenantPart = second < 0 ? rest : rest.substring(0, second);
         Long tenantId;
         try {
-            tenantId = Long.valueOf(body.substring(split + 1));
+            tenantId = Long.valueOf(tenantPart);
         } catch (NumberFormatException ex) {
             log.warn("忽略无法解析的索引失效消息：{}", body);
             return;
         }
+        Long faqId = null;
+        if (second >= 0) {
+            String faqPart = rest.substring(second + 1);
+            if (!faqPart.isBlank()) {
+                try {
+                    faqId = Long.valueOf(faqPart);
+                } catch (NumberFormatException ex) {
+                    // 只更新到租户粒度，比整条消息作废安全
+                    log.warn("索引失效消息的 faqId 无法解析，按租户整体失效处理：{}", body);
+                }
+            }
+        }
+        Long targetFaqId = faqId;
         invalidators.orderedStream().forEach(invalidator -> {
             try {
-                invalidator.invalidate(tenantId);
+                invalidator.invalidate(tenantId, targetFaqId);
             } catch (RuntimeException ex) {
                 log.warn("[tenant={}] 本地索引失效失败：{}", tenantId, ex.getMessage());
             }
         });
-        log.info("[tenant={}] 收到集群索引失效广播，本地索引已失效", tenantId);
+        log.info("[tenant={}] 收到集群索引失效广播，本地索引已更新：faqId={}", tenantId, faqId);
     }
 }

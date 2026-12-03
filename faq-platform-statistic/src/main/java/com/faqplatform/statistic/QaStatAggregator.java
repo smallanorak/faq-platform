@@ -24,16 +24,19 @@ public class QaStatAggregator {
 
     private static final Logger log = LoggerFactory.getLogger(QaStatAggregator.class);
 
+    /** %s 处拼租户过滤（空串或 " AND tenant_id = ?"），只为让全量与单租户共用一条语句。 */
     private static final String SQL_CALL_STAT = "SELECT tenant_id, COUNT(1) AS total, "
             + "COALESCE(SUM(CASE WHEN source = 'FAQ' THEN 1 ELSE 0 END), 0) AS faq_hits, "
             + "COALESCE(SUM(CASE WHEN source = 'FALLBACK' THEN 1 ELSE 0 END), 0) AS fallbacks, "
             + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated_count, "
             + "COALESCE(SUM(CASE WHEN source = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected, "
             + "COALESCE(SUM(cost_ms), 0) AS cost_sum "
-            + "FROM qa_call_log WHERE created_at >= ? AND created_at < ? GROUP BY tenant_id";
+            + "FROM qa_call_log WHERE created_at >= ? AND created_at < ?%s GROUP BY tenant_id";
 
     private static final String SQL_FEEDBACK_STAT = "SELECT tenant_id, COUNT(1) AS negative_count "
-            + "FROM faq_feedback WHERE useful = 0 AND created_at >= ? AND created_at < ? GROUP BY tenant_id";
+            + "FROM faq_feedback WHERE useful = 0 AND created_at >= ? AND created_at < ?%s GROUP BY tenant_id";
+
+    private static final String TENANT_FILTER = " AND tenant_id = ?";
 
     private static final String SQL_UPDATE = "UPDATE qa_stat_daily SET total = ?, faq_hits = ?, fallbacks = ?, "
             + "generated_count = ?, rejected = ?, cost_ms_sum = ?, negative_feedback = ? "
@@ -53,25 +56,36 @@ public class QaStatAggregator {
      * 聚合某一天，返回写入的租户行数。没有任何调用日志的日期不做处理，保留历史值。
      */
     public int aggregate(LocalDate date) {
+        return aggregate(null, date);
+    }
+
+    /**
+     * 聚合某一天；{@code tenantId} 非空时只处理该租户，供管理端补算历史区间使用。
+     */
+    public int aggregate(Long tenantId, LocalDate date) {
         if (date == null) {
             return 0;
         }
         Timestamp from = Timestamp.valueOf(date.atStartOfDay());
         Timestamp to = Timestamp.valueOf(date.plusDays(1).atStartOfDay());
+        boolean singleTenant = tenantId != null;
+        Object[] args = singleTenant ? new Object[]{from, to, tenantId} : new Object[]{from, to};
+        String callSql = String.format(SQL_CALL_STAT, singleTenant ? TENANT_FILTER : "");
+        String feedbackSql = String.format(SQL_FEEDBACK_STAT, singleTenant ? TENANT_FILTER : "");
 
         Map<Long, Row> rows = new HashMap<>();
-        jdbcTemplate.query(SQL_CALL_STAT, rs -> {
-            long tenantId = rs.getLong("tenant_id");
-            rows.put(tenantId, new Row(tenantId,
+        jdbcTemplate.query(callSql, rs -> {
+            long rowTenantId = rs.getLong("tenant_id");
+            rows.put(rowTenantId, new Row(rowTenantId,
                     rs.getLong("total"), rs.getLong("faq_hits"), rs.getLong("fallbacks"),
                     rs.getLong("generated_count"), rs.getLong("rejected"), rs.getLong("cost_sum"), 0));
-        }, from, to);
-        jdbcTemplate.query(SQL_FEEDBACK_STAT, rs -> {
-            long tenantId = rs.getLong("tenant_id");
+        }, args);
+        jdbcTemplate.query(feedbackSql, rs -> {
+            long rowTenantId = rs.getLong("tenant_id");
             long negative = rs.getLong("negative_count");
-            rows.merge(tenantId, new Row(tenantId, 0, 0, 0, 0, 0, 0, negative),
+            rows.merge(rowTenantId, new Row(rowTenantId, 0, 0, 0, 0, 0, 0, negative),
                     (left, right) -> left.withNegative(right.negative()));
-        }, from, to);
+        }, args);
         if (rows.isEmpty()) {
             return 0;
         }

@@ -13,7 +13,7 @@ import java.util.List;
  * @param categoryId 分类
  * @param tags       标签
  * @param synonyms   同义问法
- * @param weight     权重，影响排序加成
+ * @param weight     权重 0–100，影响排序加成；越界按边界收敛
  * @param publish    true 直接发布，false 存草稿
  */
 public record FaqCommand(
@@ -30,7 +30,7 @@ public record FaqCommand(
         answerType = answerType == null ? FaqDoc.AnswerType.TEXT : answerType;
         tags = tags == null ? List.of() : List.copyOf(tags);
         synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
-        weight = weight == null ? 0 : weight;
+        weight = weight == null ? 0 : Math.min(100, Math.max(0, weight));
         publish = publish != null && publish;
     }
 }

@@ -7,6 +7,8 @@ import com.faqplatform.statistic.QaCallLogRecorder;
 import com.faqplatform.statistic.QaStatAggregationJob;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -15,15 +17,38 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
  * 统计模块自动装配，仅在存在 JdbcTemplate 时启用。
  * <p>日聚合默认开启，可用 {@code faq.stat.aggregation.enabled=false} 关闭（例如只在单个实例上跑）。</p>
+ * <p>埋点落库走独立线程池：问答主链路不应因为一次 INSERT 变慢或数据库抖动而被拖住。
+ * 队列满时丢弃并告警——埋点丢一条可以接受，阻塞用户请求不行。</p>
  */
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
 @EnableScheduling
+@EnableAsync
 public class StatisticAutoConfiguration {
+
+    private static final Logger log = LoggerFactory.getLogger(StatisticAutoConfiguration.class);
+
+    @Bean(name = "qaEventListener")
+    @ConditionalOnMissingBean(name = "qaEventListener")
+    public ThreadPoolTaskExecutor qaEventListener() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(2000);
+        executor.setThreadNamePrefix("qa-event-");
+        executor.setRejectedExecutionHandler((task, pool) ->
+                log.warn("问答埋点队列已满（容量 {}），丢弃该次事件", pool.getQueue().size()));
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(5);
+        executor.initialize();
+        return executor;
+    }
 
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)

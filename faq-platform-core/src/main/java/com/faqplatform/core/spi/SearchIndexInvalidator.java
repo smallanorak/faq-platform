@@ -9,4 +9,15 @@ package com.faqplatform.core.spi;
 public interface SearchIndexInvalidator {
 
     void invalidate(Long tenantId);
+
+    /**
+     * 精确失效单条 FAQ。实现方若支持增量更新就只改这一条，否则退化为整租户失效
+     * （默认实现就是这个语义，保证老实现不改也能编译与工作）。
+     *
+     * @param tenantId 租户
+     * @param faqId    FAQ 主键；为 null 时等价于整租户失效
+     */
+    default void invalidate(Long tenantId, Long faqId) {
+        invalidate(tenantId);
+    }
 }

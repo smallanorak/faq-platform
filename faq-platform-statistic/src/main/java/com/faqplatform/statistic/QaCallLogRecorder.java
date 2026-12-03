@@ -8,9 +8,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Async;
 
 /**
  * 问答埋点落库。埋点失败只告警，不影响主流程。
+ * <p>两个监听方法都跑在 {@code qaEventListener} 线程池上：主链路的 publishEvent 只是投递任务，
+ * 不会被一次 INSERT 的延迟或数据库抖动拖住。事件里自带 tenantId，不依赖 ThreadLocal。</p>
  */
 public class QaCallLogRecorder {
 
@@ -32,6 +35,7 @@ public class QaCallLogRecorder {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    @Async("qaEventListener")
     @EventListener
     public void onAnswerCompleted(AnswerCompletedEvent event) {
         AnswerResult result = event.result();
@@ -52,6 +56,7 @@ public class QaCallLogRecorder {
         }
     }
 
+    @Async("qaEventListener")
     @EventListener
     public void onFeedback(FeedbackEvent event) {
         try {

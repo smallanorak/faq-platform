@@ -131,6 +131,37 @@ class QaStatAggregatorTest {
         assertEquals(1, result.summary().total(), "有明细但无聚合行的日期必须回退明细");
     }
 
+    @Test
+    void aggregateSingleTenantLeavesOtherTenantsUntouched() {
+        log(1L, "FAQ", 10, "问题A", yesterday.atTime(9, 0));
+        log(2L, "FAQ", 20, "问题B", yesterday.atTime(10, 0));
+
+        int written = aggregator.aggregate(1L, yesterday);
+
+        assertEquals(1, written);
+        assertEquals(1L, countOf(1L, "total"));
+        assertEquals(0, rowCount(2L), "单租户补算不得写入其他租户");
+    }
+
+    @Test
+    void aggregateSingleTenantRecomputesExistingRow() {
+        log(1L, "FAQ", 10, "问题A", yesterday.atTime(9, 0));
+        aggregator.aggregate(yesterday);
+        // 聚合跑完之后才落库的历史数据（补录、异步落库延迟）
+        log(1L, "FALLBACK", 20, "问题B", yesterday.atTime(10, 0));
+
+        aggregator.aggregate(1L, yesterday);
+
+        assertEquals(2L, countOf(1L, "total"), "补算要把晚到的数据算进去");
+        assertEquals(1L, countOf(1L, "fallbacks"));
+    }
+
+    private int rowCount(long tenantId) {
+        Integer rows = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM qa_stat_daily WHERE tenant_id = ?", Integer.class, tenantId);
+        return rows == null ? 0 : rows;
+    }
+
     private void log(long tenantId, String source, int costMs, String question, LocalDateTime at) {
         jdbcTemplate.update("INSERT INTO qa_call_log "
                         + "(tenant_id, app_id, trace_id, question, source, top_score, cost_ms, created_at) "

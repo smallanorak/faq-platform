@@ -17,8 +17,9 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Lite 模式内存召回插件。
- * <p>按租户分别建索引，租户 FAQ 变更时整体失效并惰性重建。
- * 本进程的变更由 {@link FaqChangedEvent} 触发；其他实例的变更由集群广播回调 {@link #invalidate(Long)}。</p>
+ * <p>按租户分别建索引。变更优先按 faqId 增量更新（只替换/移除这一条），
+ * 取不到具体 id 或跨版本广播时退化为整租户失效并惰性重建。
+ * 本进程的变更由 {@link FaqChangedEvent} 触发；其他实例的变更由集群广播回调。</p>
  */
 public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator {
 
@@ -62,8 +63,8 @@ public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator 
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
-        invalidate(event.tenantId());
-        log.debug("[tenant={}] FAQ 变更，内存索引已失效：faqId={} type={}",
+        invalidate(event.tenantId(), event.faqId());
+        log.debug("[tenant={}] FAQ 变更，内存索引已更新：faqId={} type={}",
                 event.tenantId(), event.faqId(), event.type());
     }
 
@@ -71,8 +72,29 @@ public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator 
     public void invalidate(Long tenantId) {
         if (tenantId != null) {
             indexes.remove(tenantId);
-            log.debug("[tenant={}] 索引已按广播失效", tenantId);
+            log.debug("[tenant={}] 索引已整体失效", tenantId);
         }
+    }
+
+    /**
+     * 增量失效：索引已存在时只替换/移除这一条，避免"改一条 FAQ 就丢掉整个租户索引"。
+     * 索引尚未构建时无需处理——下次查询会按最新数据构建。
+     */
+    @Override
+    public void invalidate(Long tenantId, Long faqId) {
+        if (tenantId == null) {
+            return;
+        }
+        if (faqId == null) {
+            invalidate(tenantId);
+            return;
+        }
+        TenantIndex index = indexes.get(tenantId);
+        if (index == null) {
+            return;
+        }
+        faqStore.findById(tenantId, faqId).ifPresentOrElse(index::put, () -> index.remove(faqId));
+        log.debug("[tenant={}] 索引单条更新：faqId={} 当前条数={}", tenantId, faqId, index.size());
     }
 
     private TenantIndex load(Long tenantId) {
