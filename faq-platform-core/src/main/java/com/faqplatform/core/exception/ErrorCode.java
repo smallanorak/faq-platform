@@ -27,7 +27,8 @@ public enum ErrorCode {
     FAQ_STATUS_INVALID("FAQ409S", "当前状态不允许该操作"),
 
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
-    IMPORT_FAILED("IMPORT400", "导入失败");
+    IMPORT_FAILED("IMPORT400", "导入失败"),
+    PAYLOAD_TOO_LARGE("PAYLOAD413", "请求体超过允许大小");
 
     private final String code;
     private final String message;

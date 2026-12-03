@@ -16,6 +16,7 @@ public final class ErrorCodeStatus {
         return switch (code) {
             case OK -> HttpStatus.OK;
             case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING -> HttpStatus.BAD_REQUEST;
+            case PAYLOAD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case NOT_FOUND, FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
             case TENANT_DISABLED -> HttpStatus.FORBIDDEN;

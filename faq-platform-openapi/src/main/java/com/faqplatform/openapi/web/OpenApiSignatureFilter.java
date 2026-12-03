@@ -55,7 +55,15 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        CachedBodyRequestWrapper wrapped = new CachedBodyRequestWrapper(request);
+        CachedBodyRequestWrapper wrapped;
+        try {
+            wrapped = new CachedBodyRequestWrapper(request);
+        } catch (CachedBodyRequestWrapper.BodyTooLargeException ex) {
+            // 这是鉴权前的资源保护：宁可 413 也不要让超大 body 进堆
+            writeError(response, 413, ErrorCode.PAYLOAD_TOO_LARGE,
+                    "请求体超过 " + (ex.maxBodyBytes() / 1024) + "KB 上限");
+            return;
+        }
 
         String appId = wrapped.getHeader(properties.appHeader());
         String timestamp = wrapped.getHeader(properties.timestampHeader());
@@ -139,7 +147,13 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
         return raw < 100_000_000_000L ? raw * 1000L : raw;
     }
 
-    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {        response.setStatus(ErrorCodeStatus.of(code).value());
+    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {
+        writeError(response, ErrorCodeStatus.of(code).value(), code, message);
+    }
+
+    private void writeError(HttpServletResponse response, int status, ErrorCode code, String message)
+            throws IOException {
+        response.setStatus(status);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.fail(code, message)));

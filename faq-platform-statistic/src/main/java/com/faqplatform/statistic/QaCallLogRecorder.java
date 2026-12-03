@@ -23,6 +23,9 @@ public class QaCallLogRecorder {
     private static final String SQL_FEEDBACK = "INSERT INTO faq_feedback "
             + "(tenant_id, trace_id, faq_id, useful, remark) VALUES (?, ?, ?, ?, ?)";
 
+    /** 被拦截提问的落库占位，不带原文。 */
+    static final String REJECTED_MARK = "[已拦截]";
+
     private final JdbcTemplate jdbcTemplate;
 
     public QaCallLogRecorder(JdbcTemplate jdbcTemplate) {
@@ -38,7 +41,7 @@ public class QaCallLogRecorder {
                     event.tenantId(),
                     event.appId(),
                     result.traceId(),
-                    truncate(event.question(), 500),
+                    loggableQuestion(event.question(), result.source()),
                     result.source().name(),
                     top == null ? 0D : top.score(),
                     top == null ? null : top.faqId(),
@@ -59,7 +62,19 @@ public class QaCallLogRecorder {
         }
     }
 
-    private String truncate(String value, int max) {
+    /**
+     * 被安全策略拒绝的提问不落原文。命中敏感词的文本本身就是敏感数据，原样入库等于
+     * 把违规内容长期保存在自己的库表里——既扩大了泄露面，也让合规审计说不清。
+     * 只保留标记与长度，足以统计拦截量与输入规模，又不留原文。
+     */
+    static String loggableQuestion(String question, AnswerResult.Source source) {
+        if (source == AnswerResult.Source.REJECTED) {
+            return REJECTED_MARK + " 长度=" + (question == null ? 0 : question.length());
+        }
+        return truncate(question, 500);
+    }
+
+    private static String truncate(String value, int max) {
         if (value == null) {
             return null;
         }
