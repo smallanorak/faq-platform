@@ -53,6 +53,10 @@ public class AnswerPipeline {
 
         String traceId = command.traceId();
         int topK = command.topK() == null || command.topK() <= 0 ? properties.defaultTopK() : command.topK();
+        // 开启重排时放大召回池，否则重排只能在 topK 内调序，失去意义
+        int recallK = properties.steps().rerank()
+                ? topK * Math.max(1, properties.recallFactor())
+                : topK;
 
         // 1. 内容过滤：任一插件拒绝即短路
         if (properties.steps().filter()) {
@@ -71,7 +75,7 @@ public class AnswerPipeline {
             }
         }
 
-        SearchRequest request = new SearchRequest(command.tenantId(), question, topK,
+        SearchRequest request = new SearchRequest(command.tenantId(), question, recallK,
                 properties.defaultThreshold(), null, traceId);
 
         // 2. 召回 + 3. 重排
@@ -79,6 +83,7 @@ public class AnswerPipeline {
         if (properties.steps().rerank() && !hits.isEmpty()) {
             hits = rerank(request, hits);
         }
+        hits = limit(hits, topK);
 
         // 4. 阈值裁决：命中即 FAQ 直出，不调用大模型
         FaqHit top = hits.isEmpty() ? null : hits.get(0);
@@ -123,10 +128,15 @@ public class AnswerPipeline {
         }
         try {
             List<FaqHit> reranked = plugin.rerank(request, hits);
-            return normalizeHits(reranked, request.topK());
+            return reranked == null || reranked.isEmpty() ? hits : normalizeHits(reranked, request.topK());
         } catch (PluginException ex) {
             log.warn("[tenant={}][trace={}] 重排插件 {} 执行失败，沿用召回顺序",
                     request.tenantId(), request.traceId(), ex.pluginName());
+            return hits;
+        } catch (RuntimeException ex) {
+            // 重排属增强步骤，任何异常都不应让整次问答失败
+            log.error("[tenant={}][trace={}][plugin={}] 重排异常，沿用召回顺序",
+                    request.tenantId(), request.traceId(), plugin.name(), ex);
             return hits;
         }
     }
@@ -161,6 +171,14 @@ public class AnswerPipeline {
         List<FaqHit> sorted = new ArrayList<>(merged.values());
         sorted.sort(Comparator.comparingDouble(FaqHit::score).reversed());
         return sorted.size() > topK ? List.copyOf(sorted.subList(0, topK)) : List.copyOf(sorted);
+    }
+
+    /** 截断到调用方要求的条数。 */
+    private List<FaqHit> limit(List<FaqHit> hits, int topK) {
+        if (hits.size() <= topK) {
+            return hits;
+        }
+        return List.copyOf(hits.subList(0, topK));
     }
 
     /** 归一化：去首尾空白、压缩连续空白、英文转小写；全角标点转半角。 */

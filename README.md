@@ -165,6 +165,7 @@ faq:
   mode: lite                     # lite / standard / rag
   pipeline:
     default-threshold: 0.55      # 命中阈值，低于则兜底或走生成
+    recall-factor: 3             # 开启 rerank 时召回池放大倍数（topK*factor 召回，重排后截断回 topK）
     steps:
       filter: true
       rerank: false

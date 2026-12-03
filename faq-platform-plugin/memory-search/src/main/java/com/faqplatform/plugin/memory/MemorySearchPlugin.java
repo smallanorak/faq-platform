@@ -7,7 +7,8 @@ import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.SearchPlugin;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.event.EventListener;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
 import java.util.Map;
@@ -54,7 +55,11 @@ public class MemorySearchPlugin implements SearchPlugin {
                 .toList();
     }
 
-    @EventListener
+    /**
+     * 事务提交后再失效索引：避免在写事务未提交时加载到旧快照，
+     * 或在事务回滚后留下与库不一致的索引。无事务上下文时（如单元测试）直接执行。
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
         indexes.remove(event.tenantId());
         log.debug("[tenant={}] FAQ 变更，内存索引已失效：faqId={} type={}",

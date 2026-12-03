@@ -34,6 +34,8 @@ faq:
   pipeline:
     default-top-k: 5
     default-threshold: 0.55
+    # 开启 rerank 时召回池放大倍数：先按 topK*recallFactor 召回，重排后再截断回 topK
+    recall-factor: 3
     timeout-ms: 3000
     max-question-length: 500
     steps:

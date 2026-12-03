@@ -13,6 +13,8 @@ import java.util.Set;
  */
 final class TenantIndex {
 
+    private static final java.util.regex.Pattern WHITESPACE = java.util.regex.Pattern.compile("\\s+");
+
     private final List<Entry> entries;
 
     TenantIndex(List<FaqDoc> docs) {
@@ -71,7 +73,7 @@ final class TenantIndex {
 
     /** 单字（长度 &lt; 2）或字符二元组集合。 */
     static Set<String> grams(String text) {
-        String normalized = text == null ? "" : text.toLowerCase(Locale.ROOT).replaceAll("\\s+", "");
+        String normalized = text == null ? "" : WHITESPACE.matcher(text.toLowerCase(Locale.ROOT)).replaceAll("");
         Set<String> grams = new HashSet<>();
         if (normalized.length() < 2) {
             if (!normalized.isEmpty()) {

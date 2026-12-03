@@ -19,6 +19,7 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -217,7 +218,10 @@ public class FaqService {
                 rs.getString("answer"),
                 FaqDoc.AnswerType.valueOf(rs.getString("answer_type")),
                 categoryId,
-                tags == null || tags.isBlank() ? List.of() : List.of(tags.split(",")),
+                tags == null || tags.isBlank() ? List.<String>of() : Arrays.stream(tags.split(","))
+                        .map(String::trim)
+                        .filter(tag -> !tag.isEmpty())
+                        .toList(),
                 List.of(),
                 rs.getInt("weight"),
                 FaqDoc.Status.valueOf(rs.getString("status")));

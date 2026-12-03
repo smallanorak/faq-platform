@@ -7,6 +7,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * Pipeline 编排配置。每个步骤都可独立开关，关闭后必须有无副作用的默认行为。
  *
  * @param defaultTopK         默认召回条数
+ * @param recallFactor        开启重排时的候选放大倍数（召回池 = topK * factor），重排后再截断
  * @param defaultThreshold    默认命中阈值（低于阈值不直接作为答案）
  * @param timeoutMs           预期耗时上限，超出仅告警（硬超时在接入层用 Future 控制）
  * @param maxQuestionLength   问题长度上限
@@ -16,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 @ConfigurationProperties(prefix = "faq.pipeline")
 public record PipelineProperties(
         @DefaultValue("5") int defaultTopK,
+        @DefaultValue("3") int recallFactor,
         @DefaultValue("0.55") double defaultThreshold,
         @DefaultValue("3000") int timeoutMs,
         @DefaultValue("500") int maxQuestionLength,

@@ -33,6 +33,9 @@ public class JdbcFaqStore implements FaqStore {
     private static final String SQL_SYNONYMS =
             "SELECT faq_id, synonym FROM faq_synonym WHERE tenant_id = ? AND deleted = 0 ORDER BY sort_no, id";
 
+    private static final String SQL_SYNONYMS_BY_ID =
+            "SELECT synonym FROM faq_synonym WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
+
     private final JdbcTemplate jdbcTemplate;
 
     public JdbcFaqStore(JdbcTemplate jdbcTemplate) {
@@ -59,7 +62,7 @@ public class JdbcFaqStore implements FaqStore {
         if (docs.isEmpty()) {
             return Optional.empty();
         }
-        List<String> synonyms = loadSynonyms(tenantId).getOrDefault(faqId, List.of());
+        List<String> synonyms = jdbcTemplate.queryForList(SQL_SYNONYMS_BY_ID, String.class, tenantId, faqId);
         return Optional.of(docs.get(0).withSynonyms(synonyms));
     }
 
