@@ -15,11 +15,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
  */
+@Tag(name = "开放接口", description = "签名鉴权的问答与反馈")
 @RestController
 @RequestMapping("/openapi/v1")
 public class QaController {
@@ -32,6 +35,7 @@ public class QaController {
         this.eventPublisher = eventPublisher;
     }
 
+    @Operation(summary = "问答（HMAC-SHA256 签名）")
     @PostMapping("/qa/ask")
     public ApiResponse<AnswerResult> ask(@Valid @RequestBody AskRequest request) {
         TenantInfo info = requireTenant();
@@ -41,6 +45,7 @@ public class QaController {
         return ApiResponse.ok(result);
     }
 
+    @Operation(summary = "反馈（有用/无用 + 备注）")
     @PostMapping("/qa/feedback")
     public ApiResponse<Void> feedback(@Valid @RequestBody FeedbackRequest request) {
         TenantInfo info = requireTenant();

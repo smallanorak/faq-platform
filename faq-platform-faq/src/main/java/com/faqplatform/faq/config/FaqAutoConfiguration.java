@@ -49,8 +49,9 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
-    public FaqCategoryService faqCategoryService(JdbcTemplate jdbcTemplate) {
-        return new FaqCategoryService(jdbcTemplate);
+    public FaqCategoryService faqCategoryService(JdbcTemplate jdbcTemplate,
+                                                ApplicationEventPublisher eventPublisher) {
+        return new FaqCategoryService(jdbcTemplate, eventPublisher);
     }
 
     @Bean
@@ -68,7 +69,9 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(FaqService.class)
     @ConditionalOnMissingBean
-    public FaqImportExportService faqImportExportService(FaqService faqService) {
-        return new FaqImportExportService(faqService);
+    public FaqImportExportService faqImportExportService(FaqService faqService,
+                                                        ObjectProvider<TenantGuard> tenantGuard,
+                                                        ApplicationEventPublisher eventPublisher) {
+        return new FaqImportExportService(faqService, tenantGuard.getIfAvailable(), eventPublisher);
     }
 }

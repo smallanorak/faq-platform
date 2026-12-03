@@ -19,7 +19,7 @@ import java.util.List;
  * <p>插件缺失不阻断启动，Pipeline 自动降级。</p>
  */
 @AutoConfiguration
-@EnableConfigurationProperties({FaqProperties.class, PipelineProperties.class})
+@EnableConfigurationProperties(PipelineProperties.class)
 public class FaqCoreAutoConfiguration {
 
     @Bean

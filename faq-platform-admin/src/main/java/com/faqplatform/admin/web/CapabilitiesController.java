@@ -1,0 +1,70 @@
+package com.faqplatform.admin.web;
+
+import com.faqplatform.core.pipeline.PipelineProperties;
+import com.faqplatform.core.pipeline.PluginRegistry;
+import com.faqplatform.core.spi.SearchPlugin;
+import com.faqplatform.core.web.ApiResponse;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+/**
+ * 能力矩阵：调用方在接入前先问一句「这个实例现在能做什么」，避免按文档猜。
+ * <p>结论由「插件是否装配」与「步骤开关」共同推导：任一侧关闭，对应能力就是 false。</p>
+ */
+@Tag(name = "租户-能力", description = "实例能力矩阵")
+@RestController
+@RequestMapping("/api/v1/tenant")
+public class CapabilitiesController {
+
+    private final PluginRegistry pluginRegistry;
+    private final PipelineProperties pipelineProperties;
+    private final String buildVersion;
+
+    public CapabilitiesController(PluginRegistry pluginRegistry, PipelineProperties pipelineProperties,
+                                  @Value("${faq.build-version:dev}") String buildVersion) {
+        this.pluginRegistry = pluginRegistry;
+        this.pipelineProperties = pipelineProperties;
+        this.buildVersion = buildVersion;
+    }
+
+    @Operation(summary = "实例能力矩阵")
+    @GetMapping("/capabilities")
+    public ApiResponse<Capabilities> capabilities() {
+        PipelineProperties.Steps steps = pipelineProperties.steps();
+        List<String> plugins = pluginRegistry.all().stream()
+                .map(plugin -> plugin.name() + (plugin.enabled() ? "" : "(disabled)"))
+                .toList();
+        boolean recall = pluginRegistry.all().stream()
+                .anyMatch(plugin -> plugin instanceof SearchPlugin && plugin.enabled());
+        return ApiResponse.ok(new Capabilities(
+                recall,
+                steps.filter() && !pluginRegistry.filters().isEmpty(),
+                steps.rerank() && pluginRegistry.rerank().isPresent(),
+                steps.generate() && pluginRegistry.llm().isPresent(),
+                true,
+                plugins,
+                steps,
+                buildVersion));
+    }
+
+    /**
+     * @param recall     是否有可用的召回插件
+     * @param filters    是否启用内容过滤且已装配过滤器
+     * @param rerank     是否启用重排且已装配重排插件
+     * @param generate   是否允许大模型生成且已装配 LLM 插件
+     * @param statistics 是否提供统计与审计（server 装配固定为 true）
+     * @param plugins    已装配插件清单，后缀 (disabled) 表示当前被关闭
+     * @param steps      Pipeline 步骤开关原样透出
+     * @param buildVersion 构建版本，未注入时为 dev
+     */
+    public record Capabilities(boolean recall, boolean filters, boolean rerank, boolean generate,
+                               boolean statistics, List<String> plugins,
+                               PipelineProperties.Steps steps, String buildVersion) {
+    }
+}

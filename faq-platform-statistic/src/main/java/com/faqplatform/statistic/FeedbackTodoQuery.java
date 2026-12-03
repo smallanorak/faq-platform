@@ -1,5 +1,6 @@
 package com.faqplatform.statistic;
 
+import com.faqplatform.core.web.Limits;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
@@ -34,7 +35,7 @@ public class FeedbackTodoQuery {
             Timestamp lastAt = rs.getTimestamp("last_at");
             return new MissedItem(rs.getString("question"), rs.getLong("cnt"),
                     lastAt == null ? null : lastAt.toInstant());
-        }, tenantId, since, clamp(limit));
+        }, tenantId, since, Limits.limit(limit));
     }
 
     public List<NegativeItem> negative(Long tenantId, int days, int limit) {
@@ -45,15 +46,11 @@ public class FeedbackTodoQuery {
             return new NegativeItem(rs.getString("trace_id"), rs.wasNull() ? null : faqId,
                     rs.getString("question"), rs.getString("remark"),
                     createdAt == null ? null : createdAt.toInstant());
-        }, tenantId, since, clamp(limit));
+        }, tenantId, since, Limits.limit(limit));
     }
 
     private Timestamp since(int days) {
-        return Timestamp.valueOf(LocalDate.now().minusDays(Math.min(Math.max(days, 1), 90) - 1L).atStartOfDay());
-    }
-
-    private int clamp(int limit) {
-        return Math.min(Math.max(limit, 1), 200);
+        return Timestamp.valueOf(LocalDate.now().minusDays(Limits.days(days, Limits.MAX_WINDOW_DAYS) - 1L).atStartOfDay());
     }
 
     public record MissedItem(String question, long count, Instant lastAt) {

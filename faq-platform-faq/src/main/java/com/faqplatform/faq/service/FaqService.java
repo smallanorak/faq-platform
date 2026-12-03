@@ -2,6 +2,7 @@ package com.faqplatform.faq.service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.event.FaqChangedEvent;
 import com.faqplatform.core.exception.BizException;
@@ -9,6 +10,8 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.text.TextNormalizer;
+import com.faqplatform.core.web.EnumParams;
+import com.faqplatform.core.web.Limits;
 import com.faqplatform.core.web.PageResult;
 import com.faqplatform.faq.repository.FaqRowMapper;
 import org.slf4j.Logger;
@@ -127,7 +130,8 @@ public class FaqService {
         }
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId,
                 command.publish() ? FaqChangedEvent.ChangeType.PUBLISHED : FaqChangedEvent.ChangeType.CREATED));
-        audit(tenantId, command.publish() ? "FAQ_CREATE_PUBLISHED" : "FAQ_CREATE", faqId, detailOfQuestion(command.question()), operator);
+        audit(tenantId, command.publish() ? AuditAction.FAQ_CREATE_PUBLISHED : AuditAction.FAQ_CREATE,
+                faqId, detailOfQuestion(command.question()), operator);
         return faqId;
     }
 
@@ -161,7 +165,7 @@ public class FaqService {
         jdbcTemplate.update(SQL_DELETE_SYNONYM, tenantId, faqId);
         saveSynonyms(tenantId, faqId, command.synonyms());
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.UPDATED));
-        audit(tenantId, "FAQ_UPDATE", faqId, detailOfQuestion(command.question()), operator);
+        audit(tenantId, AuditAction.FAQ_UPDATE, faqId, detailOfQuestion(command.question()), operator);
     }
 
     /**
@@ -217,7 +221,7 @@ public class FaqService {
         FaqDoc restored = withSynonyms(tenantId, require(tenantId, faqId));
         snapshot(tenantId, restored, operator);
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.PUBLISHED));
-        audit(tenantId, "FAQ_ROLLBACK", faqId,
+        audit(tenantId, AuditAction.FAQ_ROLLBACK, faqId,
                 "from=" + current.status() + ",version=" + version, operator);
     }
 
@@ -255,7 +259,7 @@ public class FaqService {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.DELETED));
-        audit(tenantId, "FAQ_DELETE", faqId, doc == null ? null : detailOfQuestion(doc.question()), operator);
+        audit(tenantId, AuditAction.FAQ_DELETE, faqId, doc == null ? null : detailOfQuestion(doc.question()), operator);
     }
 
     public Optional<FaqDoc> find(Long tenantId, Long faqId) {
@@ -273,14 +277,15 @@ public class FaqService {
     }
 
     public PageResult<FaqDoc> page(Long tenantId, String status, int page, int size) {
-        int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safePage = Limits.page(page);
+        int safeSize = Limits.size(size);
         StringBuilder where = new StringBuilder(" WHERE tenant_id = ? AND deleted = 0");
         List<Object> params = new ArrayList<>();
         params.add(tenantId);
-        if (status != null && !status.isBlank()) {
+        FaqDoc.Status statusFilter = EnumParams.parse(FaqDoc.Status.class, status, "status");
+        if (statusFilter != null) {
             where.append(" AND status = ?");
-            params.add(status.trim().toUpperCase(Locale.ROOT));
+            params.add(statusFilter.name());
         }
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM faq_item" + where, Long.class, params.toArray());
         List<Object> pageParams = new ArrayList<>(params);
@@ -395,17 +400,17 @@ public class FaqService {
         }
     }
 
-    private String actionOf(FaqDoc.Status target) {
+    private AuditAction actionOf(FaqDoc.Status target) {
         return switch (target) {
-            case PENDING -> "FAQ_SUBMIT";
-            case PUBLISHED -> "FAQ_PUBLISH";
-            case OFFLINE -> "FAQ_OFFLINE";
-            case DRAFT -> "FAQ_REJECT";
+            case PENDING -> AuditAction.FAQ_SUBMIT;
+            case PUBLISHED -> AuditAction.FAQ_PUBLISH;
+            case OFFLINE -> AuditAction.FAQ_OFFLINE;
+            case DRAFT -> AuditAction.FAQ_REJECT;
         };
     }
 
-    private void audit(Long tenantId, String action, Long faqId, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action, "faq:" + faqId, detail,
+    private void audit(Long tenantId, AuditAction action, Long faqId, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "faq:" + faqId, detail,
                 operator == null ? "admin" : operator));
     }
 

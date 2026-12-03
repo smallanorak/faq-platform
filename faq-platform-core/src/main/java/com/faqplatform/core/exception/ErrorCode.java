@@ -14,6 +14,7 @@ public enum ErrorCode {
 
     TENANT_MISSING("TENANT400", "缺少租户上下文"),
     TENANT_DISABLED("TENANT403", "租户已被禁用"),
+    ACCESS_DENIED("ACCESS403", "当前角色无权执行该操作"),
     TENANT_QUOTA_EXCEEDED("TENANT429", "租户配额已用尽"),
 
     AUTH_SIGN_INVALID("AUTH401", "签名校验失败"),

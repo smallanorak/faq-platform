@@ -42,10 +42,10 @@ class FaqServiceTest {
         try (Connection connection = dataSource.getConnection()) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema-h2.sql"));
         }
-        this.categoryService = new FaqCategoryService(jdbcTemplate);
+        this.categoryService = new FaqCategoryService(jdbcTemplate, events::add);
         this.faqService = new FaqService(jdbcTemplate, events::add, null,
                 new FaqVersionService(jdbcTemplate), categoryService, new ObjectMapper());
-        this.importExportService = new FaqImportExportService(faqService);
+        this.importExportService = new FaqImportExportService(faqService, null, events::add);
     }
 
     @Test
@@ -154,19 +154,19 @@ class FaqServiceTest {
                 () -> faqService.create(1L, commandWithCategory("分类校验", 999L), null));
         assertEquals(ErrorCode.PARAM_INVALID, missing.errorCode());
 
-        Long categoryId = categoryService.create(1L, null, "账号", 0);
+        Long categoryId = categoryService.create(1L, null, "账号", 0, null);
         faqService.create(1L, commandWithCategory("带分类的问题", categoryId), null);
 
-        BizException inUse = assertThrows(BizException.class, () -> categoryService.delete(1L, categoryId));
+        BizException inUse = assertThrows(BizException.class, () -> categoryService.delete(1L, categoryId, null));
         assertTrue(inUse.getMessage().contains("不能删除"));
     }
 
     @Test
     void categoryLoopRejected() {
-        Long root = categoryService.create(1L, null, "根", 0);
-        Long child = categoryService.create(1L, root, "子", 0);
+        Long root = categoryService.create(1L, null, "根", 0, null);
+        Long child = categoryService.create(1L, root, "子", 0, null);
 
-        assertThrows(BizException.class, () -> categoryService.update(1L, root, child, "根", 0));
+        assertThrows(BizException.class, () -> categoryService.update(1L, root, child, "根", 0, null));
     }
 
     @Test
@@ -216,6 +216,52 @@ class FaqServiceTest {
         assertTrue(audits.stream().anyMatch(event -> "FAQ_UPDATE".equals(event.action())));
         assertTrue(audits.stream().anyMatch(event -> "FAQ_DELETE".equals(event.action())));
         assertTrue(audits.stream().allMatch(event -> Long.valueOf(1L).equals(event.tenantId())));
+    }
+
+    @Test
+    void categoryWritesAreAudited() {
+        Long id = categoryService.create(1L, null, "审计分类", 0, "tester");
+        categoryService.update(1L, id, null, "审计分类-改", 0, "tester");
+        categoryService.delete(1L, id, "tester");
+
+        List<String> actions = events.stream()
+                .filter(FaqAuditEvent.class::isInstance)
+                .map(FaqAuditEvent.class::cast)
+                .filter(event -> event.target().startsWith("category:"))
+                .map(FaqAuditEvent::action)
+                .toList();
+        assertTrue(actions.contains("CATEGORY_CREATE"));
+        assertTrue(actions.contains("CATEGORY_UPDATE"));
+        assertTrue(actions.contains("CATEGORY_DELETE"));
+        assertTrue(events.stream().filter(FaqAuditEvent.class::isInstance)
+                .map(FaqAuditEvent.class::cast)
+                .allMatch(event -> "tester".equals(event.operator()) || !event.target().startsWith("category:")));
+    }
+
+    @Test
+    void importFailsBeforeWritingWhenQuotaWouldBeExceeded() {
+        TenantGuard tinyQuota = tenantId -> new TenantGuard.TenantPolicy(tenantId, "tiny", 2, 20);
+        FaqImportExportService guarded = new FaqImportExportService(faqService, tinyQuota, events::add);
+
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
+                + "\"配额问题一\",\"答案\",TEXT,,,0,DRAFT\n"
+                + "\"配额问题二\",\"答案\",TEXT,,,0,DRAFT\n"
+                + "\"配额问题三\",\"答案\",TEXT,,,0,DRAFT\n";
+
+        BizException ex = assertThrows(BizException.class, () -> guarded.importCsv(1L, csv, false, null));
+        assertEquals(ErrorCode.TENANT_QUOTA_EXCEEDED, ex.errorCode());
+        assertEquals(0, faqService.countByTenant(1L), "预检失败必须一条都不写");
+    }
+
+    @Test
+    void importWithinQuotaStillWorks() {
+        TenantGuard quota = tenantId -> new TenantGuard.TenantPolicy(tenantId, "ok", 10, 20);
+        FaqImportExportService guarded = new FaqImportExportService(faqService, quota, events::add);
+
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
+                + "\"配额内问题\",\"答案\",TEXT,,,0,DRAFT\n";
+
+        assertEquals(1, guarded.importCsv(1L, csv, false, null).created());
     }
 
     private FaqCommand command(String question, String answer, boolean publish) {

@@ -1,21 +1,29 @@
 package com.faqplatform.faq.service;
 
+import com.faqplatform.core.audit.AuditAction;
+import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.PageResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * FAQ 批量导入导出（CSV）。
  * <p>导入支持 dry-run 预览与逐行错误收集：单行失败不影响其他行；
  * 已存在的问题按内容更新（不改变发布状态），新问题落为草稿或按 status 列发布。</p>
+ * <p><b>事务口径</b>：本方法不开整批事务，每行由 {@link FaqService} 的写方法独立提交。
+ * 这样失败的行走错误清单、成功的行已在库里，报告与库永远一致；代价是 5000 行约 2 万次往返。
+ * 整批事务下只要一行异常回滚，报告里的"已导入 N 条"就会与库对不上。</p>
  * <p>CSV 约定：首行为表头，字段可用双引号包裹；tags / synonyms 内部用竖线分隔。</p>
  */
 public class FaqImportExportService {
@@ -27,9 +35,14 @@ public class FaqImportExportService {
     private static final int MAX_ROWS = 5000;
 
     private final FaqService faqService;
+    private final TenantGuard tenantGuard;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public FaqImportExportService(FaqService faqService) {
+    public FaqImportExportService(FaqService faqService, TenantGuard tenantGuard,
+                                  ApplicationEventPublisher eventPublisher) {
         this.faqService = faqService;
+        this.tenantGuard = tenantGuard;
+        this.eventPublisher = eventPublisher;
     }
 
     /** 导出全量 FAQ（不含已删除），带 UTF-8 BOM 便于 Excel 直接打开。 */
@@ -59,10 +72,11 @@ public class FaqImportExportService {
 
     /**
      * 导入 CSV。
+     * <p>写入前先做配额预检：仅统计「本文件里将新增的条数」，{@code 现有 + 将新增 > maxFaq} 直接拒绝，
+     * 避免导到一半撞上限、留下半批数据。dry-run 不做写入也不预检配额。</p>
      *
      * @param dryRun true 时只校验与统计，不落库
      */
-    @Transactional
     public ImportReport importCsv(Long tenantId, String csvText, boolean dryRun, String operator) {
         List<String> lines = readLines(csvText);
         if (lines.isEmpty()) {
@@ -71,6 +85,9 @@ public class FaqImportExportService {
         List<String> rows = lines.subList(1, lines.size());
         if (rows.size() > MAX_ROWS) {
             throw new BizException(ErrorCode.IMPORT_FAILED, "单次导入不能超过 " + MAX_ROWS + " 行");
+        }
+        if (!dryRun) {
+            preflightQuota(tenantId, rows);
         }
 
         int created = 0;
@@ -138,7 +155,53 @@ public class FaqImportExportService {
             log.info("[tenant={}] 导入完成：新增 {}，更新 {}，跳过 {}，错误 {}",
                     tenantId, created, updated, skipped, errors.size());
         }
+        if (!dryRun) {
+            eventPublisher.publishEvent(new FaqAuditEvent(tenantId, AuditAction.FAQ_IMPORT.name(), "import",
+                    "total=" + rows.size() + ",created=" + created + ",updated=" + updated
+                            + ",errors=" + errors.size(),
+                    operator == null ? "admin" : operator));
+        }
         return new ImportReport(rows.size(), created, updated, skipped, dryRun, errors);
+    }
+
+    /**
+     * 写入前配额预检：同一文件内重复的问题只算一次；已存在（按问题文本匹配）的不占新增额度。
+     * <p>只读，不改库。租户守卫缺失（未装配 tenant 模块）时跳过。</p>
+     */
+    private void preflightQuota(Long tenantId, List<String> rows) {
+        if (tenantGuard == null) {
+            return;
+        }
+        TenantGuard.TenantPolicy policy = tenantGuard.requireActive(tenantId);
+        if (policy.maxFaq() <= 0) {
+            return;
+        }
+        Set<String> seen = new HashSet<>();
+        long willCreate = 0;
+        for (String raw : rows) {
+            if (raw.isBlank()) {
+                continue;
+            }
+            List<String> cells;
+            try {
+                cells = parseCsv(raw);
+            } catch (RuntimeException ex) {
+                continue;
+            }
+            String question = cell(cells, 0);
+            if (question == null || question.isBlank() || !seen.add(question.trim())) {
+                continue;
+            }
+            if (faqService.findIdByQuestion(tenantId, question).isEmpty()) {
+                willCreate++;
+            }
+        }
+        long current = faqService.countByTenant(tenantId);
+        if (current + willCreate > policy.maxFaq()) {
+            throw new BizException(ErrorCode.TENANT_QUOTA_EXCEEDED,
+                    "本次将新增 " + willCreate + " 条，现有 " + current + " 条，超出租户上限 "
+                            + policy.maxFaq() + "；已取消导入，未写入任何数据");
+        }
     }
 
     /** 把一段问题文本落为草稿，用于反馈闭环「一键转 FAQ」。 */

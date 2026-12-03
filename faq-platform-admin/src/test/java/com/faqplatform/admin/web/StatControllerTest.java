@@ -109,4 +109,25 @@ class StatControllerTest {
                 .andExpect(jsonPath("$.data.days").value(2))
                 .andExpect(jsonPath("$.data.rows").value(2));
     }
+
+    @Test
+    void overviewRejectsDaysOutOfRange() {
+        login();
+
+        BizException tooLarge = assertThrows(BizException.class, () -> controller.overview(91));
+        assertEquals(ErrorCode.PARAM_INVALID, tooLarge.errorCode());
+
+        BizException tooSmall = assertThrows(BizException.class, () -> controller.overview(0));
+        assertEquals(ErrorCode.PARAM_INVALID, tooSmall.errorCode());
+    }
+
+    @Test
+    void overviewPassesValidDaysThrough() {
+        login();
+        when(overview.overview(7L, 30)).thenReturn(null);
+
+        controller.overview(30);
+
+        verify(overview).overview(7L, 30);
+    }
 }

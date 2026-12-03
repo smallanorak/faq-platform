@@ -37,6 +37,8 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
         <springdoc.version>2.6.0</springdoc.version>
+        <!-- 仅注解（不引运行时），供各业务模块给 Controller 加 @Tag / @Operation -->
+        <swagger-annotations.version>2.2.22</swagger-annotations.version>
     </properties>
 
     <dependencyManagement>
@@ -83,4 +85,38 @@
             </dependency>
         </dependencies>
     </dependencyManagement>
+
+    <profiles>
+        <!--
+          代码格式基线。默认不激活：离线环境（mvn -o）解析不到 spotless 插件，
+          激活会让所有本地构建失败。联网机器上执行：
+              mvn -Pqa spotless:check    仅校验
+              mvn -Pqa spotless:apply    自动格式化
+          与 .editorconfig 保持一致（4 空格缩进 / LF / 文件末尾换行 / 去尾随空格）。
+        -->
+        <profile>
+            <id>qa</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>com.diffplug.spotless</groupId>
+                        <artifactId>spotless-maven-plugin</artifactId>
+                        <version>2.43.0</version>
+                        <configuration>
+                            <java>
+                                <includes>
+                                    <include>src/main/java/**/*.java</include>
+                                    <include>src/test/java/**/*.java</include>
+                                </includes>
+                                <palantirJavaFormat/>
+                                <removeUnusedImports/>
+                                <trimTrailingWhitespace/>
+                                <endWithNewline/>
+                            </java>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

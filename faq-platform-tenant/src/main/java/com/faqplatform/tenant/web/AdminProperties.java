@@ -34,8 +34,19 @@ public record AdminProperties(
     /**
      * @param token    令牌明文（生产环境由密钥管理注入）
      * @param tenantId 绑定的租户
-     * @param role     角色，当前仅 TENANT_ADMIN，平台端角色在后续批次引入
+     * @param role     角色：TENANT_ADMIN（读写）/ READONLY（只允许 GET）
+     * @param name     令牌名，写入审计 operator；缺省回落 admin
      */
-    public record AdminToken(String token, Long tenantId, String role) {
+    public record AdminToken(String token, Long tenantId, String role, String name) {
+
+        /** 审计里的操作人标识。 */
+        public String displayName() {
+            return name == null || name.isBlank() ? "admin" : name.trim();
+        }
+
+        /** 只读角色：非 GET/HEAD 请求一律拒绝。 */
+        public boolean readonly() {
+            return "READONLY".equalsIgnoreCase(role);
+        }
     }
 }

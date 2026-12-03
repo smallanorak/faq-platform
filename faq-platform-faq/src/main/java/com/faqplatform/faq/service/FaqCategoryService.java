@@ -1,7 +1,10 @@
 package com.faqplatform.faq.service;
 
+import com.faqplatform.core.audit.AuditAction;
+import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -46,9 +49,11 @@ public class FaqCategoryService {
     private static final int MAX_DEPTH = 50;
 
     private final JdbcTemplate jdbcTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public FaqCategoryService(JdbcTemplate jdbcTemplate) {
+    public FaqCategoryService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
         this.jdbcTemplate = jdbcTemplate;
+        this.eventPublisher = eventPublisher;
     }
 
     /** 返回扁平列表（含 parentId），由调用方按需组装树，避免深递归。 */
@@ -91,7 +96,7 @@ public class FaqCategoryService {
         }
     }
 
-    public Long create(Long tenantId, Long parentId, String name, Integer sortNo) {
+    public Long create(Long tenantId, Long parentId, String name, Integer sortNo, String operator) {
         validateParent(tenantId, parentId, null);
         KeyHolder keyHolder = new GeneratedKeyHolder();
         jdbcTemplate.update(connection -> {
@@ -110,10 +115,13 @@ public class FaqCategoryService {
         if (key == null) {
             throw new BizException(ErrorCode.SYSTEM_ERROR, "创建分类失败：未获取到主键");
         }
-        return key.longValue();
+        long id = key.longValue();
+        audit(tenantId, AuditAction.CATEGORY_CREATE, id,
+                "name=" + name + ",parentId=" + parentId, operator);
+        return id;
     }
 
-    public void update(Long tenantId, Long id, Long parentId, String name, Integer sortNo) {
+    public void update(Long tenantId, Long id, Long parentId, String name, Integer sortNo, String operator) {
         require(tenantId, id);
         if (id.equals(parentId)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "分类不能挂到自己下面");
@@ -123,9 +131,11 @@ public class FaqCategoryService {
         if (updated == 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "分类不存在：" + id);
         }
+        audit(tenantId, AuditAction.CATEGORY_UPDATE, id,
+                "name=" + name + ",parentId=" + parentId + ",sortNo=" + sortNo, operator);
     }
 
-    public void delete(Long tenantId, Long id) {
+    public void delete(Long tenantId, Long id, String operator) {
         require(tenantId, id);
         Long children = jdbcTemplate.queryForObject(SQL_COUNT_CHILDREN, Long.class, tenantId, id);
         if (children != null && children > 0) {
@@ -136,6 +146,12 @@ public class FaqCategoryService {
             throw new BizException(ErrorCode.PARAM_INVALID, "该分类下仍有 " + used + " 条 FAQ，不能删除");
         }
         jdbcTemplate.update(SQL_SOFT_DELETE, tenantId, id);
+        audit(tenantId, AuditAction.CATEGORY_DELETE, id, "softDelete=true", operator);
+    }
+
+    private void audit(Long tenantId, AuditAction action, Long id, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "category:" + id, detail,
+                operator == null ? "admin" : operator));
     }
 
     private void validateParent(Long tenantId, Long parentId, Long selfId) {

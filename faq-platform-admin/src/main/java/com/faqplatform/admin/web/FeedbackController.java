@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -19,6 +21,7 @@ import java.util.List;
 /**
  * 反馈闭环：把未命中的问题与负反馈收敛成待办，并支持一键转 FAQ 草稿。
  */
+@Tag(name = "租户-反馈", description = "负反馈待办与转 FAQ")
 @RestController
 @RequestMapping("/api/v1/tenant/feedback")
 public class FeedbackController {
@@ -31,6 +34,7 @@ public class FeedbackController {
         this.importExportService = importExportService;
     }
 
+    @Operation(summary = "负反馈与未命中待办")
     @GetMapping("/todo")
     public ApiResponse<TodoView> todo(@RequestParam(defaultValue = "7") int days,
                                      @RequestParam(defaultValue = "20") int limit) {
@@ -40,6 +44,7 @@ public class FeedbackController {
     }
 
     /** 把一条未命中问题转成 FAQ 草稿，运营补充答案后走发布流程。 */
+    @Operation(summary = "把反馈问题一键转草稿")
     @PostMapping("/draft")
     public ApiResponse<Long> draft(@Valid @RequestBody DraftRequest request) {
         TenantInfo info = TenantContext.get();

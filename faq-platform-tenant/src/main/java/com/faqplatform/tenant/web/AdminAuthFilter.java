@@ -52,7 +52,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        return uri == null || !uri.startsWith("/api/");
+        // 平台端接口由 PlatformAuthFilter 独立鉴权，这里让路，避免两套令牌互相要求
+        return uri == null || !uri.startsWith("/api/") || uri.startsWith("/api/v1/platform/");
     }
 
     @Override
@@ -90,8 +91,13 @@ public class AdminAuthFilter extends OncePerRequestFilter {
             if (tenantGuard != null) {
                 tenantGuard.requireActive(token.tenantId());
             }
-            TenantContext.set(new TenantInfo(token.tenantId(),
-                    trimToNull(request.getHeader(tenantProperties.appHeader())),
+            if (token.readonly() && !isReadMethod(request.getMethod())) {
+                log.warn("[tenant={}] 只读令牌尝试写操作，已拒绝：{} {}", token.tenantId(),
+                        request.getMethod(), request.getRequestURI());
+                writeError(response, ErrorCode.ACCESS_DENIED, "只读令牌不允许执行写操作");
+                return;
+            }
+            TenantContext.set(new TenantInfo(token.tenantId(), token.displayName(),
                     traceId, resolveLocale(request)));
             chain.doFilter(request, response);
         } catch (BizException ex) {
@@ -122,7 +128,7 @@ public class AdminAuthFilter extends OncePerRequestFilter {
         return locale == null ? "zh-CN" : locale.toLanguageTag();
     }
 
-    private String trimToNull(String value) {
-        return StringUtils.hasText(value) ? value.trim() : null;
+    private boolean isReadMethod(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method);
     }
 }

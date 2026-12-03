@@ -1,5 +1,7 @@
 package com.faqplatform.statistic;
 
+import com.faqplatform.core.audit.AuditAction;
+import com.faqplatform.core.web.Limits;
 import com.faqplatform.core.web.PageResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -22,15 +24,19 @@ public class AuditLogQuery {
         this.jdbcTemplate = jdbcTemplate;
     }
 
+    /**
+     * @param action 动作过滤，取值见 {@link AuditAction}；空表示不过滤，非法值 400
+     */
     public PageResult<AuditEntry> page(Long tenantId, String action, int page, int size) {
-        int safePage = Math.max(page, 1);
-        int safeSize = Math.min(Math.max(size, 1), 200);
+        int safePage = Limits.page(page);
+        int safeSize = Limits.size(size);
         StringBuilder where = new StringBuilder(" WHERE tenant_id = ?");
         List<Object> params = new ArrayList<>();
         params.add(tenantId);
-        if (action != null && !action.isBlank()) {
+        AuditAction actionFilter = AuditAction.parse(action, "action");
+        if (actionFilter != null) {
             where.append(" AND action = ?");
-            params.add(action.trim().toUpperCase());
+            params.add(actionFilter.name());
         }
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM audit_log" + where,
                 Long.class, params.toArray());

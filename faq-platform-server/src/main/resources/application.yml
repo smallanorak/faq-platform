@@ -46,8 +46,6 @@ springdoc:
   default-produces-media-type: application/json
 
 faq:
-  # 运行模式：LITE / STANDARD / RAG。当前骨架只装配了 Lite 所需插件。
-  mode: ${FAQ_MODE:lite}
   pipeline:
     default-top-k: 5
     default-threshold: 0.55
@@ -82,9 +80,16 @@ faq:
     token-header: X-Admin-Token
     reject-tenant-header: true
     tokens:
-      - token: ${FAQ_ADMIN_TOKEN:local-admin-token}
+      # name 会写进审计 operator，便于区分「谁改的」；role=READONLY 时非 GET 请求一律 403
+      - name: local-admin
+        token: ${FAQ_ADMIN_TOKEN:local-admin-token}
         tenant-id: 1
         role: TENANT_ADMIN
+  # 平台端（跨租户治理）：独立令牌，只作用于 /api/v1/platform/**，与租户令牌互不复用
+  platform:
+    tokens:
+      - name: local-platform
+        token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
   openapi:
     timestamp-tolerance-seconds: 300
     nonce-ttl: 5m
@@ -107,14 +112,15 @@ faq:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}
 
+# 运维端点：health 用于探活；metrics 暴露 JVM / Hikari / 自定义线程池指标
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
-      show-details: never
+      show-details: when-authorized
   health:
     redis:
       # 单实例 Lite 没装 Redis 时不希望健康检查变 DOWN；集群部署请打开

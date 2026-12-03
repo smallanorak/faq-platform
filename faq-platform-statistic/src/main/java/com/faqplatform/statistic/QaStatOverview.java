@@ -1,5 +1,6 @@
 package com.faqplatform.statistic;
 
+import com.faqplatform.core.web.Limits;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Date;
@@ -61,7 +62,7 @@ public class QaStatOverview {
     }
 
     public Overview overview(Long tenantId, int days) {
-        int safeDays = Math.min(Math.max(days, 1), 90);
+        int safeDays = Limits.days(days, Limits.MAX_WINDOW_DAYS);
         LocalDate today = LocalDate.now();
         LocalDate start = today.minusDays(safeDays - 1L);
         LocalDate yesterday = today.minusDays(1);

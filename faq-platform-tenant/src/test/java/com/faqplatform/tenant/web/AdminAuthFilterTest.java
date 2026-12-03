@@ -27,7 +27,7 @@ class AdminAuthFilterTest {
     private static final String TOKEN = "tok-tenant-1";
 
     private final AdminProperties adminProperties = new AdminProperties(true, "X-Admin-Token",
-            List.of(new AdminProperties.AdminToken(TOKEN, 1L, "TENANT_ADMIN")), true);
+            List.of(new AdminProperties.AdminToken(TOKEN, 1L, "TENANT_ADMIN", "test-admin")), true);
 
     private final TenantProperties tenantProperties = new TenantProperties("X-Tenant-Id", "X-App-Id", "X-Trace-Id");
 
@@ -96,5 +96,48 @@ class AdminAuthFilterTest {
             request.addHeader("X-Tenant-Id", tenantHeader);
         }
         return request;
+    }
+
+    @Test
+    void readonlyTokenAllowsGetButRejectsWrites() throws Exception {
+        AdminProperties readonlyProps = new AdminProperties(true, "X-Admin-Token",
+                List.of(new AdminProperties.AdminToken(TOKEN, 1L, "READONLY", "ro-admin")), true);
+        AdminAuthFilter readonlyFilter = new AdminAuthFilter(readonlyProps, tenantProperties, guard,
+                new ObjectMapper());
+
+        MockHttpServletResponse getResponse = new MockHttpServletResponse();
+        readonlyFilter.doFilter(request(TOKEN, null), getResponse, (req, res) -> {
+        });
+        assertEquals(200, getResponse.getStatus(), "只读令牌必须能读");
+
+        MockHttpServletRequest post = new MockHttpServletRequest("POST", "/api/v1/tenant/faq");
+        post.addHeader("X-Admin-Token", TOKEN);
+        MockHttpServletResponse postResponse = new MockHttpServletResponse();
+        readonlyFilter.doFilter(post, postResponse, (req, res) -> {
+        });
+        assertEquals(403, postResponse.getStatus(), "只读令牌不得写");
+        assertTrue(postResponse.getContentAsString(StandardCharsets.UTF_8).contains("ACCESS403"));
+    }
+
+    @Test
+    void tokenNameBecomesOperatorIdentity() throws Exception {
+        AtomicReference<String> operator = new AtomicReference<>();
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request(TOKEN, null), response,
+                (req, res) -> operator.set(TenantContext.get().appId()));
+
+        assertEquals("test-admin", operator.get(), "operator 取自令牌名，不再信任请求头 X-App-Id");
+    }
+
+    @Test
+    void platformPathIsNotGuardedByAdminToken() throws Exception {
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<Boolean> reached = new AtomicReference<>(false);
+
+        filter.doFilter(new MockHttpServletRequest("GET", "/api/v1/platform/tenant"), response,
+                (req, res) -> reached.set(true));
+
+        assertTrue(reached.get(), "平台接口由 PlatformAuthFilter 独立鉴权，管理端过滤器必须让路");
     }
 }
