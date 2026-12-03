@@ -10,8 +10,12 @@ import java.util.Locale;
 
 /**
  * 签名工具。签名串固定为：
- * <pre>appId + "\n" + timestamp + "\n" + nonce + "\n" + body</pre>
+ * <pre>appId + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + body</pre>
  * 使用 HMAC-SHA256，输出小写十六进制。
+ * <p>method 与 path 参与签名，是为了堵住"同一签名在接口之间串用"：只签 body 时，
+ * 空 body 的请求可以把针对 A 端点的签名原样发给 B 端点，nonce 只保证不重复、不保证不跨端点。
+ * path 取原始 request URI（不含查询串），不做尾部斜杠归一化——归一化会让
+ * {@code /x} 与 {@code /x/} 共用一个签名，等于又开了个口子。</p>
  */
 public final class SignatureVerifier {
 
@@ -20,8 +24,14 @@ public final class SignatureVerifier {
     private SignatureVerifier() {
     }
 
-    public static String sign(String secret, String appId, String timestamp, String nonce, String body) {
-        String content = appId + "\n" + timestamp + "\n" + nonce + "\n" + (body == null ? "" : body);
+    public static String sign(String secret, String appId, String method, String path,
+                              String timestamp, String nonce, String body) {
+        String content = appId + "\n"
+                + (method == null ? "" : method) + "\n"
+                + (path == null ? "" : path) + "\n"
+                + timestamp + "\n"
+                + nonce + "\n"
+                + (body == null ? "" : body);
         try {
             Mac mac = Mac.getInstance(ALGORITHM);
             mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), ALGORITHM));

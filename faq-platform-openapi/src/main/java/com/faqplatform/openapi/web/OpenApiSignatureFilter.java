@@ -5,6 +5,7 @@ import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
@@ -23,7 +24,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * 开放接口签名过滤器：验签 -> 时间戳校验 -> 防重放 -> 写入租户上下文。
@@ -98,8 +98,9 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        String expected = SignatureVerifier.sign(credential.appSecret(), appId.trim(), timestamp.trim(),
-                nonce.trim(), wrapped.bodyAsString());
+        String expected = SignatureVerifier.sign(credential.appSecret(), appId.trim(),
+                wrapped.getMethod(), wrapped.getRequestURI(),
+                timestamp.trim(), nonce.trim(), wrapped.bodyAsString());
         if (!SignatureVerifier.matches(expected, signature)) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, ErrorCode.AUTH_SIGN_INVALID.message());
             return;
@@ -125,7 +126,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
                 ? previous.traceId()
                 : wrapped.getHeader("X-Trace-Id");
         if (!StringUtils.hasText(traceId)) {
-            traceId = UUID.randomUUID().toString().replace("-", "");
+            traceId = SnowflakeIds.nextString();
         }
         Locale locale = wrapped.getLocale();
         TenantContext.set(new TenantInfo(credential.tenantId(), credential.appId(), traceId,

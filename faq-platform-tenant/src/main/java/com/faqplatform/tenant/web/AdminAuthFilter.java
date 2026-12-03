@@ -5,6 +5,7 @@ import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
@@ -22,7 +23,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * 管理端鉴权过滤器。
@@ -114,7 +114,7 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     }
 
     private String resolveTraceId(String header) {
-        return StringUtils.hasText(header) ? header.trim() : UUID.randomUUID().toString().replace("-", "");
+        return StringUtils.hasText(header) ? header.trim() : SnowflakeIds.nextString();
     }
 
     private String resolveLocale(HttpServletRequest request) {

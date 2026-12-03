@@ -83,7 +83,13 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Rebuild # 先�
 
 ## 调用示例
 
-开放接口必须签名，签名串为 `appId\ntimestamp\nnonce\nbody`，HMAC-SHA256 后转小写十六进制，放在 `X-Signature` 头。
+开放接口必须签名，签名串为 `appId\nmethod\npath\ntimestamp\nnonce\nbody`（六段，换行分隔），HMAC-SHA256 后转小写十六进制，放在 `X-Signature` 头。
+
+- `method`：HTTP 方法，大写，如 `POST`
+- `path`：请求路径，如 `/openapi/v1/qa/ask`；**不含查询串，不做尾部斜杠归一化**（`/x` 与 `/x/` 是两个不同的签名）
+- `body`：原始请求体字节的 UTF-8 文本；GET 等无请求体时为空串
+
+method 与 path 参与签名，是为了让一个签名只能用于它当时被签发的那个端点——只签 body 时，空 body 的请求可以把 A 端点的签名原样发到 B 端点，nonce 只能保证不重复，不能保证不跨端点。
 
 `X-Timestamp` 支持 **秒（10 位）或毫秒（13 位）** Unix 时间戳，两种都可以，推荐毫秒；服务端统一按毫秒与服务器时间比对，默认容差 300 秒。签名串里使用的是**你发送的原始字符串**，不做单位换算——发什么就签什么。
 
@@ -115,10 +121,10 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
     "source": "FAQ",
     "answer": "请在 OA 系统「账号申请」页面提交工单……",
     "hits": [{"faqId": 1, "question": "如何申请账号", "score": 0.98, "matchedBy": "synonym"}],
-    "traceId": "…",
+    "traceId": "1948351276032634880",
     "costMs": 3
   },
-  "traceId": "…"
+  "traceId": "1948351276032634880"
 }
 ```
 
@@ -213,9 +219,9 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖 → **批次 D（本轮）**：秒级/毫秒级时间戳均被接受、5 类客户端错误不再返回 500、聚合覆盖判定改为「活跃日期是否都有聚合行」、聚合任务滚动重算今天+最近 2 天（实测补出 12-01 与 12-02 两行：1/1/0/0/0/100、1/0/1/0/0/120）、`store=Redis` 回退 memory 并告警且开放接口正常 200、`store=redis` 无 StringRedisTemplate 时启动失败 → **批次 E（本轮）**：2MB 请求体 → 413 `PAYLOAD413`（上限 1MB，鉴权前拦截）、1KB 无签名请求仍 401、被拦截问题落库为 `[已拦截] 长度=15` 而非原文。
+已验证路径：Flyway 自动迁移（v1→v5）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖 → **批次 D（本轮）**：秒级/毫秒级时间戳均被接受、5 类客户端错误不再返回 500、聚合覆盖判定改为「活跃日期是否都有聚合行」、聚合任务滚动重算今天+最近 2 天（实测补出 12-01 与 12-02 两行：1/1/0/0/0/100、1/0/1/0/0/120）、`store=Redis` 回退 memory 并告警且开放接口正常 200、`store=redis` 无 StringRedisTemplate 时启动失败 → **批次 E（上一轮）**：2MB 请求体 → 413 `PAYLOAD413`（上限 1MB，鉴权前拦截）、1KB 无签名请求仍 401、被拦截问题落库为 `[已拦截] 长度=15` 而非原文 → **批次 F（本轮）**：签名改为六段（含 method/path），新签名 200、旧五段签名 401、跨端点 401、跨方法 401；traceId 改为雪花 ID（实测 18 位，node 位与 `FAQ_INSTANCE_ID=1` 一致，可从 ID 还原生成时间到秒）；`scripts/qa-demo.ps1` 与管理端接口同步可用。
 
-测试规模：72 个用例（core 14、tenant 4、faq 13、openapi 24、statistic 14、server 3），`mvn -B test` 全绿。
+测试规模：81 个用例（core 20、tenant 4、faq 13、openapi 27、statistic 14、server 3），`mvn -B test` 全绿。
 
 **错误映射（实测）**：请求体 JSON 非法 400 `PARAM400`、参数取值非法 400、路径不存在 404 `NOTFOUND404`、方法不支持 405 `METHOD405`（带回 `Allow` 头）、未暴露的 actuator 端点 404；只有真正未预期的异常才返回 500 `SYS500`。`X-Timestamp` 秒级与毫秒级均被接受，秒级超窗同样拒绝。
 
@@ -230,6 +236,8 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 - `spring.data.redis.lettuce.pool` 未配置：classpath 没有 `commons-pool2`，Lettuce 默认使用共享单连接（Netty 异步复用），普通 QPS 下无需连接池；确有需要时再引入 `commons-pool2` 并显式开启。
 - 开放接口请求体上限固定 **1MB**（`CachedBodyRequestWrapper.MAX_BODY_BYTES`），超限在验签之前直接返回 `413 PAYLOAD413`。问答请求远小于该值；如确有更大的批量接口，另开路径而不是放大这个上限。
 - 被安全策略拦截的提问（`source=REJECTED`）在 `qa_call_log.question` 中记为 `[已拦截] 长度=N`，不保存原文。因此历史数据中早期那批拦截记录的原文仍存在，如需清理需手工处理；`topMissed` 统计不受影响（只统计兜底问题）。
+- 签名协议为六段（`appId\nmethod\npath\ntimestamp\nnonce\nbody`），旧五段签名直接拒绝。当前无第三方接入，未做双签过渡；若日后已有外部调用方，再按 `X-Signature-Version` 之类的头做灰度。
+- `traceId` 从 32 位十六进制 UUID 改为 18–19 位十进制雪花 ID（字段类型仍是字符串，契约不变）。若有外部系统按"32 位长度"校验 traceId，需要放宽。雪花节点号由 `FAQ_INSTANCE_ID` 决定，多实例必须配置不同的数字，否则同一毫秒内可能生成重复 ID。
 
 ## 配置要点
 
@@ -281,11 +289,11 @@ faq:
       timeout: 2s
 ```
 
-关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_OPENAPI_STORE`、`FAQ_CLUSTER_ENABLED`、`FAQ_TENANT_CACHE_TTL`、`FAQ_STAT_BACKFILL_DAYS`、`FAQ_REDIS_HOST`、`FAQ_REDIS_PORT`、`FAQ_REDIS_PASSWORD`、`FAQ_REDIS_HEALTH`。
+关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`、`FAQ_ADMIN_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_OPENAPI_STORE`、`FAQ_CLUSTER_ENABLED`、`FAQ_TENANT_CACHE_TTL`、`FAQ_STAT_BACKFILL_DAYS`、`FAQ_INSTANCE_ID`、`FAQ_REDIS_HOST`、`FAQ_REDIS_PORT`、`FAQ_REDIS_PASSWORD`、`FAQ_REDIS_HEALTH`。
 
 ## 多实例部署
 
-单实例用 `docker/docker-compose.yml`（MySQL + app）。多实例用 `docker/docker-compose-cluster.yml`：MySQL + Redis + app1/app2（同一镜像）+ Nginx 负载均衡。
+单实例用 `docker/docker-compose-lite.yml`（MySQL + app）。多实例用 `docker/docker-compose-cluster.yml`：MySQL + Redis + app1/app2（同一镜像）+ Nginx 负载均衡。
 
 ```bash
 cd docker
@@ -298,13 +306,17 @@ curl http://localhost:8080/actuator/health
 1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则两台实例各算各的，重放和超限都能绕过。
 2. `FAQ_CLUSTER_ENABLED=true`：FAQ 变更提交后，实例通过 `faq:index:invalidate` 频道广播失效事件，其它实例同步失效本地召回索引；不开启则其它实例最长一个缓存周期内仍命中旧内容。
 3. `FAQ_TENANT_CACHE_TTL`：租户信息本地缓存，默认 60s。调低租户停用/禁用的生效延迟，代价是每个实例更多 DB 查询。
+4. `FAQ_INSTANCE_ID`：每个实例配不同的值（建议直接给数字，如 `1`、`2`）。它决定雪花 ID 的节点号（0–1023，数字取模、其它字符串取哈希），也是索引广播里判断"这条消息是不是我自己发的"的依据。不配置时回退为 `主机名-PID`，容器里通常也唯一，但节点号不可预测——两个实例哈希撞到同一个节点号，同一毫秒内可能生成重复 ID。
 
 `memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
 ## 安全基线
 
 - 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；`faq.admin.enabled=false` 仅供本地调试，启动会打告警。
-- 开放接口：HMAC-SHA256 签名 + 时间戳窗口（默认 300s）+ nonce 防重放 + 按租户 `max_qps` 限流（超限 429）。
+- 开放接口：HMAC-SHA256 签名（覆盖 appId / method / path / timestamp / nonce / body）+ 时间戳窗口（默认 300s）+ nonce 防重放 + 按租户 `max_qps` 限流（超限 429）。
+- 请求体上限 1MB，超限在验签前返回 413，避免超大报文在鉴权前占满堆内存。
+- 被安全策略拦截的提问只记录 `[已拦截] 长度=N`，原文不落库。
+- 实例内标识（traceId、集群实例标识）统一用雪花 ID（41 位时间戳 + 10 位节点 + 12 位序列，十进制 19 位），不再使用 UUID：可排序、可按时间回溯、不含随机性。
 - 租户校验：不存在 / 已禁用 / 已过期一律拒绝；租户信息本地缓存（`faq.tenant.cache-ttl`，默认 60 秒），停用后最迟该时长生效。
 - 密钥：`FAQ_ADMIN_TOKEN` 与 `FAQ_DEMO_APP_SECRET` 必须覆盖默认值；应用启动时若检测到默认或过短密钥会打印 WARN。
 

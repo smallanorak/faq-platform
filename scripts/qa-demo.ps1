@@ -9,9 +9,12 @@
 $ErrorActionPreference = "Stop"
 
 $body = @{ question = $Question; topK = $TopK } | ConvertTo-Json -Compress
+$method = "POST"
+$path = "/openapi/v1/qa/ask"
 $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $nonce = [guid]::NewGuid().ToString("N")
-$content = "$AppId`n$timestamp`n$nonce`n$body"
+# 签名串六段：appId\nmethod\npath\ntimestamp\nnonce\nbody
+$content = "$AppId`n$method`n$path`n$timestamp`n$nonce`n$body"
 
 $hmac = [System.Security.Cryptography.HMACSHA256]::new()
 $hmac.Key = [Text.Encoding]::UTF8.GetBytes($AppSecret)

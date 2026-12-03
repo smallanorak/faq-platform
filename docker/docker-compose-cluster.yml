@@ -1,6 +1,8 @@
 # 多实例部署：MySQL + Redis + 2 个应用实例 + Nginx 负载均衡
 # 用法：cd docker && docker compose -f docker-compose-cluster.yml up -d --build
-# 验证：curl http://localhost:8080/actuator/health，反复请求应看到两个实例的 X-Instance 头
+# 验证：curl http://localhost:8080/actuator/health；
+#       两个实例的启动日志里各有一行「集群模式已开启，实例标识=…」，分别应为 1 与 2；
+#       发布一条 FAQ 后，另一个实例的日志应出现「收到集群索引失效广播」。
 services:
   mysql:
     image: mysql:8.0
@@ -61,6 +63,8 @@ services:
       FAQ_TENANT_CACHE_TTL: 5s
       FAQ_ADMIN_TOKEN: local-admin-token
       FAQ_DEMO_APP_SECRET: demo-secret-please-change
+      # 节点号 1（app2 覆盖为 2）；不配置时回退为「主机名-PID」，节点号不可预测
+      FAQ_INSTANCE_ID: "1"
     expose:
       - "8080"
 
@@ -74,8 +78,8 @@ services:
         condition: service_healthy
     environment:
       <<: *app-env
-      # 每个实例一个标识，便于日志区分与广播去重
-      FAQ_INSTANCE_ID: app2
+      # 每个实例一个节点号（雪花 ID 与广播去重都用它），必须是 0–1023 内不同的数字
+      FAQ_INSTANCE_ID: "2"
     expose:
       - "8080"
 

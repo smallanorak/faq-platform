@@ -1,6 +1,7 @@
 package com.faqplatform.cluster;
 
 import com.faqplatform.core.event.FaqChangedEvent;
+import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.spi.SearchIndexInvalidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -12,7 +13,6 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 
 /**
  * 跨实例索引失效广播。
@@ -30,7 +30,8 @@ public class RedisIndexBroadcaster implements MessageListener {
 
     private final StringRedisTemplate redisTemplate;
     private final ObjectProvider<SearchIndexInvalidator> invalidators;
-    private final String instanceId = UUID.randomUUID().toString().replace("-", "");
+    /** 实例标识来自 FAQ_INSTANCE_ID（未配置时用主机名-PID），不再随机生成——随机值让配置形同虚设。 */
+    private final String instanceId = SnowflakeIds.instanceId();
 
     public RedisIndexBroadcaster(StringRedisTemplate redisTemplate,
                                  ObjectProvider<SearchIndexInvalidator> invalidators) {

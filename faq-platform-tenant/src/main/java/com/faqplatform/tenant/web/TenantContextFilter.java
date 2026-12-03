@@ -4,6 +4,7 @@ import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.id.SnowflakeIds;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -14,7 +15,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Locale;
-import java.util.UUID;
 
 /**
  * 通用租户上下文过滤器（order=0）。
@@ -83,6 +83,6 @@ public class TenantContextFilter extends OncePerRequestFilter {
     }
 
     private String resolveTraceId(String header) {
-        return StringUtils.hasText(header) ? header.trim() : UUID.randomUUID().toString().replace("-", "");
+        return StringUtils.hasText(header) ? header.trim() : SnowflakeIds.nextString();
     }
 }
