@@ -96,11 +96,11 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Rebuild # 先�
 
 ## 接口文档（Swagger UI）
 
-服务起来后打开 `http://localhost:8080/swagger-ui.html`，45 个接口按租户侧 / 平台侧 / 开放接口三部分排列，共 11 个业务分组，右上角下拉切换：
+服务起来后打开 `http://localhost:8080/swagger-ui.html`，51 个接口按租户侧 / 平台侧 / 开放接口三部分排列，共 11 个业务分组，右上角下拉切换：
 
 | 分组 | 路径前缀 | 鉴权 | 说明 |
 |---|---|---|---|
-| `租户-*`（6 组） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力，32 条 |
+| `租户-*`（7 组） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、WebHook，38 条 |
 | `平台-*`（3 组） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、跨租户审计检索，11 条 |
 | `openapi-外部接入` | `/openapi/**` | 四个签名头 | 给第三方系统的问答与反馈，2 条 |
 
