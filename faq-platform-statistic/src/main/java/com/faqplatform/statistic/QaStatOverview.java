@@ -167,9 +167,11 @@ public class QaStatOverview {
         }
     }
 
+    /** 窗口内的总量明细，avgCostMs 由 costSum/total 得出。 */
     public record Summary(long total, long faqHits, long fallbacks, long generated, long rejected, double avgCostMs) {
     }
 
+    /** 未命中问题及出现次数。 */
     public record MissedQuestion(String question, long count) {
     }
 

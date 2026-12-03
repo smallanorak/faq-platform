@@ -219,6 +219,19 @@ class FaqServiceTest {
     }
 
     @Test
+    void transitionToSameStatusIsIdempotent() {
+        Long id = faqService.create(1L, command("幂等发布验证", "答案", true), null);
+        int versionsBefore = faqService.versions(1L, id, 50).size();
+        int eventsBefore = events.size();
+
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, "ops");
+
+        assertEquals(FaqDoc.Status.PUBLISHED, faqService.require(1L, id).status());
+        assertEquals(versionsBefore, faqService.versions(1L, id, 50).size(), "重复发布不得生成新版本");
+        assertEquals(eventsBefore, events.size(), "重复发布不得再发事件与审计");
+    }
+
+    @Test
     void categoryWritesAreAudited() {
         Long id = categoryService.create(1L, null, "审计分类", 0, "tester");
         categoryService.update(1L, id, null, "审计分类-改", 0, "tester");

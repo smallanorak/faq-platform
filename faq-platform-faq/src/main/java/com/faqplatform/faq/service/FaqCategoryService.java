@@ -185,9 +185,11 @@ public class FaqCategoryService {
         return new CategoryView(rs.getLong("id"), parentId, rs.getString("name"), rs.getInt("sort_no"));
     };
 
+    /** 分类扁平视图，由调用方按 parentId 自行组装树。 */
     public record CategoryView(Long id, Long parentId, String name, int sortNo) {
     }
 
+    /** 分类树节点，children 为空表示叶子。 */
     public record CategoryNode(Long id, Long parentId, String name, int sortNo, List<CategoryNode> children) {
     }
 }

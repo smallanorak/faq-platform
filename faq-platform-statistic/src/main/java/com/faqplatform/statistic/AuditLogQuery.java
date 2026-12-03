@@ -56,6 +56,7 @@ public class AuditLogQuery {
                 createdAt == null ? null : createdAt.toInstant());
     };
 
+    /** 一条审计记录，action 取值见 AuditAction。 */
     public record AuditEntry(Long id, String action, String target, String detail,
                              String operator, Instant createdAt) {
     }

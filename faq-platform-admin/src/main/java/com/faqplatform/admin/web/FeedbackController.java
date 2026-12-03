@@ -53,10 +53,12 @@ public class FeedbackController {
                 TenantContext.requireTenantId(), request.question(), operator));
     }
 
+    /** 待办视图：未命中问题与负反馈明细，days 为实际生效窗口。 */
     public record TodoView(List<FeedbackTodoQuery.MissedItem> missed,
                            List<FeedbackTodoQuery.NegativeItem> negative) {
     }
 
+    /** 把一条反馈问题转成 FAQ 草稿的请求体。 */
     public record DraftRequest(@NotBlank(message = "不能为空") String question) {
     }
 }

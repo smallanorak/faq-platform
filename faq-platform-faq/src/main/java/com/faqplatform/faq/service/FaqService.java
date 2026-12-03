@@ -176,6 +176,10 @@ public class FaqService {
     @Transactional
     public void transition(Long tenantId, Long faqId, FaqDoc.Status target, String operator) {
         FaqDoc doc = require(tenantId, faqId);
+        if (doc.status() == target) {
+            // 幂等：重复提交/重复点击同一个动作视为成功，不写版本、不发事件、不重复审计
+            return;
+        }
         FaqStatusMachine.check(doc.status(), target);
         int updated = jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
         if (updated == 0) {

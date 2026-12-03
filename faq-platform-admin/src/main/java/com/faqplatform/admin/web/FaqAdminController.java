@@ -150,11 +150,12 @@ public class FaqAdminController {
         return ApiResponse.ok(null);
     }
 
-    @Operation(summary = "导出 CSV", description = "带 UTF-8 BOM，Excel 可直接打开")
+    @Operation(summary = "导出 CSV", description = "带 UTF-8 BOM；文件名包含租户 ID，多租户同时下载不会互相覆盖")
     @GetMapping("/export")
     public ResponseEntity<byte[]> export() {
-        String csv = importExportService.export(TenantContext.requireTenantId());
-        String filename = "faq-" + LocalDate.now() + ".csv";
+        Long tenantId = TenantContext.requireTenantId();
+        String csv = importExportService.export(tenantId);
+        String filename = "faq-" + tenantId + "-" + LocalDate.now() + ".csv";
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
         headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());

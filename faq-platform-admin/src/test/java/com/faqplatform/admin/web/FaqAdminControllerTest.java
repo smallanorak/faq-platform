@@ -113,7 +113,7 @@ class FaqAdminControllerTest {
         assertEquals(200, response.getStatusCode().value());
         assertTrue(response.getHeaders().getContentType().toString().startsWith("text/csv"));
         String disposition = response.getHeaders().getContentDisposition().toString();
-        assertTrue(disposition.contains("faq-"), "文件名带日期前缀：" + disposition);
+        assertTrue(disposition.contains("faq-7-"), "文件名带租户与日期，避免多租户互相覆盖：" + disposition);
         assertTrue(disposition.contains("attachment"));
     }
 }

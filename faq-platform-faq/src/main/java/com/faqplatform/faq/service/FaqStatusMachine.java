@@ -17,6 +17,8 @@ import java.util.Set;
  * OFFLINE   → PENDING（重新走审核）, PUBLISHED（管理员直接恢复）
  * </pre>
  * 非法流转一律拒绝，避免通过接口把内容推到不该出现的状态。
+ * <p><b>幂等语义</b>：{@code from == to} 视为成功（重复提交不应报错），
+ * 由调用方在写库前短路；这里保留校验是为了兜住直接调用状态机的场景。</p>
  */
 public final class FaqStatusMachine {
 
@@ -29,10 +31,12 @@ public final class FaqStatusMachine {
     private FaqStatusMachine() {
     }
 
+    /** 当前状态是否已完成目标状态（幂等短路用）。 */
+    public static boolean isSatisfied(FaqDoc.Status from, FaqDoc.Status to) {
+        return from == to;
+    }
+
     public static void check(FaqDoc.Status from, FaqDoc.Status to) {
-        if (from == to) {
-            throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "FAQ 已处于 " + to + " 状态");
-        }
         if (!ALLOWED.getOrDefault(from, Set.of()).contains(to)) {
             throw new BizException(ErrorCode.FAQ_STATUS_INVALID,
                     "不允许从 " + from + " 流转到 " + to);

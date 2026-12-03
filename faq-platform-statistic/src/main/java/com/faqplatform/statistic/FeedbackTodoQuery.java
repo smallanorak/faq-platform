@@ -53,9 +53,11 @@ public class FeedbackTodoQuery {
         return Timestamp.valueOf(LocalDate.now().minusDays(Limits.days(days, Limits.MAX_WINDOW_DAYS) - 1L).atStartOfDay());
     }
 
+    /** 同一条未命中问题的聚合：次数与最近出现时间。 */
     public record MissedItem(String question, long count, Instant lastAt) {
     }
 
+    /** 一条负反馈明细，关联原始请求 trace。 */
     public record NegativeItem(String traceId, Long faqId, String question, String remark, Instant createdAt) {
     }
 }
