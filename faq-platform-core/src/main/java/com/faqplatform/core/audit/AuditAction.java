@@ -18,6 +18,12 @@ public enum AuditAction {
     FAQ_ROLLBACK,
     FAQ_DELETE,
     FAQ_IMPORT,
+    /** 批量状态流转（一次提交多条） */
+    FAQ_BATCH_STATUS,
+    /** 批量打标签汇总 */
+    FAQ_BATCH_TAG,
+    /** 单条标签调整（批量打标签时逐条记录） */
+    FAQ_TAG_UPDATE,
     CATEGORY_CREATE,
     CATEGORY_UPDATE,
     CATEGORY_DELETE,

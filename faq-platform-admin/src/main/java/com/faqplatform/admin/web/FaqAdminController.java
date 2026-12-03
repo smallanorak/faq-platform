@@ -8,6 +8,7 @@ import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.EnumParams;
 import com.faqplatform.core.web.PageResult;
+import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCommand;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
@@ -47,21 +48,48 @@ public class FaqAdminController {
 
     private final FaqService faqService;
     private final FaqImportExportService importExportService;
+    private final FaqBatchService batchService;
 
-    public FaqAdminController(FaqService faqService, FaqImportExportService importExportService) {
+    public FaqAdminController(FaqService faqService, FaqImportExportService importExportService,
+                             FaqBatchService batchService) {
         this.faqService = faqService;
         this.importExportService = importExportService;
+        this.batchService = batchService;
     }
 
     @Operation(summary = "分页查询 FAQ",
-            description = "status / keyword / categoryId 均为可选，可组合；keyword 同时匹配问题与答案；非法枚举返回 400")
+            description = "status / keyword / categoryId / tag 均为可选，可组合；keyword 同时匹配问题与答案；"
+                    + "tag 按逗号分隔标签的边界匹配；非法枚举返回 400")
     @GetMapping
     public ApiResponse<PageResult<FaqDoc>> page(@RequestParam(defaultValue = "1") int page,
                                                 @RequestParam(defaultValue = "20") int size,
                                                 @RequestParam(required = false) String status,
                                                 @RequestParam(required = false) String keyword,
-                                                @RequestParam(required = false) Long categoryId) {
-        return ApiResponse.ok(faqService.page(TenantContext.requireTenantId(), status, keyword, categoryId, page, size));
+                                                @RequestParam(required = false) Long categoryId,
+                                                @RequestParam(required = false) String tag) {
+        return ApiResponse.ok(faqService.page(TenantContext.requireTenantId(), status, keyword,
+                categoryId, tag, page, size));
+    }
+
+    @Operation(summary = "标签云", description = "本租户全部标签及使用条数，按使用次数倒序")
+    @GetMapping("/tags")
+    public ApiResponse<List<FaqService.TagCount>> tags() {
+        return ApiResponse.ok(faqService.tags(TenantContext.requireTenantId()));
+    }
+
+    @Operation(summary = "批量状态流转",
+            description = "逐条走同一状态机，部分失败不回滚已成功条目；返回成功数与失败明细")
+    @PostMapping("/batch/status")
+    public ApiResponse<FaqBatchService.BatchResult> batchStatus(@Valid @RequestBody BatchStatusRequest request) {
+        return ApiResponse.ok(batchService.changeStatus(TenantContext.requireTenantId(), request.ids(),
+                parseStatus(request.status()), operator()));
+    }
+
+    @Operation(summary = "批量打标签", description = "mode=ADD/REMOVE/REPLACE，默认 ADD；内容未变化的条目不写库")
+    @PostMapping("/batch/tags")
+    public ApiResponse<FaqBatchService.BatchResult> batchTags(@Valid @RequestBody BatchTagRequest request) {
+        return ApiResponse.ok(batchService.tag(TenantContext.requireTenantId(), request.ids(), request.tags(),
+                parseTagMode(request.mode()), operator()));
     }
 
     @Operation(summary = "查询单条 FAQ（含同义词）")
@@ -196,5 +224,16 @@ public class FaqAdminController {
             throw new BizException(ErrorCode.PARAM_INVALID, "status 不能为空");
         }
         return status;
+    }
+
+    private FaqBatchService.TagMode parseTagMode(String value) {
+        if (value == null || value.isBlank()) {
+            return FaqBatchService.TagMode.ADD;
+        }
+        FaqBatchService.TagMode mode = EnumParams.parse(FaqBatchService.TagMode.class, value, "mode");
+        if (mode == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "mode 不能为空");
+        }
+        return mode;
     }
 }

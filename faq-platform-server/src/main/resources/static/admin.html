@@ -173,6 +173,17 @@
   }
   .pager .right { margin-left: auto; display: flex; gap: 6px; }
 
+  /* 批量操作条：仅在有选中项时出现 */
+  .bulkbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px; background: #eff6ff; border-bottom: 1px solid #bfdbfe;
+    font-size: 13px; color: #1d4ed8;
+  }
+  .bulkbar .count { font-weight: 600; }
+  .bulkbar .right { margin-left: auto; display: flex; gap: 6px; }
+  table .pick { width: 34px; text-align: center; }
+  table .pick input { cursor: pointer; }
+
   .empty, .loading {
     padding: 56px 16px; text-align: center; color: var(--muted);
   }
@@ -294,6 +305,9 @@
         <select id="faq-cat">
           <option value="">全部分类</option>
         </select>
+        <select id="faq-tag">
+          <option value="">全部标签</option>
+        </select>
         <input id="faq-filter" placeholder="搜索问题或答案，回车生效" style="width:220px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
         <div class="right">
           <button class="btn" id="btn-refresh-faq">刷新</button>
@@ -302,6 +316,7 @@
           <button class="btn primary" id="btn-new-faq">新建 FAQ</button>
         </div>
       </div>
+      <div id="faq-bulk" class="bulkbar" hidden></div>
       <div id="faq-body">
         <div class="loading">加载中…</div>
       </div>
@@ -423,7 +438,8 @@
     adminToken: '',
     platformToken: '',
     tab: 'faq',
-    faq: { page: 1, size: 20, status: '', keyword: '', categoryId: '', total: 0, rows: [] },
+    faq: { page: 1, size: 20, status: '', keyword: '', categoryId: '', tag: '', total: 0, rows: [],
+      selected: {}, tags: [] },
     cats: [],
     catMap: {}
   };
@@ -487,6 +503,7 @@
       switchTab('faq');
       // 先取分类再取列表，否则分类列只能显示 #id
       loadCats().then(loadFaq, loadFaq);
+      loadTags();
     }
   }
 
@@ -568,6 +585,39 @@
     sel.value = keep;
   }
 
+  /** 把标签选项灌进筛选下拉，保持当前选中值；标签变多后只显示前 100 个避免下拉过长。 */
+  function fillTagFilter() {
+    var sel = $('#faq-tag');
+    var keep = sel.value;
+    clear(sel);
+    var none = make('option', null, '全部标签');
+    none.value = '';
+    sel.appendChild(none);
+    (S.faq.tags || []).slice(0, 100).forEach(function (t) {
+      var o = make('option', null, t.tag + '（' + t.count + '）');
+      o.value = t.tag;
+      sel.appendChild(o);
+    });
+    sel.value = keep;
+    // 选中的标签已不存在（被打光）时回落到全部，并重新拉一次列表，否则会卡在空结果上
+    if (keep && sel.value !== keep) {
+      sel.value = '';
+      S.faq.tag = '';
+      S.faq.page = 1;
+      loadFaq();
+    }
+  }
+
+  async function loadTags() {
+    if (!S.adminToken) return;
+    try {
+      S.faq.tags = (await api('/api/v1/tenant/faq/tags')) || [];
+    } catch (e) {
+      S.faq.tags = [];
+    }
+    fillTagFilter();
+  }
+
   async function loadFaq() {
     var box = $('#faq-body');
     clear(box);
@@ -577,9 +627,11 @@
       if (S.faq.status) q += '&status=' + encodeURIComponent(S.faq.status);
       if (S.faq.keyword) q += '&keyword=' + encodeURIComponent(S.faq.keyword);
       if (S.faq.categoryId) q += '&categoryId=' + encodeURIComponent(S.faq.categoryId);
+      if (S.faq.tag) q += '&tag=' + encodeURIComponent(S.faq.tag);
       var data = await api('/api/v1/tenant/faq' + q);
       S.faq.total = data.total;
       S.faq.rows = data.records || [];
+      pruneSelection();
       renderFaq();
     } catch (e) {
       clear(box);
@@ -588,11 +640,152 @@
     }
   }
 
+  /** 选择集只保留当前页可见的 id，避免「翻了页还带着看不见的选中项」被误操作。 */
+  function pruneSelection() {
+    var visible = {};
+    S.faq.rows.forEach(function (r) { visible[r.id] = true; });
+    Object.keys(S.faq.selected).forEach(function (id) {
+      if (!visible[id]) delete S.faq.selected[id];
+    });
+  }
+
+  function selectedIds() {
+    return Object.keys(S.faq.selected).filter(function (k) { return S.faq.selected[k]; }).map(Number);
+  }
+
+  function togglePick(id, on) {
+    if (on) S.faq.selected[id] = true; else delete S.faq.selected[id];
+    renderBulk();
+  }
+
+  /** 批量操作条：只在有选中项时显示。 */
+  function renderBulk() {
+    var bar = $('#faq-bulk');
+    var ids = selectedIds();
+    clear(bar);
+    if (!ids.length) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    bar.appendChild(make('span', 'count', '已选 ' + ids.length + ' 条'));
+    var right = make('div', 'right');
+    right.appendChild(actionButton('批量提交审核', function () { batchStatus('PENDING', '提交审核'); }));
+    right.appendChild(actionButton('批量发布', function () { batchStatus('PUBLISHED', '发布'); }));
+    right.appendChild(actionButton('批量下线', function () { batchStatus('OFFLINE', '下线'); }));
+    right.appendChild(actionButton('批量打标签', function () { batchTagDialog(); }));
+    right.appendChild(actionButton('批量删除', function () { batchDelete(); }, true));
+    right.appendChild(actionButton('取消选择', function () { S.faq.selected = {}; renderFaq(); }));
+    bar.appendChild(right);
+  }
+
+  /**
+   * 批量状态流转：后端逐条走状态机，部分失败不回滚。
+   * 结果统一提示「成功 N 条，失败 M 条」并把失败原因列出来，不做静默忽略。
+   */
+  async function batchStatus(target, label) {
+    var ids = selectedIds();
+    if (!ids.length) return;
+    var ok = await confirmBox('批量' + label, '将对 ' + ids.length + ' 条 FAQ 执行「' + label + '」，'
+      + '状态不允许的条目会被跳过并列出原因。继续？');
+    if (!ok) return;
+    try {
+      var r = await api('/api/v1/tenant/faq/batch/status',
+        { method: 'POST', body: { ids: ids, status: target } });
+      reportBatch(r, label);
+      S.faq.selected = {};
+      await Promise.all([loadFaq(), loadTags()]);
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function batchDelete() {
+    var ids = selectedIds();
+    if (!ids.length) return;
+    var ok = await confirmBox('批量删除', '将软删 ' + ids.length + ' 条 FAQ。软删后不再被召回，历史调用日志仍可追溯。', '删除');
+    if (!ok) return;
+    var failed = [];
+    for (var i = 0; i < ids.length; i++) {
+      try {
+        await api('/api/v1/tenant/faq/' + ids[i], { method: 'DELETE' });
+      } catch (e) {
+        failed.push({ id: ids[i], message: e.message });
+      }
+    }
+    reportBatch({ total: ids.length, succeeded: ids.length - failed.length, failed: failed }, '删除');
+    S.faq.selected = {};
+    await Promise.all([loadFaq(), loadTags()]);
+  }
+
+  function reportBatch(r, label) {
+    if (r && r.failed && r.failed.length) {
+      var lines = r.failed.slice(0, 5).map(function (f) { return '#' + f.id + '：' + f.message; }).join('\n');
+      if (r.failed.length > 5) lines += '\n… 其余 ' + (r.failed.length - 5) + ' 条省略';
+      toast('已' + label + ' ' + r.succeeded + ' 条，失败 ' + r.failed.length + ' 条\n' + lines, 'err');
+    } else {
+      toast('已' + label + ' ' + (r ? r.succeeded : 0) + ' 条', 'ok');
+    }
+  }
+
+  /** 批量打标签弹窗：标签输入 + 模式（追加/移除/覆盖）。 */
+  function batchTagDialog() {
+    var ids = selectedIds();
+    if (!ids.length) return;
+    var m = openModal('批量打标签 · ' + ids.length + ' 条', { size: 'sm' });
+    var field = make('div', 'field');
+    field.appendChild(make('label', null, '标签（英文逗号分隔）'));
+    var input = make('input', null, '');
+    input.placeholder = '如：财务,退款';
+    field.appendChild(input);
+    m.body.appendChild(field);
+
+    var modeField = make('div', 'field');
+    modeField.appendChild(make('label', null, '操作方式'));
+    var mode = make('select');
+    [['ADD', '追加（已有的不重复加）'], ['REMOVE', '移除这些标签'], ['REPLACE', '整体覆盖（留空即清空）']]
+      .forEach(function (pair) {
+        var o = make('option', null, pair[1]);
+        o.value = pair[0];
+        mode.appendChild(o);
+      });
+    modeField.appendChild(mode);
+    m.body.appendChild(modeField);
+
+    var hint = make('div', 'muted', '已有标签：' + ((S.faq.tags || []).slice(0, 12).map(function (t) { return t.tag; }).join('、') || '—'));
+    hint.style.marginTop = '8px';
+    hint.style.fontSize = '12px';
+    m.body.appendChild(hint);
+
+    var cancel = make('button', 'btn', '取消');
+    var save = make('button', 'btn primary', '执行');
+    m.foot.appendChild(cancel);
+    m.foot.appendChild(save);
+    cancel.onclick = m.close;
+    save.onclick = async function () {
+      var tags = input.value.split(',').map(function (t) { return t.trim(); }).filter(function (t) { return t; });
+      if (mode.value !== 'REPLACE' && !tags.length) {
+        toast('先填标签', 'err');
+        return;
+      }
+      try {
+        var r = await api('/api/v1/tenant/faq/batch/tags',
+          { method: 'POST', body: { ids: ids, tags: tags, mode: mode.value } });
+        m.close();
+        reportBatch(r, '打标签');
+        S.faq.selected = {};
+        await Promise.all([loadFaq(), loadTags()]);
+      } catch (e) {
+        toast(e.message, 'err');
+      }
+    };
+  }
+
   function renderFaq() {
     var box = $('#faq-body');
     clear(box);
     var rows = S.faq.rows;
-    var filtered = !!(S.faq.keyword || S.faq.status || S.faq.categoryId);
+    var filtered = !!(S.faq.keyword || S.faq.status || S.faq.categoryId || S.faq.tag);
 
     if (!rows.length) {
       box.appendChild(make('div', 'empty',
@@ -601,6 +794,22 @@
       var table = make('table');
       var thead = make('thead');
       var trh = make('tr');
+      var thPick = make('th', 'pick');
+      var allBox = make('input');
+      allBox.type = 'checkbox';
+      allBox.title = '全选本页';
+      var picked = selectedIds().length;
+      allBox.checked = picked > 0 && picked >= rows.length;
+      allBox.onchange = function () {
+        if (allBox.checked) {
+          rows.forEach(function (r) { S.faq.selected[r.id] = true; });
+        } else {
+          S.faq.selected = {};
+        }
+        renderFaq();
+      };
+      thPick.appendChild(allBox);
+      trh.appendChild(thPick);
       ['ID', '问题', '分类', '状态', '权重', '标签', '操作'].forEach(function (h) {
         trh.appendChild(make('th', null, h));
       });
@@ -610,6 +819,14 @@
       var tbody = make('tbody');
       rows.forEach(function (row) {
         var tr = make('tr');
+
+        var tdPick = make('td', 'pick');
+        var box = make('input');
+        box.type = 'checkbox';
+        box.checked = !!S.faq.selected[row.id];
+        box.onchange = function () { togglePick(row.id, box.checked); };
+        tdPick.appendChild(box);
+        tr.appendChild(tdPick);
 
         tr.appendChild(make('td', 'num', row.id));
 
@@ -660,6 +877,7 @@
     $('#faq-pageinfo').textContent = '共 ' + S.faq.total + ' 条，第 ' + S.faq.page + ' / ' + totalPage + ' 页';
     $('#btn-prev').disabled = S.faq.page <= 1;
     $('#btn-next').disabled = S.faq.page >= totalPage;
+    renderBulk();
   }
 
   function actionButton(text, handler, danger) {
@@ -1353,7 +1571,12 @@
     S.faq.page = 1;
     loadFaq();
   };
-  $('#btn-refresh-faq').onclick = function () { loadFaq(); };
+  $('#faq-tag').onchange = function () {
+    S.faq.tag = this.value;
+    S.faq.page = 1;
+    loadFaq();
+  };
+  $('#btn-refresh-faq').onclick = function () { loadFaq(); loadTags(); };
   $('#btn-new-faq').onclick = function () { openFaqEditor(null); };
   $('#btn-export').onclick = exportCsv;
   $('#btn-import').onclick = openImport;

@@ -94,6 +94,18 @@ public class FaqService {
 
     private static final String SQL_COUNT = "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0";
 
+    private static final String SQL_ALL_TAGS = "SELECT tags FROM faq_item "
+            + "WHERE tenant_id = ? AND deleted = 0 AND tags IS NOT NULL AND tags <> ''";
+
+    private static final String SQL_UPDATE_TAGS = "UPDATE faq_item SET tags = ? "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    /** 单标签长度上限：留足余量给 {@code tags VARCHAR(500)} 里其它标签。 */
+    private static final int MAX_TAG_LENGTH = 50;
+
+    /** 单条 FAQ 最多标签数。 */
+    private static final int MAX_TAGS_PER_FAQ = 20;
+
     private final JdbcTemplate jdbcTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantGuard tenantGuard;
@@ -284,18 +296,26 @@ public class FaqService {
     }
 
     public PageResult<FaqDoc> page(Long tenantId, String status, int page, int size) {
-        return page(tenantId, status, null, null, page, size);
+        return page(tenantId, status, null, null, null, page, size);
+    }
+
+    public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId,
+                                   int page, int size) {
+        return page(tenantId, status, keyword, categoryId, null, page, size);
     }
 
     /**
-     * 分页查询，支持状态、关键词与分类三个可选过滤条件。
+     * 分页查询，支持状态、关键词、分类与标签四个可选过滤条件。
      *
      * <p>{@code keyword} 同时匹配问题与答案（子串、大小写不敏感由库的排序规则决定），
-     * 会把 {@code %}、{@code _}、{@code \} 转义后再拼 LIKE，避免用户输入被当成通配符。
+     * 会把 {@code %}、{@code _} 转义后再拼 LIKE，避免用户输入被当成通配符。
      * 子串匹配用不上索引，适用于单租户千级 FAQ；上万级应改用全文索引或搜索引擎插件。</p>
+     *
+     * <p>{@code tag} 按「逗号分隔标签」的边界匹配，覆盖首、中、尾、唯一四种位置，
+     * 不用 {@code FIND_IN_SET}（H2 不支持），也不改 tags 存储格式（导入导出与召回侧都依赖现格式）。</p>
      */
     public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId,
-                                   int page, int size) {
+                                   String tag, int page, int size) {
         int safePage = Limits.page(page);
         int safeSize = Limits.size(size);
         StringBuilder where = new StringBuilder(" WHERE tenant_id = ? AND deleted = 0");
@@ -317,6 +337,16 @@ public class FaqService {
         if (categoryId != null) {
             where.append(" AND category_id = ?");
             params.add(categoryId);
+        }
+        if (tag != null && !tag.isBlank()) {
+            String raw = tag.trim();
+            String escaped = escapeLike(raw);
+            where.append(" AND (tags = ? OR tags LIKE ? ESCAPE '!'"
+                    + " OR tags LIKE ? ESCAPE '!' OR tags LIKE ? ESCAPE '!')");
+            params.add(raw);
+            params.add(escaped + ",%");
+            params.add("%," + escaped + ",%");
+            params.add("%," + escaped);
         }
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM faq_item" + where, Long.class, params.toArray());
         List<Object> pageParams = new ArrayList<>(params);
@@ -374,6 +404,79 @@ public class FaqService {
 
     public List<String> synonymsOf(Long tenantId, Long faqId) {
         return jdbcTemplate.queryForList(SQL_SYNONYMS, String.class, tenantId, faqId);
+    }
+
+    /**
+     * 租户标签云：扫本租户未删除条目，按出现次数倒序返回。
+     *
+     * <p>不单独建标签表：标签是 FAQ 的从属属性，独立表要引入增删同步与孤儿清理，
+     * 而单租户万级以内一次全扫代价可接受（只取 tags 一列）。量级上来后再换标签表。</p>
+     */
+    public List<TagCount> tags(Long tenantId) {
+        Map<String, Integer> counter = new HashMap<>();
+        for (String raw : jdbcTemplate.queryForList(SQL_ALL_TAGS, String.class, tenantId)) {
+            for (String tag : splitTags(raw)) {
+                counter.merge(tag, 1, Integer::sum);
+            }
+        }
+        return counter.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                        .thenComparing(Map.Entry.comparingByKey()))
+                .map(entry -> new TagCount(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    /**
+     * 只改标签，不动内容与状态。
+     *
+     * <p>批量打标签由 {@code FaqBatchService} 逐条调用本方法，保证每条都有自己的审计记录与索引刷新事件，
+     * 而不是一条 SQL 改一批、事后补一条笼统审计。</p>
+     */
+    @Transactional
+    public void updateTags(Long tenantId, Long faqId, List<String> tags, String operator) {
+        FaqDoc doc = require(tenantId, faqId);
+        String joined = String.join(",", normalizeTags(tags));
+        jdbcTemplate.update(SQL_UPDATE_TAGS, joined, tenantId, faqId);
+        eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.UPDATED));
+        audit(tenantId, AuditAction.FAQ_TAG_UPDATE, faqId, "tags=" + abbreviate(joined), operator);
+    }
+
+    /** 标签清洗：去空白、去空串、去重保序，并限制个数与单标签长度，避免撑爆 {@code tags VARCHAR(500)}。 */
+    public static List<String> normalizeTags(List<String> tags) {
+        if (tags == null || tags.isEmpty()) {
+            return List.of();
+        }
+        java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        for (String tag : tags) {
+            if (tag == null) {
+                continue;
+            }
+            String trimmed = tag.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (trimmed.length() > MAX_TAG_LENGTH) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "单个标签长度不能超过 " + MAX_TAG_LENGTH);
+            }
+            if (trimmed.contains(",")) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "标签不能包含英文逗号");
+            }
+            unique.add(trimmed);
+        }
+        if (unique.size() > MAX_TAGS_PER_FAQ) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "单个 FAQ 最多 " + MAX_TAGS_PER_FAQ + " 个标签");
+        }
+        return List.copyOf(unique);
+    }
+
+    private static List<String> splitTags(String value) {
+        if (value == null || value.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(value.split(","))
+                .map(String::trim)
+                .filter(tag -> !tag.isEmpty())
+                .toList();
     }
 
     private Long insert(FaqCommand command, Long tenantId, String hash, FaqDoc.Status status) {
@@ -534,5 +637,14 @@ public class FaqService {
      * @param to    新值
      */
     public record FieldDiff(String field, String from, String to) {
+    }
+
+    /**
+     * 标签云条目。
+     *
+     * @param tag   标签文本
+     * @param count 本租户使用该标签的 FAQ 条数
+     */
+    public record TagCount(String tag, int count) {
     }
 }

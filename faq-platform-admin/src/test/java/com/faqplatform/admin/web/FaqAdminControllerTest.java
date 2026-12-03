@@ -6,6 +6,7 @@ import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCommand;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
@@ -36,7 +37,9 @@ class FaqAdminControllerTest {
 
     private final FaqService faqService = mock(FaqService.class);
     private final FaqImportExportService importExportService = mock(FaqImportExportService.class);
-    private final FaqAdminController controller = new FaqAdminController(faqService, importExportService);
+    private final FaqBatchService batchService = mock(FaqBatchService.class);
+    private final FaqAdminController controller =
+            new FaqAdminController(faqService, importExportService, batchService);
 
     @BeforeEach
     void login() {
@@ -98,17 +101,17 @@ class FaqAdminControllerTest {
 
     @Test
     void pagePassesTenantAndFiltersThrough() {
-        ApiResponse<?> response = controller.page(2, 50, "PUBLISHED", "退款", 3L);
+        ApiResponse<?> response = controller.page(2, 50, "PUBLISHED", "退款", 3L, "财务");
 
-        verify(faqService).page(7L, "PUBLISHED", "退款", 3L, 2, 50);
+        verify(faqService).page(7L, "PUBLISHED", "退款", 3L, "财务", 2, 50);
         assertNull(response.data(), "未 stub 时透传 service 返回（null），Controller 不额外加工");
     }
 
     @Test
     void pageToleratesMissingOptionalFilters() {
-        controller.page(1, 20, null, null, null);
+        controller.page(1, 20, null, null, null, null);
 
-        verify(faqService).page(7L, null, null, null, 1, 20);
+        verify(faqService).page(7L, null, null, null, null, 1, 20);
     }
 
     @Test

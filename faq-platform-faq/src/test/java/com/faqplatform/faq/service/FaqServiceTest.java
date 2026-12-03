@@ -324,4 +324,50 @@ class FaqServiceTest {
         return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, categoryId,
                 List.of(), List.of(), 0, true);
     }
+
+    @Test
+    void pageFiltersByTagOnAnyPosition() {
+        faqService.create(1L, tagCommand("唯一标签", List.of("财务")), null);
+        faqService.create(1L, tagCommand("标签在中间", List.of("审计", "财务", "退款")), null);
+        faqService.create(1L, tagCommand("标签在尾部", List.of("审计", "财务")), null);
+        faqService.create(1L, tagCommand("无标签", List.of()), null);
+
+        assertEquals(3L, faqService.page(1L, null, null, null, "财务", 1, 20).total(),
+                "首/中/尾/唯一四种位置都要命中");
+        assertEquals(0L, faqService.page(1L, null, null, null, "财", 1, 20).total(),
+                "必须整标签匹配，不能命中「财务」的前缀");
+        assertEquals(1L, faqService.page(1L, null, null, null, "退款", 1, 20).total());
+    }
+
+    @Test
+    void tagCloudCountsPerTenant() {
+        faqService.create(1L, tagCommand("标签一", List.of("财务", "审计")), null);
+        faqService.create(1L, tagCommand("标签二", List.of("财务")), null);
+        faqService.create(2L, tagCommand("别的租户", List.of("财务", "外部")), null);
+
+        List<FaqService.TagCount> tags = faqService.tags(1L);
+
+        assertEquals(List.of(new FaqService.TagCount("财务", 2), new FaqService.TagCount("审计", 1)), tags,
+                "按次数倒序，且不串租户");
+    }
+
+    @Test
+    void updateTagsRejectsIllegalInput() {
+        Long id = faqService.create(1L, command("标签校验", "答案", true), null);
+
+        BizException comma = assertThrows(BizException.class,
+                () -> faqService.updateTags(1L, id, List.of("a,b"), "tester"));
+        assertEquals(ErrorCode.PARAM_INVALID, comma.errorCode());
+
+        BizException tooLong = assertThrows(BizException.class,
+                () -> faqService.updateTags(1L, id, List.of("x".repeat(51)), "tester"));
+        assertEquals(ErrorCode.PARAM_INVALID, tooLong.errorCode());
+
+        faqService.updateTags(1L, id, List.of(" 财务 ", "", "财务", "审计"), "tester");
+        assertEquals(List.of("财务", "审计"), faqService.require(1L, id).tags(), "清洗规则：trim、去空、去重保序");
+    }
+
+    private FaqCommand tagCommand(String question, List<String> tags) {
+        return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, null, tags, List.of(), 0, true);
+    }
 }

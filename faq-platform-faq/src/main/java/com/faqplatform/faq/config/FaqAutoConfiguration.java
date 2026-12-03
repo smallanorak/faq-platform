@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.faq.repository.JdbcFaqStore;
+import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCategoryService;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
@@ -64,6 +65,13 @@ public class FaqAutoConfiguration {
                                  ObjectProvider<ObjectMapper> objectMapper) {
         return new FaqService(jdbcTemplate, eventPublisher, tenantGuard.getIfAvailable(),
                 faqVersionService, faqCategoryService, objectMapper.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnBean(FaqService.class)
+    @ConditionalOnMissingBean
+    public FaqBatchService faqBatchService(FaqService faqService, ApplicationEventPublisher eventPublisher) {
+        return new FaqBatchService(faqService, eventPublisher);
     }
 
     @Bean
