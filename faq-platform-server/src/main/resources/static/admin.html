@@ -242,6 +242,21 @@
   }
   .toast.ok { background: var(--green); }
   .toast.err { background: var(--danger); }
+
+  /* ---------- 统计 ---------- */
+  .kpis { display: flex; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
+  .kpi { flex: 1; min-width: 120px; }
+  .kpi .v { font-size: 22px; font-weight: 600; }
+  .kpi .k { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .bars { padding: 12px 16px; }
+  .bar-row { display: flex; align-items: center; gap: 10px; font-size: 12px; padding: 3px 0; }
+  .bar-row .d { width: 84px; color: var(--muted); }
+  .bar-track { flex: 1; height: 14px; background: #f1f5f9; border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; background: var(--primary); border-radius: 4px; }
+  .bar-row .n { width: 150px; text-align: right; color: var(--muted); }
+  .sec-title { padding: 14px 16px 4px; font-weight: 500; font-size: 13px; border-top: 1px solid var(--line); }
+  td.detail { max-width: 420px; word-break: break-all; color: var(--muted); }
+  .toolbar input[type=date] { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
 </style>
 </head>
 <body>
@@ -279,6 +294,8 @@
     <div class="brand">FAQ <span>Platform</span></div>
     <div class="tabs">
       <button class="tab" data-tab="faq">FAQ 管理</button>
+      <button class="tab" data-tab="stat">统计</button>
+      <button class="tab" data-tab="audit">审计</button>
       <button class="tab" data-tab="app">接入凭据</button>
     </div>
     <div class="spacer"></div>
@@ -325,6 +342,60 @@
         <div class="right">
           <button class="btn sm" id="btn-prev">上一页</button>
           <button class="btn sm" id="btn-next">下一页</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 统计 -->
+    <section id="tab-stat" class="card" hidden>
+      <div class="toolbar">
+        <select id="stat-days">
+          <option value="7">近 7 天</option>
+          <option value="14">近 14 天</option>
+          <option value="30">近 30 天</option>
+          <option value="90">近 90 天</option>
+        </select>
+        <select id="stat-source">
+          <option value="">全部来源</option>
+          <option value="FAQ">命中 FAQ</option>
+          <option value="FALLBACK">兜底</option>
+          <option value="GENERATED">生成</option>
+          <option value="REJECTED">被拦截</option>
+        </select>
+        <span class="muted">趋势按天连续，今天实时；Top 榜只统计当前窗口</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-stat">刷新</button>
+        </div>
+      </div>
+      <div id="stat-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 审计 -->
+    <section id="tab-audit" class="card" hidden>
+      <div class="toolbar">
+        <input id="audit-tenant" placeholder="租户 ID（空=全部）" style="width:150px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <select id="audit-action">
+          <option value="">全部动作</option>
+        </select>
+        <input id="audit-operator" placeholder="操作人包含…" style="width:150px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <input id="audit-from" type="date">
+        <span class="muted">至</span>
+        <input id="audit-to" type="date">
+        <div class="right">
+          <button class="btn" id="btn-reset-audit">重置</button>
+          <button class="btn primary" id="btn-refresh-audit">查询</button>
+        </div>
+      </div>
+      <div id="audit-body">
+        <div class="loading">加载中…</div>
+      </div>
+      <div class="pager">
+        <span id="audit-pageinfo" class="muted"></span>
+        <div class="right">
+          <button class="btn sm" id="btn-audit-prev">上一页</button>
+          <button class="btn sm" id="btn-audit-next">下一页</button>
         </div>
       </div>
     </section>
@@ -433,6 +504,12 @@
 
   var STATUS_CN = { DRAFT: '草稿', PENDING: '待审', PUBLISHED: '已发布', OFFLINE: '已下线' };
 
+  // 与 AuditAction 枚举保持一致；顺序即下拉顺序
+  var AUDIT_ACTIONS = ['FAQ_CREATE', 'FAQ_CREATE_PUBLISHED', 'FAQ_UPDATE', 'FAQ_PUBLISH', 'FAQ_OFFLINE',
+    'FAQ_SUBMIT', 'FAQ_REJECT', 'FAQ_ROLLBACK', 'FAQ_DELETE', 'FAQ_IMPORT', 'FAQ_BATCH_STATUS',
+    'FAQ_BATCH_TAG', 'FAQ_TAG_UPDATE', 'CATEGORY_CREATE', 'CATEGORY_UPDATE', 'CATEGORY_DELETE',
+    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE'];
+
   // ============ 全局状态 ============
   var S = {
     adminToken: '',
@@ -440,6 +517,8 @@
     tab: 'faq',
     faq: { page: 1, size: 20, status: '', keyword: '', categoryId: '', tag: '', total: 0, rows: [],
       selected: {}, tags: [] },
+    stat: { days: 7, source: '' },
+    audit: { page: 1, size: 20, total: 0, rows: [] },
     cats: [],
     catMap: {}
   };
@@ -497,6 +576,9 @@
     // 没有某类令牌就藏掉对应入口
     $('#btn-new-faq').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
+    document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
+    $('#audit-tenant').disabled = !S.platformToken;
+    $('#audit-tenant').placeholder = S.platformToken ? '租户 ID（空=全部）' : '仅平台令牌可跨租户';
     if (!S.adminToken) {
       switchTab('app');
     } else {
@@ -540,15 +622,21 @@
       b.classList.toggle('active', b.getAttribute('data-tab') === name);
     });
     $('#tab-faq').hidden = name !== 'faq';
+    $('#tab-stat').hidden = name !== 'stat';
+    $('#tab-audit').hidden = name !== 'audit';
     $('#tab-app').hidden = name !== 'app';
     if (name === 'app') loadApps();
+    if (name === 'stat') loadStat();
+    if (name === 'audit') loadAudit(1);
   }
 
   Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
     b.onclick = function () {
       var name = b.getAttribute('data-tab');
       if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
+      if (name === 'audit' && !S.adminToken && !S.platformToken) { toast('未填任何令牌', 'err'); return; }
       switchTab(name);
     };
   });
@@ -1193,6 +1281,205 @@
   }
 
   // ============ 凭据 ============
+  // ============ 统计 ============
+  function pct(v) { return (v * 100).toFixed(1) + '%'; }
+
+  /** 表格只有数值列时的通用渲染；空数据给一句说明而不是留白 */
+  function appendCountTable(box, headers, rows, emptyText) {
+    if (!rows.length) {
+      box.appendChild(make('div', 'empty', emptyText));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    headers.forEach(function (h) { trh.appendChild(make('th', null, h)); });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    rows.forEach(function (cells) {
+      var tr = make('tr');
+      cells.forEach(function (c) { tr.appendChild(make('td', null, c)); });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  async function loadStat() {
+    var box = $('#stat-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    var days = S.stat.days;
+    var src = S.stat.source;
+    try {
+      var res = await Promise.all([
+        api('/api/v1/tenant/stat/trend?days=' + days),
+        api('/api/v1/tenant/stat/top?days=' + days + '&limit=10' +
+          (src ? '&source=' + encodeURIComponent(src) : ''))
+      ]);
+      renderStat(box, res[0] || [], res[1] || { questions: [], topFaqs: [] });
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderStat(box, points, top) {
+    clear(box);
+    var sum = { total: 0, faqHits: 0, fallbacks: 0, rejected: 0, costMs: 0, negative: 0 };
+    points.forEach(function (p) {
+      sum.total += p.total || 0;
+      sum.faqHits += p.faqHits || 0;
+      sum.fallbacks += p.fallbacks || 0;
+      sum.rejected += p.rejected || 0;
+      sum.costMs += p.costMs || 0;
+      sum.negative += p.negative || 0;
+    });
+    var effective = Math.max(sum.total - sum.rejected, 0);
+    var hitRate = effective > 0 ? sum.faqHits / effective : 0;
+    var avgCost = sum.total > 0 ? sum.costMs / sum.total : 0;
+
+    var kpis = make('div', 'kpis');
+    [['调用量', sum.total], ['命中率', effective > 0 ? pct(hitRate) : '—'], ['兜底', sum.fallbacks],
+      ['平均耗时', sum.total > 0 ? avgCost.toFixed(0) + ' ms' : '—'],
+      ['负反馈', sum.negative], ['被拦截', sum.rejected]
+    ].forEach(function (pair) {
+      var k = make('div', 'kpi');
+      k.appendChild(make('div', 'v', pair[1]));
+      k.appendChild(make('div', 'k', pair[0]));
+      kpis.appendChild(k);
+    });
+    box.appendChild(kpis);
+
+    box.appendChild(make('div', 'sec-title', '按日趋势（柱长 = 当日调用量占比，尾列为调用量与命中率）'));
+    if (!points.length) {
+      box.appendChild(make('div', 'empty', '窗口内没有数据'));
+    } else {
+      var max = 1;
+      points.forEach(function (p) { if ((p.total || 0) > max) max = p.total; });
+      var bars = make('div', 'bars');
+      points.forEach(function (p) {
+        var usable = Math.max((p.total || 0) - (p.rejected || 0), 0);
+        var rate = usable > 0 ? pct((p.faqHits || 0) / usable) : '—';
+        var row = make('div', 'bar-row');
+        row.appendChild(make('div', 'd', p.date));
+        var track = make('div', 'bar-track');
+        var fill = make('div', 'bar-fill');
+        fill.style.width = Math.round((p.total || 0) / max * 100) + '%';
+        if (!p.total) fill.style.background = 'transparent';
+        track.appendChild(fill);
+        row.appendChild(track);
+        row.appendChild(make('div', 'n', (p.total || 0) + ' 次 · 命中 ' + rate));
+        bars.appendChild(row);
+      });
+      box.appendChild(bars);
+    }
+
+    box.appendChild(make('div', 'sec-title', '高频问题' + (S.stat.source ? '（来源 ' + S.stat.source + '）' : '')));
+    appendCountTable(box, ['问题', '次数'], (top.questions || []).map(function (q) {
+      return [q.question, q.count];
+    }), '窗口内没有问题');
+
+    box.appendChild(make('div', 'sec-title', '高命中 FAQ（按 FAQ 命中次数，不受来源筛选影响）'));
+    appendCountTable(box, ['FAQ', '问题', '次数'], (top.topFaqs || []).map(function (f) {
+      return ['#' + f.faqId, f.question || '（问题已删除）', f.count];
+    }), '窗口内没有命中记录');
+  }
+
+  // ============ 审计 ============
+  async function loadAudit(page) {
+    S.audit.page = page || 1;
+    var box = $('#audit-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    var q = ['page=' + S.audit.page, 'size=' + S.audit.size];
+    var action = $('#audit-action').value;
+    var operator = $('#audit-operator').value.trim();
+    var from = $('#audit-from').value;
+    var to = $('#audit-to').value;
+    var tenant = $('#audit-tenant').value.trim();
+    if (action) q.push('action=' + encodeURIComponent(action));
+    if (operator) q.push('operator=' + encodeURIComponent(operator));
+    if (from) q.push('from=' + from);
+    if (to) q.push('to=' + to);
+    var path;
+    if (S.platformToken) {
+      if (tenant) q.push('tenantId=' + encodeURIComponent(tenant));
+      path = '/api/v1/platform/audit?' + q.join('&');
+    } else {
+      path = '/api/v1/tenant/audit?' + q.join('&');
+    }
+    try {
+      var data = await api(path);
+      S.audit.total = data.total || 0;
+      renderAudit(box, data.records || []);
+      var pages = Math.max(1, Math.ceil(S.audit.total / S.audit.size));
+      $('#audit-pageinfo').textContent = '共 ' + S.audit.total + ' 条 · 第 ' + S.audit.page + '/' + pages + ' 页';
+      $('#btn-audit-prev').disabled = S.audit.page <= 1;
+      $('#btn-audit-next').disabled = S.audit.page >= pages;
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '查询失败：' + e.message));
+    }
+  }
+
+  function renderAudit(box, rows) {
+    clear(box);
+    if (!rows.length) {
+      box.appendChild(make('div', 'empty', '没有符合条件的审计记录'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['时间', '租户', '动作', '目标', '操作人', '详情'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    rows.forEach(function (r) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'muted', fmtTime(r.createdAt)));
+      tr.appendChild(make('td', null, r.tenantId === null || r.tenantId === undefined ? '平台级' : r.tenantId));
+      tr.appendChild(make('td', 'mono', r.action));
+      tr.appendChild(make('td', 'mono muted', r.target || '—'));
+      tr.appendChild(make('td', 'muted', r.operator || '—'));
+      var td = make('td', 'detail', r.detail || '—');
+      if (r.detail && r.detail.length > 90) td.title = r.detail;
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  AUDIT_ACTIONS.forEach(function (a) {
+    var o = document.createElement('option');
+    o.value = a;
+    o.textContent = a;
+    $('#audit-action').appendChild(o);
+  });
+
+  $('#stat-days').onchange = function () { S.stat.days = Number(this.value) || 7; loadStat(); };
+  $('#stat-source').onchange = function () { S.stat.source = this.value; loadStat(); };
+  $('#btn-refresh-stat').onclick = loadStat;
+  $('#btn-refresh-audit').onclick = function () { loadAudit(1); };
+  $('#btn-reset-audit').onclick = function () {
+    $('#audit-tenant').value = '';
+    $('#audit-operator').value = '';
+    $('#audit-action').value = '';
+    $('#audit-from').value = '';
+    $('#audit-to').value = '';
+    loadAudit(1);
+  };
+  $('#btn-audit-prev').onclick = function () { if (S.audit.page > 1) loadAudit(S.audit.page - 1); };
+  $('#btn-audit-next').onclick = function () { loadAudit(S.audit.page + 1); };
+  $('#audit-operator').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') loadAudit(1);
+  });
+
   async function loadApps() {
     var box = $('#app-body');
     clear(box);

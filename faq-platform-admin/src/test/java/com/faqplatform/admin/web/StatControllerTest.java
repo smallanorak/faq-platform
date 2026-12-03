@@ -7,6 +7,7 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
+import com.faqplatform.statistic.QaStatTrend;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -32,7 +33,8 @@ class StatControllerTest {
 
     private final QaStatOverview overview = mock(QaStatOverview.class);
     private final QaStatAggregator aggregator = mock(QaStatAggregator.class);
-    private final StatController controller = new StatController(overview, aggregator);
+    private final QaStatTrend trend = mock(QaStatTrend.class);
+    private final StatController controller = new StatController(overview, aggregator, trend);
     private final LocalDate today = LocalDate.now();
 
     @AfterEach

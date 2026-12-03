@@ -7,6 +7,7 @@ import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.Limits;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
+import com.faqplatform.statistic.QaStatTrend;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 /**
  * 租户问答概览：命中率、未命中问题、负反馈数；以及历史区间补算。
@@ -31,10 +33,12 @@ public class StatController {
 
     private final QaStatOverview statOverview;
     private final QaStatAggregator aggregator;
+    private final QaStatTrend trendService;
 
-    public StatController(QaStatOverview statOverview, QaStatAggregator aggregator) {
+    public StatController(QaStatOverview statOverview, QaStatAggregator aggregator, QaStatTrend trendService) {
         this.statOverview = statOverview;
         this.aggregator = aggregator;
+        this.trendService = trendService;
     }
 
     /**
@@ -76,6 +80,22 @@ public class StatController {
             days++;
         }
         return ApiResponse.ok(new AggregateResult(from, to, days, rows));
+    }
+
+    @Operation(summary = "按日趋势（days 1-90）", description = "缺聚合的日期自动回退明细；今天永远走明细")
+    @GetMapping("/trend")
+    public ApiResponse<List<QaStatTrend.DailyPoint>> trend(@RequestParam(defaultValue = "30") int days) {
+        Limits.requireDays(days, Limits.MAX_WINDOW_DAYS, "days");
+        return ApiResponse.ok(trendService.trend(TenantContext.requireTenantId(), days));
+    }
+
+    @Operation(summary = "Top 榜（高频问题 / 高命中 FAQ）", description = "source 可选 FAQ/FALLBACK/GENERATED/REJECTED")
+    @GetMapping("/top")
+    public ApiResponse<QaStatTrend.TopReport> top(@RequestParam(defaultValue = "7") int days,
+                                                  @RequestParam(defaultValue = "10") int limit,
+                                                  @RequestParam(required = false) String source) {
+        Limits.requireDays(days, Limits.MAX_WINDOW_DAYS, "days");
+        return ApiResponse.ok(trendService.top(TenantContext.requireTenantId(), days, limit, source));
     }
 
     /**

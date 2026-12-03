@@ -35,3 +35,31 @@ CREATE TABLE qa_stat_daily (
     updated_at        TIMESTAMP NULL,
     CONSTRAINT uk_tenant_date UNIQUE (tenant_id, stat_date)
 );
+
+-- 审计检索测试用；字段与 V1 一致，只是去掉 MySQL 专有类型
+CREATE TABLE audit_log (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id  BIGINT      NULL,
+    operator   VARCHAR(64) NULL,
+    action     VARCHAR(64) NOT NULL,
+    target     VARCHAR(128) NULL,
+    detail     TEXT        NULL,
+    ip         VARCHAR(64) NULL,
+    created_at TIMESTAMP   NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Top 榜 join 用，只保留用到的列
+CREATE TABLE faq_item (
+    id            BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id     BIGINT       NOT NULL,
+    category_id   BIGINT       NULL,
+    question      VARCHAR(500) NOT NULL,
+    question_hash CHAR(64)     NOT NULL,
+    answer        TEXT         NOT NULL,
+    answer_type   VARCHAR(16)  NOT NULL DEFAULT 'TEXT',
+    tags          VARCHAR(500) NULL,
+    weight        INT          NOT NULL DEFAULT 0,
+    status        VARCHAR(16)  NOT NULL DEFAULT 'DRAFT',
+    deleted       TINYINT      NOT NULL DEFAULT 0
+);
+

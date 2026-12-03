@@ -4,21 +4,24 @@ import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.PageResult;
 import com.faqplatform.statistic.AuditLogQuery;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
+
 /**
- * 审计日志查询：谁在什么时候改了哪条 FAQ。
+ * 租户侧审计日志：只能看自己租户，可按动作 / 操作人 / 日期区间过滤。
  */
-@Tag(name = "租户-审计", description = "操作审计查询")
-@SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/audit")
+@Tag(name = "租户-审计")
+@SecurityRequirement(name = "admin-token")
 public class AuditController {
 
     private final AuditLogQuery auditLogQuery;
@@ -27,12 +30,24 @@ public class AuditController {
         this.auditLogQuery = auditLogQuery;
     }
 
-    @Operation(summary = "审计日志分页查询（action 非法 400）")
+    /**
+     * @param action   动作，取值见 AuditAction；非法值 400
+     * @param operator 操作人，子串匹配
+     * @param from     起始日期（含），可空
+     * @param to       结束日期（含），可空；早于 {@code from} 时 400
+     */
+    @Operation(summary = "审计日志分页查询（action 非法 400，日期区间闭区间）")
     @GetMapping
     public ApiResponse<PageResult<AuditLogQuery.AuditEntry>> page(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String action) {
-        return ApiResponse.ok(auditLogQuery.page(TenantContext.requireTenantId(), action, page, size));
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String operator,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        AuditLogQuery.checkRange(from, to);
+        return ApiResponse.ok(auditLogQuery.page(
+                new AuditLogQuery.AuditFilter(TenantContext.requireTenantId(), action, operator, from, to),
+                page, size));
     }
 }
