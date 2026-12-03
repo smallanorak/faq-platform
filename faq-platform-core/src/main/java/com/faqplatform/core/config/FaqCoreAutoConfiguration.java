@@ -1,0 +1,44 @@
+package com.faqplatform.core.config;
+
+import com.faqplatform.core.pipeline.AnswerPipeline;
+import com.faqplatform.core.pipeline.PipelineProperties;
+import com.faqplatform.core.pipeline.PluginRegistry;
+import com.faqplatform.core.spi.FaqPlugin;
+import com.faqplatform.core.web.GlobalExceptionHandler;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+
+import java.util.List;
+
+/**
+ * 内核自动装配：插件注册表、编排器、全局异常处理。
+ * <p>插件缺失不阻断启动，Pipeline 自动降级。</p>
+ */
+@AutoConfiguration
+@EnableConfigurationProperties({FaqProperties.class, PipelineProperties.class})
+public class FaqCoreAutoConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PluginRegistry pluginRegistry(List<FaqPlugin> plugins) {
+        return new PluginRegistry(plugins);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public AnswerPipeline answerPipeline(PluginRegistry pluginRegistry, PipelineProperties properties) {
+        return new AnswerPipeline(pluginRegistry, properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    @ConditionalOnClass(name = "org.springframework.web.bind.annotation.RestControllerAdvice")
+    public GlobalExceptionHandler globalExceptionHandler() {
+        return new GlobalExceptionHandler();
+    }
+}

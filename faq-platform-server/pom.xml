@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.faqplatform</groupId>
+        <artifactId>faq-platform</artifactId>
+        <version>0.1.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>faq-platform-server</artifactId>
+    <name>FAQ Platform :: Server</name>
+    <description>启动模块：装配 Web、业务模块与插件，承载 Flyway 脚本</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-tenant</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-faq</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-filter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-memory-search</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-statistic</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-admin</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-openapi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-importer</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>com.mysql</groupId>
+            <artifactId>mysql-connector-j</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <finalName>faq-platform-server</finalName>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>

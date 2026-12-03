@@ -1,0 +1,121 @@
+package com.faqplatform.openapi.web;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.openapi.config.OpenApiProperties;
+import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.SignatureVerifier;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import org.springframework.http.MediaType;
+import org.springframework.util.StringUtils;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * 开放接口签名过滤器：验签 -> 时间戳校验 -> 防重放 -> 写入租户上下文。
+ * <p>租户身份只取自凭据，忽略任何外部传入的租户头。</p>
+ */
+public class OpenApiSignatureFilter extends OncePerRequestFilter {
+
+    private static final String TRACE_KEY = "traceId";
+
+    private final OpenApiProperties properties;
+    private final NonceStore nonceStore;
+    private final ObjectMapper objectMapper;
+
+    public OpenApiSignatureFilter(OpenApiProperties properties, NonceStore nonceStore, ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.nonceStore = nonceStore;
+        this.objectMapper = objectMapper;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri == null || !uri.startsWith("/openapi/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        CachedBodyRequestWrapper wrapped = new CachedBodyRequestWrapper(request);
+
+        String appId = wrapped.getHeader(properties.appHeader());
+        String timestamp = wrapped.getHeader(properties.timestampHeader());
+        String nonce = wrapped.getHeader(properties.nonceHeader());
+        String signature = wrapped.getHeader(properties.signatureHeader());
+        if (!StringUtils.hasText(appId) || !StringUtils.hasText(timestamp)
+                || !StringUtils.hasText(nonce) || !StringUtils.hasText(signature)) {
+            writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少签名请求头");
+            return;
+        }
+
+        long requestTime;
+        try {
+            requestTime = Long.parseLong(timestamp.trim());
+        } catch (NumberFormatException ex) {
+            writeError(response, ErrorCode.AUTH_SIGN_INVALID, "时间戳格式非法");
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (Math.abs(now - requestTime) > properties.timestampToleranceSeconds() * 1000L) {
+            writeError(response, ErrorCode.AUTH_TIMESTAMP_EXPIRED, ErrorCode.AUTH_TIMESTAMP_EXPIRED.message());
+            return;
+        }
+
+        OpenApiProperties.AppCredential credential = properties.find(appId.trim()).orElse(null);
+        if (credential == null) {
+            writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用不存在或未启用");
+            return;
+        }
+
+        String expected = SignatureVerifier.sign(credential.appSecret(), appId.trim(), timestamp.trim(),
+                nonce.trim(), wrapped.bodyAsString());
+        if (!SignatureVerifier.matches(expected, signature)) {
+            writeError(response, ErrorCode.AUTH_SIGN_INVALID, ErrorCode.AUTH_SIGN_INVALID.message());
+            return;
+        }
+
+        boolean firstUse = nonceStore.tryConsume("faq:nonce:" + appId.trim() + ":" + nonce.trim(), properties.nonceTtl());
+        if (!firstUse) {
+            writeError(response, ErrorCode.AUTH_NONCE_REPLAY, ErrorCode.AUTH_NONCE_REPLAY.message());
+            return;
+        }
+
+        TenantInfo previous = TenantContext.get();
+        String traceId = previous != null && StringUtils.hasText(previous.traceId())
+                ? previous.traceId()
+                : wrapped.getHeader("X-Trace-Id");
+        if (!StringUtils.hasText(traceId)) {
+            traceId = UUID.randomUUID().toString().replace("-", "");
+        }
+        Locale locale = wrapped.getLocale();
+        TenantContext.set(new TenantInfo(credential.tenantId(), credential.appId(), traceId,
+                locale == null ? "zh-CN" : locale.toLanguageTag()));
+        MDC.put(TRACE_KEY, traceId);
+        try {
+            chain.doFilter(wrapped, response);
+        } finally {
+            MDC.remove(TRACE_KEY);
+            TenantContext.clear();
+        }
+    }
+
+    private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {
+        response.setStatus(code == ErrorCode.RATE_LIMITED ? 429 : 401);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.getWriter().write(objectMapper.writeValueAsString(ApiResponse.fail(code, message)));
+    }
+}

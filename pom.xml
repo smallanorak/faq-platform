@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.3.5</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>com.faqplatform</groupId>
+    <artifactId>faq-platform</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <name>faq-platform</name>
+    <description>多租户可插拔式 FAQ 智能问答中台</description>
+
+    <modules>
+        <module>faq-platform-core</module>
+        <module>faq-platform-tenant</module>
+        <module>faq-platform-faq</module>
+        <module>faq-platform-filter</module>
+        <module>faq-platform-plugin</module>
+        <module>faq-platform-statistic</module>
+        <module>faq-platform-admin</module>
+        <module>faq-platform-openapi</module>
+        <module>faq-platform-importer</module>
+        <module>faq-platform-server</module>
+    </modules>
+
+    <properties>
+        <java.version>17</java.version>
+        <maven.compiler.release>17</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-tenant</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-faq</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-filter</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-memory-search</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-statistic</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-admin</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-importer</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>

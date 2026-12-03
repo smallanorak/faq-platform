@@ -1,0 +1,72 @@
+package com.faqplatform.core.pipeline;
+
+import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.spi.FaqPlugin;
+import com.faqplatform.core.spi.FilterPlugin;
+import com.faqplatform.core.spi.LlmPlugin;
+import com.faqplatform.core.spi.RerankPlugin;
+import com.faqplatform.core.spi.SearchPlugin;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 插件注册表：把容器里的插件按能力归类，供 Pipeline 与运维接口查询。
+ * <p>插件缺失不报错，Pipeline 自动降级。</p>
+ */
+public class PluginRegistry {
+
+    private final List<FaqPlugin> plugins;
+    private final List<SearchPlugin> searchPlugins;
+    private final List<RerankPlugin> rerankPlugins;
+    private final List<LlmPlugin> llmPlugins;
+    private final List<FilterPlugin> filterPlugins;
+
+    public PluginRegistry(List<FaqPlugin> plugins) {
+        this.plugins = List.copyOf(plugins);
+        Comparator<FaqPlugin> byOrder = Comparator.comparingInt(FaqPlugin::order);
+        this.searchPlugins = sorted(plugins, SearchPlugin.class, byOrder);
+        this.rerankPlugins = sorted(plugins, RerankPlugin.class, byOrder);
+        this.llmPlugins = sorted(plugins, LlmPlugin.class, byOrder);
+        this.filterPlugins = sorted(plugins, FilterPlugin.class, byOrder);
+    }
+
+    private static <T extends FaqPlugin> List<T> sorted(List<FaqPlugin> source, Class<T> type,
+                                                        Comparator<FaqPlugin> comparator) {
+        return source.stream()
+                .filter(type::isInstance)
+                .map(type::cast)
+                .sorted(comparator)
+                .toList();
+    }
+
+    public Optional<SearchPlugin> pickSearch(SearchRequest request) {
+        return searchPlugins.stream()
+                .filter(FaqPlugin::enabled)
+                .filter(plugin -> plugin.supports(request))
+                .findFirst();
+    }
+
+    public Optional<SearchPlugin> searchByName(String name) {
+        return searchPlugins.stream()
+                .filter(plugin -> plugin.name().equals(name))
+                .findFirst();
+    }
+
+    public Optional<RerankPlugin> rerank() {
+        return rerankPlugins.stream().filter(FaqPlugin::enabled).findFirst();
+    }
+
+    public Optional<LlmPlugin> llm() {
+        return llmPlugins.stream().filter(FaqPlugin::enabled).findFirst();
+    }
+
+    public List<FilterPlugin> filters() {
+        return filterPlugins.stream().filter(FaqPlugin::enabled).toList();
+    }
+
+    public List<FaqPlugin> all() {
+        return plugins;
+    }
+}

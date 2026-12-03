@@ -1,0 +1,84 @@
+package com.faqplatform.tenant.web;
+
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.MDC;
+import org.springframework.util.StringUtils;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+import java.io.IOException;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * 管理端租户上下文过滤器。
+ * <p>开放接口（/openapi/**）不经过本过滤器：其租户身份必须由签名凭据决定，
+ * 禁止信任请求头中的租户标识。</p>
+ */
+public class TenantContextFilter extends OncePerRequestFilter {
+
+    private static final String TRACE_KEY = "traceId";
+
+    private final TenantProperties properties;
+
+    public TenantContextFilter(TenantProperties properties) {
+        this.properties = properties;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        String uri = request.getRequestURI();
+        return uri != null && uri.startsWith("/openapi/");
+    }
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        boolean created = false;
+        try {
+            if (TenantContext.get() == null) {
+                Long tenantId = parseTenantId(request.getHeader(properties.tenantHeader()));
+                if (tenantId != null) {
+                    String appId = trimToNull(request.getHeader(properties.appHeader()));
+                    String traceId = resolveTraceId(request.getHeader(properties.traceHeader()));
+                    Locale locale = request.getLocale();
+                    TenantContext.set(new TenantInfo(tenantId, appId, traceId,
+                            locale == null ? "zh-CN" : locale.toLanguageTag()));
+                    MDC.put(TRACE_KEY, traceId);
+                    created = true;
+                }
+            }
+            chain.doFilter(request, response);
+        } finally {
+            if (created) {
+                MDC.remove(TRACE_KEY);
+                TenantContext.clear();
+            }
+        }
+    }
+
+    private Long parseTenantId(String value) {
+        if (!StringUtils.hasText(value)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(value.trim());
+        } catch (NumberFormatException ex) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "租户标识格式非法");
+        }
+    }
+
+    private String trimToNull(String value) {
+        return StringUtils.hasText(value) ? value.trim() : null;
+    }
+
+    private String resolveTraceId(String header) {
+        return StringUtils.hasText(header) ? header.trim() : UUID.randomUUID().toString().replace("-", "");
+    }
+}

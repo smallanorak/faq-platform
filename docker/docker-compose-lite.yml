@@ -1,0 +1,43 @@
+# Lite 模式一键启动：MySQL + 应用（内存召回，无 ES / 无向量库 / 无大模型）
+# 用法：cd docker && docker compose -f docker-compose-lite.yml up -d --build
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: faq-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_DATABASE: faq_platform
+      MYSQL_USER: faq
+      MYSQL_PASSWORD: faq123456
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - faq-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-pfaq123456"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: faq-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      FAQ_DB_USER: faq
+      FAQ_DB_PASSWORD: faq123456
+      FAQ_MODE: LITE
+    ports:
+      - "8080:8080"
+
+volumes:
+  faq-mysql-data:

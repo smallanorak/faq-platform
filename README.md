@@ -1,0 +1,193 @@
+# FAQ Platform
+
+**多租户可插拔式 FAQ 智能问答中台。**
+
+不是又一个智能客服页面，而是给 SAP、ERP、OA、工控、运维系统统一供给问答能力的底座：租户强隔离、SPI 全链路可插拔、Lite 模式零外部依赖即可跑。
+
+## 差异化
+
+| 维度 | 常见开源方案 | FAQ Platform |
+| --- | --- | --- |
+| 定位 | RAG 应用编排 / IM 客服窗口 / 单点 FAQ 页面 | 面向业务系统的问答中台，可嵌入、可被多系统调用 |
+| 租户 | 单租户或弱隔离 | 租户级数据 / 配置 / 索引 / 模型隔离 + 配额 |
+| FAQ 治理 | 只有问题 + 答案 | 标准问题 + 同义问法 + 版本快照 + 审核四态 + 负反馈闭环 |
+| 部署 | 依赖重（向量库、大模型） | 三档模式：Lite 只要 MySQL，RAG 按需叠加 |
+| 接入 | 只有 HTTP 接口 | AppKey + HMAC 签名 + 防重放 + 限流 + 回调，预留 Starter |
+
+## 架构
+
+```
+平台层（租户、套餐、配额、全局插件、审计）
+  └─ 租户层（分类、FAQ、同义词、模型配置、接入应用、统计）
+       └─ 接入层（/openapi/v1：签名 → 防重放 → 租户上下文 → 限流）
+            └─ 调度层（AnswerPipeline：过滤 → 召回 → 重排 → 阈值裁决 → 生成/兜底）
+                 └─ SPI 插件层（Search / Rerank / Llm / Embedding / Filter）
+                      └─ 存储层（MySQL + 可选 ES / 向量库 / Redis）
+```
+
+## 模块
+
+| 模块 | 说明 | 当前状态 |
+| --- | --- | --- |
+| `faq-platform-core` | SPI、DTO、租户上下文、错误码、Pipeline、统一返回体与全局异常 | 已完成 |
+| `faq-platform-tenant` | 租户请求头过滤器、隔离策略（行级） | 已完成 |
+| `faq-platform-faq` | FAQ 增删改查、状态流转、同义问法、变更事件 | 已完成 |
+| `faq-platform-filter` | 敏感词过滤插件 | 已完成（包含匹配，词库大时换 DFA） |
+| `faq-platform-plugin/memory-search` | Lite 内存召回（字符二元组相似度） | 已完成 |
+| `faq-platform-statistic` | 调用日志、反馈落库 | 已完成 |
+| `faq-platform-admin` | 租户端 FAQ 管理接口 | 已完成基础 CRUD |
+| `faq-platform-openapi` | 签名校验、问答 / 反馈接口 | 已完成 |
+| `faq-platform-importer` | Excel/CSV 导入导出 | 骨架占位 |
+| `es-search` / `ollama-llm` / `bge-embedding` / `rerank` | Standard / RAG 插件 | 待实现 |
+
+## 运行模式
+
+| 模式 | 依赖 | 状态 |
+| --- | --- | --- |
+| Lite | MySQL + 内存召回 | 可运行 |
+| Standard | + Elasticsearch 关键词召回 | 待实现 |
+| RAG | + 向量库 + Embedding + LLM + Rerank | 待实现 |
+
+## 快速开始
+
+### 1. Docker（推荐）
+
+```bash
+cd docker
+docker compose -f docker-compose-lite.yml up -d --build
+```
+
+首次启动会执行 Flyway 建表并写入演示数据（租户 `demo`、应用 `demo-app`、3 条 FAQ）。
+
+### 2. 本地 Maven
+
+```bash
+# 需要 JDK17、Maven 3.8+、本地 MySQL 8.0（库名 faq_platform）
+mvn -pl faq-platform-server -am clean package -DskipTests
+java -jar faq-platform-server/target/faq-platform-server.jar
+```
+
+健康检查：`curl http://localhost:8080/actuator/health`
+
+### 3. 本机直启脚本
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1          # 直接启动
+powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Rebuild # 先打包再启动
+```
+
+脚本会优先读取 `JAVA_HOME` / `MAVEN_HOME`，可用 `-Port 18080` 改端口。
+
+## 调用示例
+
+开放接口必须签名，签名串为 `appId\ntimestamp\nnonce\nbody`，HMAC-SHA256 后转小写十六进制，放在 `X-Signature` 头。
+
+```bash
+# Windows PowerShell 一键演示（自动计算签名）
+powershell -ExecutionPolicy Bypass -File scripts/qa-demo.ps1 -Question "怎么开通账号"
+```
+
+等价的 curl（签名需自行计算）：
+
+```bash
+curl -X POST http://localhost:8080/openapi/v1/qa/ask \
+  -H "Content-Type: application/json" \
+  -H "X-App-Id: demo-app" \
+  -H "X-Timestamp: 1730000000000" \
+  -H "X-Nonce: 9f2c1b7e" \
+  -H "X-Signature: <按上面规则计算>" \
+  -d '{"question":"怎么开通账号","topK":3}'
+```
+
+返回结构：
+
+```json
+{
+  "code": "OK",
+  "message": "success",
+  "data": {
+    "source": "FAQ",
+    "answer": "请在 OA 系统「账号申请」页面提交工单……",
+    "hits": [{"faqId": 1, "question": "如何申请账号", "score": 0.98, "matchedBy": "synonym"}],
+    "traceId": "…",
+    "costMs": 3
+  },
+  "traceId": "…"
+}
+```
+
+## 管理端接口
+
+需带 `X-Tenant-Id` 请求头（当前由租户过滤器注入，登录态接入后由鉴权替换）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/tenant/faq?page=1&size=20&status=PUBLISHED` | 分页查询 |
+| GET | `/api/tenant/faq/{id}` | 详情 |
+| POST | `/api/tenant/faq` | 新增（`publish=true` 直接发布） |
+| PUT | `/api/tenant/faq/{id}` | 修改 |
+| POST | `/api/tenant/faq/{id}/publish` | 发布 |
+| POST | `/api/tenant/faq/{id}/offline` | 下线 |
+| DELETE | `/api/tenant/faq/{id}` | 软删除 |
+
+## 本地 Maven 约定
+
+本机 Maven 采用「配置跟着安装走」的方式：
+
+- 全局配置：`D:\apache-maven-3.8.1\conf\settings.xml`（原默认文件已备份为 `settings.xml.original.bak`）
+- 本地仓库：`D:\maven-repository`（不再使用 `C:\Users\<user>\.m2`）
+- 远程镜像：阿里云 `public` / `spring` / `google`，default profile 固定 JDK 17 与 UTF-8
+- `JAVA_HOME`、`MAVEN_HOME`、`PATH` 均为用户级环境变量，新开终端生效
+
+IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配置与仓库。
+
+## 已验证环境
+
+| 项 | 版本 |
+| --- | --- |
+| JDK | 17.0.17 |
+| Maven | 3.8.1 |
+| MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
+| Spring Boot | 3.3.5 |
+
+已验证路径：Flyway 自动迁移 → 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空。
+
+**已知问题**
+
+- Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
+- MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
+- 开放接口的 nonce 去重是进程内实现，多实例部署需替换为 Redis（`NonceStore` 接口已预留）。
+
+## 配置要点
+
+```yaml
+faq:
+  mode: lite                     # lite / standard / rag
+  pipeline:
+    default-threshold: 0.55      # 命中阈值，低于则兜底或走生成
+    steps:
+      filter: true
+      rerank: false
+      generate: false            # 内网默认不调用大模型，FAQ 直出
+  plugin:
+    memory:
+      enabled: true
+      min-score: 0.2             # 召回分数下限，低于该值直接丢弃，避免透出无关问题
+  filter:
+    sensitive:
+      words: ["敏感词示例"]
+```
+
+关键环境变量：`FAQ_DB_URL`、`FAQ_DB_USER`、`FAQ_DB_PASSWORD`、`FAQ_MODE`。
+
+## Roadmap
+
+1. 平台端：租户 CRUD、配额校验、全局插件管理、审计查询
+2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类与标签接口
+3. 接入：DB 化应用凭据（密钥加密）、Redis nonce 与限流、WebHook 回调
+4. 插件：es-search、ollama/qwen、bge-embedding、rerank，Standard / RAG 两套 compose
+5. 交付：Vue3 管理后台、Starter 嵌入模式、演示数据与截图
+
+## License
+
+待定（建议 Apache-2.0）。

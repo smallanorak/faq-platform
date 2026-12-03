@@ -1,0 +1,79 @@
+server:
+  port: ${FAQ_SERVER_PORT:8080}
+  shutdown: graceful
+  servlet:
+    encoding:
+      # 显式声明 UTF-8：部分 Windows / .NET 调用方在响应头缺少 charset 时按 Latin-1 解码
+      charset: UTF-8
+      enabled: true
+      force: true
+
+spring:
+  application:
+    name: faq-platform
+  datasource:
+    url: ${FAQ_DB_URL:jdbc:mysql://localhost:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
+    username: ${FAQ_DB_USER:faq}
+    password: ${FAQ_DB_PASSWORD:faq123456}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 3000
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+  jackson:
+    default-property-inclusion: non_null
+
+faq:
+  # 运行模式：LITE / STANDARD / RAG。当前骨架只装配了 Lite 所需插件。
+  mode: ${FAQ_MODE:lite}
+  pipeline:
+    default-top-k: 5
+    default-threshold: 0.55
+    timeout-ms: 3000
+    max-question-length: 500
+    steps:
+      filter: true
+      rerank: false
+      generate: false
+  plugin:
+    memory:
+      enabled: true
+      # 召回分数下限：低于该值的候选直接丢弃，避免把无关问题透给调用方
+      min-score: 0.2
+  filter:
+    sensitive:
+      enabled: true
+      words:
+        - "敏感词示例"
+  tenant:
+    tenant-header: X-Tenant-Id
+    app-header: X-App-Id
+    trace-header: X-Trace-Id
+  openapi:
+    timestamp-tolerance-seconds: 300
+    nonce-ttl: 5m
+    # 演示凭据：生产环境改为数据库存储 + 密钥加密
+    apps:
+      - app-id: demo-app
+        app-secret: demo-secret-please-change
+        tenant-id: 1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+logging:
+  level:
+    com.faqplatform: info
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%X{traceId:-}] %logger{36} - %msg%n"

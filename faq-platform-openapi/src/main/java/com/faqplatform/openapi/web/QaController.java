@@ -1,0 +1,61 @@
+package com.faqplatform.openapi.web;
+
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.event.AnswerCompletedEvent;
+import com.faqplatform.core.event.FeedbackEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.model.AnswerResult;
+import com.faqplatform.core.model.AskCommand;
+import com.faqplatform.core.pipeline.AnswerPipeline;
+import com.faqplatform.core.web.ApiResponse;
+import jakarta.validation.Valid;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
+ */
+@RestController
+@RequestMapping("/openapi/v1")
+public class QaController {
+
+    private final AnswerPipeline pipeline;
+    private final ApplicationEventPublisher eventPublisher;
+
+    public QaController(AnswerPipeline pipeline, ApplicationEventPublisher eventPublisher) {
+        this.pipeline = pipeline;
+        this.eventPublisher = eventPublisher;
+    }
+
+    @PostMapping("/qa/ask")
+    public ApiResponse<AnswerResult> ask(@Valid @RequestBody AskRequest request) {
+        TenantInfo info = requireTenant();
+        AnswerResult result = pipeline.answer(new AskCommand(info.tenantId(), info.appId(),
+                request.question(), request.topK(), request.sessionId(), info.traceId()));
+        eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
+        return ApiResponse.ok(result);
+    }
+
+    @PostMapping("/qa/feedback")
+    public ApiResponse<Void> feedback(@Valid @RequestBody FeedbackRequest request) {
+        TenantInfo info = requireTenant();
+        String traceId = request.traceId() == null || request.traceId().isBlank()
+                ? info.traceId() : request.traceId();
+        eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId,
+                Boolean.TRUE.equals(request.useful()), request.remark()));
+        return ApiResponse.<Void>ok(null);
+    }
+
+    private TenantInfo requireTenant() {
+        TenantInfo info = TenantContext.get();
+        if (info == null || info.tenantId() == null) {
+            throw new BizException(ErrorCode.TENANT_MISSING);
+        }
+        return info;
+    }
+}

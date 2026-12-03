@@ -1,0 +1,36 @@
+package com.faqplatform.faq.service;
+
+import com.faqplatform.core.model.FaqDoc;
+
+import java.util.List;
+
+/**
+ * FAQ 维护命令。
+ *
+ * @param question   标准问题
+ * @param answer     答案内容
+ * @param answerType 答案形态，默认纯文本
+ * @param categoryId 分类
+ * @param tags       标签
+ * @param synonyms   同义问法
+ * @param weight     权重，影响排序加成
+ * @param publish    true 直接发布，false 存草稿
+ */
+public record FaqCommand(
+        String question,
+        String answer,
+        FaqDoc.AnswerType answerType,
+        Long categoryId,
+        List<String> tags,
+        List<String> synonyms,
+        Integer weight,
+        Boolean publish) {
+
+    public FaqCommand {
+        answerType = answerType == null ? FaqDoc.AnswerType.TEXT : answerType;
+        tags = tags == null ? List.of() : List.copyOf(tags);
+        synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
+        weight = weight == null ? 0 : weight;
+        publish = publish != null && publish;
+    }
+}

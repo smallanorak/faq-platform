@@ -1,0 +1,44 @@
+package com.faqplatform.core.exception;
+
+/**
+ * 全局错误码。按域编号：SYS / PARAM / TENANT / AUTH / RATE / FAQ / PLUGIN / IMPORT。
+ */
+public enum ErrorCode {
+
+    OK("OK", "success"),
+
+    SYSTEM_ERROR("SYS500", "系统异常，请稍后重试"),
+    PARAM_INVALID("PARAM400", "参数校验失败"),
+
+    TENANT_MISSING("TENANT400", "缺少租户上下文"),
+    TENANT_DISABLED("TENANT403", "租户已被禁用"),
+    TENANT_QUOTA_EXCEEDED("TENANT429", "租户配额已用尽"),
+
+    AUTH_SIGN_INVALID("AUTH401", "签名校验失败"),
+    AUTH_TIMESTAMP_EXPIRED("AUTH402", "请求时间戳超出允许范围"),
+    AUTH_NONCE_REPLAY("AUTH403", "重复的请求随机数"),
+
+    RATE_LIMITED("RATE429", "请求过于频繁，请稍后重试"),
+
+    FAQ_NOT_FOUND("FAQ404", "FAQ 不存在"),
+    FAQ_CONFLICT("FAQ409", "同租户下已存在相同问题"),
+
+    PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
+    IMPORT_FAILED("IMPORT400", "导入失败");
+
+    private final String code;
+    private final String message;
+
+    ErrorCode(String code, String message) {
+        this.code = code;
+        this.message = message;
+    }
+
+    public String code() {
+        return code;
+    }
+
+    public String message() {
+        return message;
+    }
+}
