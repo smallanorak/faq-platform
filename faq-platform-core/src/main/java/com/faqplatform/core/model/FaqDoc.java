@@ -29,6 +29,10 @@ public record FaqDoc(
         return new FaqDoc(id, tenantId, question, answer, answerType, categoryId, tags, newSynonyms, weight, status);
     }
 
+    public FaqDoc withStatus(Status newStatus) {
+        return new FaqDoc(id, tenantId, question, answer, answerType, categoryId, tags, synonyms, weight, newStatus);
+    }
+
     /** 答案承载形态。 */
     public enum AnswerType {
         TEXT, MARKDOWN, LINK

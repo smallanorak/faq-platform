@@ -121,18 +121,71 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
 管理端身份**只认令牌**：令牌与租户在 `faq.admin.tokens` 绑定，租户身份不再来自请求头。请求头 `X-Tenant-Id` 仅做一致性校验，与令牌不一致直接 403。
 
 ```bash
-curl "http://localhost:8080/api/tenant/faq?page=1&size=20" -H "X-Admin-Token: local-admin-token"
+curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token: local-admin-token"
 ```
+
+**FAQ 维护与审核流**
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/tenant/faq?page=1&size=20&status=PUBLISHED` | 分页查询 |
-| GET | `/api/tenant/faq/{id}` | 详情 |
-| POST | `/api/tenant/faq` | 新增（`publish=true` 直接发布） |
-| PUT | `/api/tenant/faq/{id}` | 修改内容（**不改变发布状态**） |
-| POST | `/api/tenant/faq/{id}/publish` | 发布 |
-| POST | `/api/tenant/faq/{id}/offline` | 下线 |
-| DELETE | `/api/tenant/faq/{id}` | 软删除 |
+| GET | `/api/v1/tenant/faq?page=1&size=20&status=PUBLISHED` | 分页查询 |
+| GET | `/api/v1/tenant/faq/{id}` | 详情（含同义问法） |
+| POST | `/api/v1/tenant/faq` | 新增（`publish=true` 直接发布并生成 v1 快照） |
+| PUT | `/api/v1/tenant/faq/{id}` | 修改内容（**不改变发布/审核状态**） |
+| DELETE | `/api/v1/tenant/faq/{id}` | 软删除（释放问题指纹，可重建同名问题） |
+| POST | `/api/v1/tenant/faq/{id}/status` | 统一状态流转，body `{"status":"PENDING"}` |
+| POST | `/api/v1/tenant/faq/{id}/submit` | 提交审核 DRAFT → PENDING |
+| POST | `/api/v1/tenant/faq/{id}/publish` | 发布 PENDING/OFFLINE → PUBLISHED |
+| POST | `/api/v1/tenant/faq/{id}/reject` | 驳回 PENDING → DRAFT |
+| POST | `/api/v1/tenant/faq/{id}/offline` | 下线 PUBLISHED → OFFLINE |
+
+状态机：`DRAFT → PENDING/PUBLISHED`、`PENDING → PUBLISHED/DRAFT`、`PUBLISHED → OFFLINE`、`OFFLINE → PENDING/PUBLISHED`；其余流转返回 `409 FAQ409S`。
+
+**版本与回滚**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/tenant/faq/{id}/versions?limit=20` | 版本列表（每次发布/回滚生成一条） |
+| GET | `/api/v1/tenant/faq/{id}/versions/{version}` | 单个版本快照 JSON |
+| GET | `/api/v1/tenant/faq/{id}/diff?from=1&to=2` | 字段级差异 |
+| POST | `/api/v1/tenant/faq/{id}/rollback` | 回滚，body `{"version":1}`，恢复内容并置为已发布 |
+
+**分类 / 统计 / 反馈 / 审计 / 导入导出**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/tenant/category` | 分类扁平列表 |
+| GET | `/api/v1/tenant/category/tree` | 分类树 |
+| POST/PUT | `/api/v1/tenant/category`、`/api/v1/tenant/category/{id}` | 新增/修改（防自挂与循环，body `{"parentId":null,"name":"账号","sortNo":0}`） |
+| DELETE | `/api/v1/tenant/category/{id}` | 删除（有子分类或仍被 FAQ 引用时拒绝） |
+| GET | `/api/v1/tenant/stat/overview?days=7` | 调用量、命中率、兜底率、Top 未命中问题、负反馈数 |
+| GET | `/api/v1/tenant/feedback/todo?days=7&limit=20` | 反馈待办：未命中问题 + 负反馈明细 |
+| POST | `/api/v1/tenant/feedback/draft` | 一键转草稿，body `{"question":"…"}` |
+| GET | `/api/v1/tenant/audit?page=1&size=20&action=FAQ_PUBLISH` | 审计日志 |
+| GET | `/api/v1/tenant/faq/export` | 导出全量 CSV（带 BOM，Excel 可直接打开） |
+| POST | `/api/v1/tenant/faq/import?dryRun=true` | 导入 CSV，`Content-Type: text/plain`；默认 dry-run |
+
+```bash
+# 导入预览（不落库）
+curl -X POST "http://localhost:8080/api/v1/tenant/faq/import?dryRun=true" \
+  -H "X-Admin-Token: local-admin-token" -H "Content-Type: text/plain; charset=utf-8" \
+  --data-binary "@faq.csv"
+```
+
+CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`tags`/`synonyms` 用 `|` 分隔，已存在的问题按内容更新（不改状态），单行失败不影响其他行，错误按行号返回。
+
+> `PUT /faq/{id}` 是**全量覆盖**：未传的 `tags` / `synonyms` 会被清空，只改答案时请把原有字段一并带上。
+
+## 接口契约
+
+启动后可直接查看生成的 OpenAPI 3 文档：
+
+- Swagger UI：`http://localhost:8080/swagger-ui.html`
+- 原始 JSON：`http://localhost:8080/v3/api-docs`
+
+文档由 Controller 自动扫描生成，包含管理端 `admin-token` 与开放接口 `app-signature` 两种鉴权方式。生产环境建议设置 `springdoc.api-docs.enabled=false` 关闭。
+
+
 
 ## 本地 Maven 约定
 
@@ -154,13 +207,15 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移（v1→v3）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403**。
+已验证路径：Flyway 自动迁移（v1→v4）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问。
 
 **已知问题**
 
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - 开放接口的 nonce 去重是进程内实现，多实例部署需替换为 Redis（`NonceStore` 接口已预留）。
+- 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚会生成一个新版本而不是移动指针。
+- 统计概览直接扫 `qa_call_log` 明细，数据量到百万级后应改为按日聚合表 `qa_stat_daily`。
 
 ## 配置要点
 

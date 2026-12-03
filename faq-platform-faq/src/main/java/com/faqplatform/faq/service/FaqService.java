@@ -1,5 +1,8 @@
 package com.faqplatform.faq.service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.event.FaqChangedEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
@@ -27,13 +30,15 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
- * FAQ 维护服务：新增、修改、上下线与查询。
- * <p>状态只由 {@code create(publish=true)}、{@link #changeStatus} 决定；{@link #update} 只改内容，
+ * FAQ 维护服务：新增、修改、状态流转、版本快照、回滚与查询。
+ * <p>状态只由 {@code create(publish=true)} 与 {@link #transition} 决定；{@link #update} 只改内容，
  * 绝不隐式改变发布状态——否则运营改一个错别字就会把线上问答下线。</p>
- * <p>所有写操作发布 {@link FaqChangedEvent}，由召回插件自行刷新索引，业务层不感知插件。</p>
+ * <p>所有写操作发布 {@link FaqChangedEvent}（供召回插件刷新索引）与 {@link FaqAuditEvent}（供审计落库），
+ * 业务层不感知下游实现。</p>
  */
 public class FaqService {
 
@@ -54,6 +59,10 @@ public class FaqService {
     private static final String SQL_UPDATE_STATUS = "UPDATE faq_item SET status = ? "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
+    private static final String SQL_UPDATE_PUBLISHED = "UPDATE faq_item SET question = ?, question_hash = ?, "
+            + "answer = ?, answer_type = ?, category_id = ?, tags = ?, weight = ?, status = 'PUBLISHED' "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
     /** 软删时改写 question_hash，释放唯一索引占用，允许同租户后续复用同一问题。 */
     private static final String SQL_SOFT_DELETE = "UPDATE faq_item "
             + "SET deleted = 1, question_hash = CONCAT(question_hash, '#', id) "
@@ -68,6 +77,9 @@ public class FaqService {
     private static final String SQL_FIND = "SELECT " + COLUMNS
             + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
+    private static final String SQL_SYNONYMS = "SELECT synonym FROM faq_synonym "
+            + "WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
+
     private static final String SQL_EXISTS_QUESTION = "SELECT COUNT(1) FROM faq_item "
             + "WHERE tenant_id = ? AND question_hash = ? AND deleted = 0";
 
@@ -79,65 +91,53 @@ public class FaqService {
     private final JdbcTemplate jdbcTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final TenantGuard tenantGuard;
+    private final FaqVersionService versionService;
+    private final FaqCategoryService categoryService;
+    private final ObjectMapper objectMapper;
 
-    public FaqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher, TenantGuard tenantGuard) {
+    public FaqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher,
+                      TenantGuard tenantGuard, FaqVersionService versionService,
+                      FaqCategoryService categoryService, ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.eventPublisher = eventPublisher;
         this.tenantGuard = tenantGuard;
+        this.versionService = versionService;
+        this.categoryService = categoryService;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional
-    public Long create(Long tenantId, FaqCommand command, Long operator) {
+    public Long create(Long tenantId, FaqCommand command, String operator) {
         TenantGuard.TenantPolicy policy = tenantGuard == null ? null : tenantGuard.requireActive(tenantId);
         if (policy != null && policy.maxFaq() > 0 && countByTenant(tenantId) >= policy.maxFaq()) {
             throw new BizException(ErrorCode.TENANT_QUOTA_EXCEEDED,
                     "FAQ 条数已达租户上限 " + policy.maxFaq());
         }
+        checkCategory(tenantId, command.categoryId());
         String hash = hash(command.question());
         if (existsQuestion(tenantId, hash, null)) {
             throw new BizException(ErrorCode.FAQ_CONFLICT);
         }
         FaqDoc.Status status = command.publish() ? FaqDoc.Status.PUBLISHED : FaqDoc.Status.DRAFT;
-        KeyHolder keyHolder = new GeneratedKeyHolder();
-        try {
-            jdbcTemplate.update(connection -> {
-                PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
-                ps.setLong(1, tenantId);
-                ps.setString(2, command.question().trim());
-                ps.setString(3, hash);
-                ps.setString(4, command.answer());
-                ps.setString(5, command.answerType().name());
-                if (command.categoryId() == null) {
-                    ps.setNull(6, Types.BIGINT);
-                } else {
-                    ps.setLong(6, command.categoryId());
-                }
-                ps.setString(7, String.join(",", command.tags()));
-                ps.setInt(8, command.weight());
-                ps.setString(9, status.name());
-                return ps;
-            }, keyHolder);
-        } catch (DuplicateKeyException ex) {
-            // 并发下 pre-check 可能同时通过，唯一索引是最终防线
-            throw new BizException(ErrorCode.FAQ_CONFLICT);
-        }
-        Number key = keyHolder.getKey();
-        if (key == null) {
-            throw new BizException(ErrorCode.SYSTEM_ERROR, "创建 FAQ 失败：未获取到主键");
-        }
-        long faqId = key.longValue();
+        Long faqId = insert(command, tenantId, hash, status);
         saveSynonyms(tenantId, faqId, command.synonyms());
+        if (command.publish()) {
+            FaqDoc created = withSynonyms(tenantId, find(tenantId, faqId).orElseThrow());
+            snapshot(tenantId, created, operator);
+        }
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId,
                 command.publish() ? FaqChangedEvent.ChangeType.PUBLISHED : FaqChangedEvent.ChangeType.CREATED));
+        audit(tenantId, command.publish() ? "FAQ_CREATE_PUBLISHED" : "FAQ_CREATE", faqId, detailOfQuestion(command.question()), operator);
         return faqId;
     }
 
     /**
-     * 只更新内容，不改变状态。状态变更请走 {@link #changeStatus}。
+     * 只更新内容，不改变状态。状态变更请走 {@link #transition}。
      */
     @Transactional
-    public void update(Long tenantId, Long faqId, FaqCommand command) {
+    public void update(Long tenantId, Long faqId, FaqCommand command, String operator) {
         FaqDoc existing = require(tenantId, faqId);
+        checkCategory(tenantId, command.categoryId());
         String hash = hash(command.question());
         if (existsQuestion(tenantId, hash, faqId)) {
             throw new BizException(ErrorCode.FAQ_CONFLICT, "同租户下已存在相同问题");
@@ -155,34 +155,107 @@ public class FaqService {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
         if (command.publish() && existing.status() != FaqDoc.Status.PUBLISHED) {
-            log.info("[tenant={}][faq={}] 编辑请求携带 publish=true，已忽略；发布请调用 publish 接口",
+            log.info("[tenant={}][faq={}] 编辑请求携带 publish=true，已忽略；发布请调用状态接口",
                     tenantId, faqId);
         }
         jdbcTemplate.update(SQL_DELETE_SYNONYM, tenantId, faqId);
         saveSynonyms(tenantId, faqId, command.synonyms());
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.UPDATED));
+        audit(tenantId, "FAQ_UPDATE", faqId, detailOfQuestion(command.question()), operator);
     }
 
+    /**
+     * 状态流转，非法流转由状态机拒绝。
+     *
+     * @param target 目标状态
+     */
     @Transactional
-    public void changeStatus(Long tenantId, Long faqId, FaqDoc.Status target) {
-        requireExists(tenantId, faqId);
+    public void transition(Long tenantId, Long faqId, FaqDoc.Status target, String operator) {
+        FaqDoc doc = require(tenantId, faqId);
+        FaqStatusMachine.check(doc.status(), target);
         int updated = jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
         if (updated == 0) {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
+        }
+        if (target == FaqDoc.Status.PUBLISHED) {
+            // 快照记录的是「发布后」的样子，否则历史版本里状态会停留在流转前
+            snapshot(tenantId, withSynonyms(tenantId, doc).withStatus(target), operator);
         }
         FaqChangedEvent.ChangeType type = target == FaqDoc.Status.PUBLISHED
                 ? FaqChangedEvent.ChangeType.PUBLISHED
                 : FaqChangedEvent.ChangeType.OFFLINE;
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, type));
+        audit(tenantId, actionOf(target), faqId, detailOfQuestion(doc.question()), operator);
+    }
+
+    /**
+     * 回滚到指定版本：内容整体恢复并置为已发布，同时记录一个新版本。
+     */
+    @Transactional
+    public void rollback(Long tenantId, Long faqId, int version, String operator) {
+        FaqDoc current = require(tenantId, faqId);
+        FaqDoc target = readSnapshot(tenantId, faqId, version);
+        checkCategory(tenantId, target.categoryId());
+        String hash = hash(target.question());
+        if (existsQuestion(tenantId, hash, faqId)) {
+            throw new BizException(ErrorCode.FAQ_CONFLICT, "回滚后的标准问题与现有条目重复");
+        }
+        int updated;
+        try {
+            updated = jdbcTemplate.update(SQL_UPDATE_PUBLISHED,
+                    target.question().trim(), hash, target.answer(), target.answerType().name(),
+                    target.categoryId(), String.join(",", target.tags()), target.weight(),
+                    tenantId, faqId);
+        } catch (DuplicateKeyException ex) {
+            throw new BizException(ErrorCode.FAQ_CONFLICT, "回滚后的标准问题与现有条目重复");
+        }
+        if (updated == 0) {
+            throw new BizException(ErrorCode.FAQ_NOT_FOUND);
+        }
+        jdbcTemplate.update(SQL_DELETE_SYNONYM, tenantId, faqId);
+        saveSynonyms(tenantId, faqId, target.synonyms());
+        FaqDoc restored = withSynonyms(tenantId, require(tenantId, faqId));
+        snapshot(tenantId, restored, operator);
+        eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.PUBLISHED));
+        audit(tenantId, "FAQ_ROLLBACK", faqId,
+                "from=" + current.status() + ",version=" + version, operator);
+    }
+
+    public List<FaqVersionService.VersionView> versions(Long tenantId, Long faqId, int limit) {
+        require(tenantId, faqId);
+        return versionService.list(tenantId, faqId, limit);
+    }
+
+    public FaqVersionService.VersionView version(Long tenantId, Long faqId, int version) {
+        require(tenantId, faqId);
+        return versionService.find(tenantId, faqId, version)
+                .orElseThrow(() -> new BizException(ErrorCode.FAQ_NOT_FOUND, "版本不存在：" + version));
+    }
+
+    /** 字段级差异：仅比较内容字段，状态与版本不参与。 */
+    public List<FieldDiff> diff(Long tenantId, Long faqId, int fromVersion, int toVersion) {
+        FaqDoc from = readSnapshot(tenantId, faqId, fromVersion);
+        FaqDoc to = readSnapshot(tenantId, faqId, toVersion);
+        List<FieldDiff> diffs = new ArrayList<>();
+        addDiff(diffs, "question", from.question(), to.question());
+        addDiff(diffs, "answer", from.answer(), to.answer());
+        addDiff(diffs, "answerType", String.valueOf(from.answerType()), String.valueOf(to.answerType()));
+        addDiff(diffs, "categoryId", String.valueOf(from.categoryId()), String.valueOf(to.categoryId()));
+        addDiff(diffs, "tags", String.join(",", from.tags()), String.join(",", to.tags()));
+        addDiff(diffs, "synonyms", String.join(",", from.synonyms()), String.join(",", to.synonyms()));
+        addDiff(diffs, "weight", String.valueOf(from.weight()), String.valueOf(to.weight()));
+        return diffs;
     }
 
     @Transactional
-    public void delete(Long tenantId, Long faqId) {
+    public void delete(Long tenantId, Long faqId, String operator) {
+        FaqDoc doc = find(tenantId, faqId).orElse(null);
         int updated = jdbcTemplate.update(SQL_SOFT_DELETE, tenantId, faqId);
         if (updated == 0) {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.DELETED));
+        audit(tenantId, "FAQ_DELETE", faqId, doc == null ? null : detailOfQuestion(doc.question()), operator);
     }
 
     public Optional<FaqDoc> find(Long tenantId, Long faqId) {
@@ -219,6 +292,132 @@ public class FaqService {
         return PageResult.of(total == null ? 0 : total, safePage, safeSize, records);
     }
 
+    /** 供导入服务使用：按问题指纹查找已有条目。 */
+    public Optional<Long> findIdByQuestion(Long tenantId, String question) {
+        List<Long> ids = jdbcTemplate.queryForList(
+                "SELECT id FROM faq_item WHERE tenant_id = ? AND question_hash = ? AND deleted = 0",
+                Long.class, tenantId, hash(question));
+        return ids.isEmpty() ? Optional.empty() : Optional.of(ids.get(0));
+    }
+
+    public List<String> synonymsOf(Long tenantId, Long faqId) {
+        return jdbcTemplate.queryForList(SQL_SYNONYMS, String.class, tenantId, faqId);
+    }
+
+    private Long insert(FaqCommand command, Long tenantId, String hash, FaqDoc.Status status) {
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        try {
+            jdbcTemplate.update(connection -> {
+                PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
+                ps.setLong(1, tenantId);
+                ps.setString(2, command.question().trim());
+                ps.setString(3, hash);
+                ps.setString(4, command.answer());
+                ps.setString(5, command.answerType().name());
+                if (command.categoryId() == null) {
+                    ps.setNull(6, Types.BIGINT);
+                } else {
+                    ps.setLong(6, command.categoryId());
+                }
+                ps.setString(7, String.join(",", command.tags()));
+                ps.setInt(8, command.weight());
+                ps.setString(9, status.name());
+                return ps;
+            }, keyHolder);
+        } catch (DuplicateKeyException ex) {
+            // 并发下 pre-check 可能同时通过，唯一索引是最终防线
+            throw new BizException(ErrorCode.FAQ_CONFLICT);
+        }
+        Number key = extractKey(keyHolder);
+        if (key == null) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "创建 FAQ 失败：未获取到主键");
+        }
+        return key.longValue();
+    }
+
+    /**
+     * 兼容两种驱动行为：MySQL 返回单键（getKey 可用），H2 可能把带默认值的列一并返回。
+     */
+    private Number extractKey(KeyHolder keyHolder) {
+        try {
+            return keyHolder.getKey();
+        } catch (org.springframework.dao.InvalidDataAccessApiUsageException ex) {
+            java.util.Map<String, Object> keys = keyHolder.getKeys();
+            if (keys == null) {
+                return null;
+            }
+            Object id = keys.get("ID");
+            if (id instanceof Number number) {
+                return number;
+            }
+            return keys.values().stream()
+                    .filter(Number.class::isInstance)
+                    .map(Number.class::cast)
+                    .findFirst()
+                    .orElse(null);
+        }
+    }
+
+    private void snapshot(Long tenantId, FaqDoc doc, String operator) {
+        if (versionService == null || objectMapper == null) {
+            return;
+        }
+        try {
+            versionService.snapshot(tenantId, doc.id(), objectMapper.writeValueAsString(doc), operator);
+        } catch (JsonProcessingException ex) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "版本快照序列化失败");
+        }
+    }
+
+    private FaqDoc readSnapshot(Long tenantId, Long faqId, int version) {
+        FaqVersionService.VersionView view = versionService.find(tenantId, faqId, version)
+                .orElseThrow(() -> new BizException(ErrorCode.FAQ_NOT_FOUND, "版本不存在：" + version));
+        try {
+            return objectMapper.readValue(view.snapshot(), FaqDoc.class);
+        } catch (JsonProcessingException ex) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "版本快照解析失败");
+        }
+    }
+
+    private void checkCategory(Long tenantId, Long categoryId) {
+        if (categoryService != null) {
+            categoryService.checkCategory(tenantId, categoryId);
+        }
+    }
+
+    private FaqDoc withSynonyms(Long tenantId, FaqDoc doc) {
+        return doc.withSynonyms(synonymsOf(tenantId, doc.id()));
+    }
+
+    private void addDiff(List<FieldDiff> diffs, String field, String from, String to) {
+        if (!Objects.equals(from, to)) {
+            diffs.add(new FieldDiff(field, from, to));
+        }
+    }
+
+    private String actionOf(FaqDoc.Status target) {
+        return switch (target) {
+            case PENDING -> "FAQ_SUBMIT";
+            case PUBLISHED -> "FAQ_PUBLISH";
+            case OFFLINE -> "FAQ_OFFLINE";
+            case DRAFT -> "FAQ_REJECT";
+        };
+    }
+
+    private void audit(Long tenantId, String action, Long faqId, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action, "faq:" + faqId, detail,
+                operator == null ? "admin" : operator));
+    }
+
+    /** 审计详情统一格式：只记录问题摘要，避免把整段答案写进日志。 */
+    private String detailOfQuestion(String question) {
+        return question == null ? null : "question=" + abbreviate(question);
+    }
+
+    private String abbreviate(String text) {
+        return text.length() <= 120 ? text : text.substring(0, 120) + "...";
+    }
+
     private void saveSynonyms(Long tenantId, Long faqId, List<String> synonyms) {
         if (synonyms == null || synonyms.isEmpty()) {
             return;
@@ -243,15 +442,6 @@ public class FaqService {
         return exists != null && exists > 0;
     }
 
-    private void requireExists(Long tenantId, Long faqId) {
-        Long exists = jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0",
-                Long.class, tenantId, faqId);
-        if (exists == null || exists == 0) {
-            throw new BizException(ErrorCode.FAQ_NOT_FOUND);
-        }
-    }
-
     /**
      * 问题归一化后取 SHA-256，用于同租户去重。
      * <p>归一化与检索共用 {@link TextNormalizer}，避免全角/空白差异绕过重复校验。</p>
@@ -264,5 +454,13 @@ public class FaqService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 不可用", ex);
         }
+    }
+
+    /**
+     * @param field 字段名
+     * @param from  旧值
+     * @param to    新值
+     */
+    public record FieldDiff(String field, String from, String to) {
     }
 }

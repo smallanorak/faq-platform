@@ -88,7 +88,7 @@ class AdminAuthFilterTest {
     }
 
     private MockHttpServletRequest request(String token, String tenantHeader) {
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/tenant/faq");
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/tenant/faq");
         if (token != null) {
             request.addHeader("X-Admin-Token", token);
         }

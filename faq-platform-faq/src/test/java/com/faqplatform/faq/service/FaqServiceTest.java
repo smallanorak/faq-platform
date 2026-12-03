@@ -1,5 +1,7 @@
 package com.faqplatform.faq.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
@@ -13,17 +15,24 @@ import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * FAQ 维护服务：编辑不改状态、归一化去重、软删释放唯一键、租户配额。
+ * FAQ 维护服务：编辑不改状态、归一化去重、软删释放唯一键、租户配额、状态机、版本与回滚、导入。
  */
 class FaqServiceTest {
 
     private JdbcTemplate jdbcTemplate;
     private FaqService faqService;
+    private FaqImportExportService importExportService;
+    private FaqCategoryService categoryService;
+    private final List<Object> events = new ArrayList<>();
 
     @BeforeEach
     void setUp() throws Exception {
@@ -33,15 +42,17 @@ class FaqServiceTest {
         try (Connection connection = dataSource.getConnection()) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema-h2.sql"));
         }
-        this.faqService = new FaqService(jdbcTemplate, event -> {
-        }, null);
+        this.categoryService = new FaqCategoryService(jdbcTemplate);
+        this.faqService = new FaqService(jdbcTemplate, events::add, null,
+                new FaqVersionService(jdbcTemplate), categoryService, new ObjectMapper());
+        this.importExportService = new FaqImportExportService(faqService);
     }
 
     @Test
     void updateKeepsPublishedStatus() {
         Long id = faqService.create(1L, command("如何申请账号", "原答案", true), null);
 
-        faqService.update(1L, id, command("如何申请账号", "改后答案", false));
+        faqService.update(1L, id, command("如何申请账号", "改后答案", false), null);
 
         FaqDoc updated = faqService.require(1L, id);
         assertEquals(FaqDoc.Status.PUBLISHED, updated.status(), "编辑内容不得改变发布状态");
@@ -52,10 +63,10 @@ class FaqServiceTest {
     void updateIgnoresPublishFlagWhenAlreadyDraft() {
         Long id = faqService.create(1L, command("草稿问题", "答案", false), null);
 
-        faqService.update(1L, id, command("草稿问题", "新答案", true));
+        faqService.update(1L, id, command("草稿问题", "新答案", true), null);
 
         assertEquals(FaqDoc.Status.DRAFT, faqService.require(1L, id).status(),
-                "发布必须走 publish 接口，编辑接口不得越权发布");
+                "发布必须走状态接口，编辑接口不得越权发布");
     }
 
     @Test
@@ -71,7 +82,7 @@ class FaqServiceTest {
     @Test
     void deleteReleasesQuestionHash() {
         Long id = faqService.create(1L, command("如何重置密码", "答案", true), null);
-        faqService.delete(1L, id);
+        faqService.delete(1L, id, null);
 
         Long recreated = faqService.create(1L, command("如何重置密码", "新答案", true), null);
 
@@ -83,8 +94,8 @@ class FaqServiceTest {
     void quotaExceededRejected() {
         DataSource dataSource = jdbcTemplate.getDataSource();
         TenantGuard guard = tenantId -> new TenantGuard.TenantPolicy(tenantId, "demo", 1, 20);
-        FaqService limited = new FaqService(new JdbcTemplate(dataSource), event -> {
-        }, guard);
+        FaqService limited = new FaqService(new JdbcTemplate(dataSource), events::add, guard,
+                new FaqVersionService(jdbcTemplate), categoryService, new ObjectMapper());
 
         limited.create(1L, command("第一个问题", "答案", true), null);
 
@@ -93,8 +104,127 @@ class FaqServiceTest {
         assertEquals(ErrorCode.TENANT_QUOTA_EXCEEDED, ex.errorCode());
     }
 
+    @Test
+    void publishCreatesFirstVersionAndRejectsIllegalTransition() {
+        Long id = faqService.create(1L, command("发布快照", "答案", false), null);
+
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, "tester");
+
+        List<FaqVersionService.VersionView> versions = faqService.versions(1L, id, 10);
+        assertEquals(1, versions.size());
+        assertEquals(1, versions.get(0).version(), "首个快照应为 v1，不出现空缺");
+
+        BizException ex = assertThrows(BizException.class,
+                () -> faqService.transition(1L, id, FaqDoc.Status.PENDING, "tester"));
+        assertEquals(ErrorCode.FAQ_STATUS_INVALID, ex.errorCode());
+    }
+
+    @Test
+    void rollbackRestoresSnapshotContent() {
+        Long id = faqService.create(1L, command("回滚验证", "第一版答案", true), null);
+        faqService.update(1L, id, command("回滚验证", "第二版答案", false), null);
+        faqService.transition(1L, id, FaqDoc.Status.OFFLINE, "tester");
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, "tester");
+        assertEquals("第二版答案", faqService.require(1L, id).answer());
+
+        faqService.rollback(1L, id, 1, "tester");
+
+        FaqDoc restored = faqService.require(1L, id);
+        assertEquals("第一版答案", restored.answer(), "回滚应恢复快照内容");
+        assertEquals(FaqDoc.Status.PUBLISHED, restored.status());
+        assertEquals(3, faqService.versions(1L, id, 10).size(), "回滚本身也产生一个新版本");
+    }
+
+    @Test
+    void diffReportsChangedFields() {
+        Long id = faqService.create(1L, command("差异验证", "版本一", true), null);
+        faqService.update(1L, id, command("差异验证", "版本二", false), null);
+        faqService.transition(1L, id, FaqDoc.Status.OFFLINE, null);
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, null);
+
+        List<FaqService.FieldDiff> diffs = faqService.diff(1L, id, 1, 2);
+
+        assertTrue(diffs.stream().anyMatch(diff -> "answer".equals(diff.field())
+                && "版本一".equals(diff.from()) && "版本二".equals(diff.to())));
+    }
+
+    @Test
+    void categoryMustExistAndCannotBeDeletedWhenInUse() {
+        BizException missing = assertThrows(BizException.class,
+                () -> faqService.create(1L, commandWithCategory("分类校验", 999L), null));
+        assertEquals(ErrorCode.PARAM_INVALID, missing.errorCode());
+
+        Long categoryId = categoryService.create(1L, null, "账号", 0);
+        faqService.create(1L, commandWithCategory("带分类的问题", categoryId), null);
+
+        BizException inUse = assertThrows(BizException.class, () -> categoryService.delete(1L, categoryId));
+        assertTrue(inUse.getMessage().contains("不能删除"));
+    }
+
+    @Test
+    void categoryLoopRejected() {
+        Long root = categoryService.create(1L, null, "根", 0);
+        Long child = categoryService.create(1L, root, "子", 0);
+
+        assertThrows(BizException.class, () -> categoryService.update(1L, root, child, "根", 0));
+    }
+
+    @Test
+    void importDryRunDoesNotPersistAndRealImportCreates() {
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
+                + "\"如何开发票\",\"在财务页面申请\",TEXT,\"财务|发票\",\"开票|发票怎么开\",10,DRAFT\n";
+
+        FaqImportExportService.ImportReport dry = importExportService.importCsv(1L, csv, true, null);
+        assertEquals(1, dry.created());
+        assertTrue(dry.dryRun());
+        assertEquals(0, faqService.countByTenant(1L), "预览模式不得落库");
+
+        FaqImportExportService.ImportReport real = importExportService.importCsv(1L, csv, false, null);
+        assertEquals(1, real.created());
+        assertEquals(0, real.errors().size());
+        assertEquals(1, faqService.countByTenant(1L));
+
+        String exported = importExportService.export(1L);
+        assertTrue(exported.contains("如何开发票"));
+        assertTrue(exported.contains("开票"));
+    }
+
+    @Test
+    void importReportsRowErrorWithoutAbortingOthers() {
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
+                + "\"正常问题\",\"答案\",TEXT,,,0,DRAFT\n"
+                + "\"缺答案问题\",\"\",TEXT,,,0,DRAFT\n";
+
+        FaqImportExportService.ImportReport report = importExportService.importCsv(1L, csv, false, null);
+
+        assertEquals(1, report.created());
+        assertEquals(1, report.errors().size());
+        assertEquals(3, report.errors().get(0).line());
+    }
+
+    @Test
+    void auditEventPublishedOnWrite() {
+        Long id = faqService.create(1L, command("审计验证", "答案", true), null);
+        faqService.update(1L, id, command("审计验证", "新答案", false), "ops");
+        faqService.delete(1L, id, null);
+
+        List<FaqAuditEvent> audits = events.stream()
+                .filter(FaqAuditEvent.class::isInstance)
+                .map(FaqAuditEvent.class::cast)
+                .toList();
+        assertFalse(audits.isEmpty());
+        assertTrue(audits.stream().anyMatch(event -> "FAQ_UPDATE".equals(event.action())));
+        assertTrue(audits.stream().anyMatch(event -> "FAQ_DELETE".equals(event.action())));
+        assertTrue(audits.stream().allMatch(event -> Long.valueOf(1L).equals(event.tenantId())));
+    }
+
     private FaqCommand command(String question, String answer, boolean publish) {
         return new FaqCommand(question, answer, FaqDoc.AnswerType.TEXT, null,
-                java.util.List.of(), java.util.List.of(), 0, publish);
+                List.of(), List.of(), 0, publish);
+    }
+
+    private FaqCommand commandWithCategory(String question, Long categoryId) {
+        return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, categoryId,
+                List.of(), List.of(), 0, true);
     }
 }

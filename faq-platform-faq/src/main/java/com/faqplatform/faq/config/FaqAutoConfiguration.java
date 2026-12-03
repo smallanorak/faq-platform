@@ -1,9 +1,13 @@
 package com.faqplatform.faq.config;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.faq.repository.JdbcFaqStore;
+import com.faqplatform.faq.service.FaqCategoryService;
+import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
+import com.faqplatform.faq.service.FaqVersionService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -38,8 +42,33 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
+    public FaqVersionService faqVersionService(JdbcTemplate jdbcTemplate) {
+        return new FaqVersionService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    public FaqCategoryService faqCategoryService(JdbcTemplate jdbcTemplate) {
+        return new FaqCategoryService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
     public FaqService faqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher,
-                                 ObjectProvider<TenantGuard> tenantGuard) {
-        return new FaqService(jdbcTemplate, eventPublisher, tenantGuard.getIfAvailable());
+                                 ObjectProvider<TenantGuard> tenantGuard,
+                                 FaqVersionService faqVersionService,
+                                 FaqCategoryService faqCategoryService,
+                                 ObjectProvider<ObjectMapper> objectMapper) {
+        return new FaqService(jdbcTemplate, eventPublisher, tenantGuard.getIfAvailable(),
+                faqVersionService, faqCategoryService, objectMapper.getIfAvailable());
+    }
+
+    @Bean
+    @ConditionalOnBean(FaqService.class)
+    @ConditionalOnMissingBean
+    public FaqImportExportService faqImportExportService(FaqService faqService) {
+        return new FaqImportExportService(faqService);
     }
 }

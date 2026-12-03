@@ -22,6 +22,7 @@ public enum ErrorCode {
 
     FAQ_NOT_FOUND("FAQ404", "FAQ 不存在"),
     FAQ_CONFLICT("FAQ409", "同租户下已存在相同问题"),
+    FAQ_STATUS_INVALID("FAQ409S", "当前状态不允许该操作"),
 
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
     IMPORT_FAILED("IMPORT400", "导入失败");

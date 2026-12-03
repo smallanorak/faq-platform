@@ -20,7 +20,7 @@ public final class ErrorCodeStatus {
             case TENANT_QUOTA_EXCEEDED, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
             case AUTH_SIGN_INVALID, AUTH_TIMESTAMP_EXPIRED, AUTH_NONCE_REPLAY -> HttpStatus.UNAUTHORIZED;
             case FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
-            case FAQ_CONFLICT -> HttpStatus.CONFLICT;
+            case FAQ_CONFLICT, FAQ_STATUS_INVALID -> HttpStatus.CONFLICT;
             case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

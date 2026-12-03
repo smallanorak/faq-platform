@@ -28,6 +28,15 @@ spring:
   jackson:
     default-property-inclusion: non_null
 
+# 接口契约：/v3/api-docs 与 /swagger-ui.html。生产环境建议 api-docs.enabled=false
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+    operations-sorter: method
+  default-produces-media-type: application/json
+
 faq:
   # 运行模式：LITE / STANDARD / RAG。当前骨架只装配了 Lite 所需插件。
   mode: ${FAQ_MODE:lite}

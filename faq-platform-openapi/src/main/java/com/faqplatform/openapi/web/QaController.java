@@ -46,7 +46,8 @@ public class QaController {
         TenantInfo info = requireTenant();
         String traceId = request.traceId() == null || request.traceId().isBlank()
                 ? info.traceId() : request.traceId();
-        eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId,
+        Long faqId = request.faqId();
+        eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId, faqId,
                 Boolean.TRUE.equals(request.useful()), request.remark()));
         return ApiResponse.<Void>ok(null);
     }

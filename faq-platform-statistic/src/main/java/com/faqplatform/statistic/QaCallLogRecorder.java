@@ -21,7 +21,7 @@ public class QaCallLogRecorder {
             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_FEEDBACK = "INSERT INTO faq_feedback "
-            + "(tenant_id, trace_id, useful, remark) VALUES (?, ?, ?, ?)";
+            + "(tenant_id, trace_id, faq_id, useful, remark) VALUES (?, ?, ?, ?, ?)";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -52,7 +52,7 @@ public class QaCallLogRecorder {
     @EventListener
     public void onFeedback(FeedbackEvent event) {
         try {
-            jdbcTemplate.update(SQL_FEEDBACK, event.tenantId(), event.traceId(),
+            jdbcTemplate.update(SQL_FEEDBACK, event.tenantId(), event.traceId(), event.faqId(),
                     event.useful() ? 1 : 0, truncate(event.remark(), 500));
         } catch (RuntimeException ex) {
             log.warn("[tenant={}][trace={}] 反馈写入失败：{}", event.tenantId(), event.traceId(), ex.getMessage());

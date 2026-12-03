@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotNull;
  */
 public record FeedbackRequest(
         String traceId,
+        Long faqId,
         @NotNull(message = "不能为空") Boolean useful,
         String remark) {
 }
