@@ -26,7 +26,7 @@ public class AppCredentialStore implements AppCredentialResolver {
 
     private static final Logger log = LoggerFactory.getLogger(AppCredentialStore.class);
 
-    private static final String SQL_FIND = "SELECT tenant_id, app_secret, app_secret_cipher, status "
+    private static final String SQL_FIND = "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at "
             + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
 
     private final JdbcTemplate jdbc;
@@ -66,12 +66,13 @@ public class AppCredentialStore implements AppCredentialResolver {
         DbResult result = loadFromDb(key);
         switch (result.status()) {
             case OK -> {
-                cache.put(key, new CacheEntry(Optional.of(result.credential()), now + cacheTtlMillis));
+                cache.put(key, new CacheEntry(Optional.of(result.credential()),
+                        cacheExpireAt(now, result.expiresAtMillis())));
                 return Optional.of(result.credential());
             }
             case DISABLED -> {
                 // 表里明确停用：不回落配置，否则配置里的同名 appId 会把停用状态覆盖掉
-                cache.put(key, new CacheEntry(Optional.empty(), now + cacheTtlMillis));
+                cache.put(key, new CacheEntry(Optional.empty(), cacheExpireAt(now, result.expiresAtMillis())));
                 return Optional.empty();
             }
             case MISS -> {
@@ -122,7 +123,40 @@ public class AppCredentialStore implements AppCredentialResolver {
         if (secret == null) {
             return DbResult.disabled();
         }
-        return DbResult.ok(new OpenApiProperties.AppCredential(appId, secret, tenantIdNumber.longValue()));
+        long expiresAtMillis = expiresAtMillis(row.get("expires_at"));
+        if (expiresAtMillis > 0 && expiresAtMillis <= System.currentTimeMillis()) {
+            log.info("tenant_app.app_id={} 的凭据已过期，视为不可用", appId);
+            return DbResult.disabled();
+        }
+        return DbResult.ok(new OpenApiProperties.AppCredential(appId, secret, tenantIdNumber.longValue(),
+                toInt(row.get("max_qps"))), expiresAtMillis);
+    }
+
+    /**
+     * 缓存到期时刻：受缓存 TTL 与凭据过期时间两者更早的那个约束，
+     * 避免凭据到期后还被缓存"续命"一个完整 TTL。
+     */
+    private long cacheExpireAt(long now, long credentialExpiresAtMillis) {
+        long byTtl = now + cacheTtlMillis;
+        return credentialExpiresAtMillis > 0 ? Math.min(byTtl, credentialExpiresAtMillis) : byTtl;
+    }
+
+    /** MySQL 的 {@code DATETIME} 经 Connector/J 出来是 {@link java.time.LocalDateTime}，H2 才是 Timestamp。 */
+    private static long expiresAtMillis(Object value) {
+        if (value instanceof java.sql.Timestamp timestamp) {
+            return timestamp.toInstant().toEpochMilli();
+        }
+        if (value instanceof java.time.LocalDateTime localDateTime) {
+            return localDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+        }
+        if (value instanceof java.util.Date date) {
+            return date.toInstant().toEpochMilli();
+        }
+        return 0L;
+    }
+
+    private static int toInt(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
     }
 
     /**
@@ -164,21 +198,22 @@ public class AppCredentialStore implements AppCredentialResolver {
     }
 
     /**
-     * @param status     表内状态
-     * @param credential 仅 {@link Status#OK} 时有值
+     * @param status          表内状态
+     * @param credential      仅 {@link Status#OK} 时有值
+     * @param expiresAtMillis 凭据过期时间戳（毫秒），0 表示永不过期
      */
-    private record DbResult(Status status, OpenApiProperties.AppCredential credential) {
+    private record DbResult(Status status, OpenApiProperties.AppCredential credential, long expiresAtMillis) {
 
-        static DbResult ok(OpenApiProperties.AppCredential credential) {
-            return new DbResult(Status.OK, credential);
+        static DbResult ok(OpenApiProperties.AppCredential credential, long expiresAtMillis) {
+            return new DbResult(Status.OK, credential, expiresAtMillis);
         }
 
         static DbResult disabled() {
-            return new DbResult(Status.DISABLED, null);
+            return new DbResult(Status.DISABLED, null, 0L);
         }
 
         static DbResult miss() {
-            return new DbResult(Status.MISS, null);
+            return new DbResult(Status.MISS, null, 0L);
         }
     }
 

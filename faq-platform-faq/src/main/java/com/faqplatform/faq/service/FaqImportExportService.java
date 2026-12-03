@@ -13,8 +13,10 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -22,8 +24,9 @@ import java.util.Set;
  * <p>导入支持 dry-run 预览与逐行错误收集：单行失败不影响其他行；
  * 已存在的问题按内容更新（不改变发布状态），新问题落为草稿或按 status 列发布。</p>
  * <p><b>事务口径</b>：本方法不开整批事务，每行由 {@link FaqService} 的写方法独立提交。
- * 这样失败的行走错误清单、成功的行已在库里，报告与库永远一致；代价是 5000 行约 2 万次往返。
- * 整批事务下只要一行异常回滚，报告里的"已导入 N 条"就会与库对不上。</p>
+ * 这样失败的行走错误清单、成功的行已在库里，报告与库永远一致。
+ * 查重改为导入前一次批量预取（原 N 次查询压成 1 次），但写入仍是逐行——
+ * 绕开 {@link FaqService} 自写批量插入会丢掉审计、事件与索引刷新，不值得。</p>
  * <p>CSV 约定：首行为表头，字段可用双引号包裹；tags / synonyms 内部用竖线分隔。</p>
  */
 public class FaqImportExportService {
@@ -95,6 +98,9 @@ public class FaqImportExportService {
         int skipped = 0;
         List<RowError> errors = new ArrayList<>();
 
+        // 先把本批能解析出的问题收集起来，一次查出已存在的 id（把 N 次查重压成 1 次）
+        Map<String, Long> known = faqService.idsByQuestion(tenantId, collectQuestions(rows));
+
         for (int i = 0; i < rows.size(); i++) {
             int lineNo = i + 2;
             String raw = rows.get(i);
@@ -129,18 +135,19 @@ public class FaqImportExportService {
                 boolean publish = parsePublish(cell(cells, 6));
                 FaqCommand command = new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
 
-                var existing = faqService.findIdByQuestion(tenantId, question);
-                if (existing.isPresent()) {
+                Long existingId = known.get(question);
+                if (existingId != null) {
                     if (dryRun) {
                         skipped++;
                     } else {
-                        faqService.update(tenantId, existing.get(), command, operator);
+                        faqService.update(tenantId, existingId, command, operator);
                         updated++;
                     }
                 } else if (dryRun) {
                     created++;
                 } else {
-                    faqService.create(tenantId, command, operator);
+                    // 记回 known：同一文件里重复出现的问题，第二次起走更新，避免撞唯一约束
+                    known.put(question, faqService.create(tenantId, command, operator));
                     created++;
                 }
             } catch (BizException ex) {
@@ -162,6 +169,33 @@ public class FaqImportExportService {
                     operator == null ? "admin" : operator));
         }
         return new ImportReport(rows.size(), created, updated, skipped, dryRun, errors);
+    }
+
+    /**
+     * 宽松解析每行第一列，只收集能拿到的问题文本用于批量查重；
+     * 解析失败或问题为空的行走主循环里的原有错误分支，这里静默跳过。
+     */
+    private List<String> collectQuestions(List<String> rows) {
+        List<String> questions = new ArrayList<>(rows.size());
+        for (String raw : rows) {
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            List<String> cells;
+            try {
+                cells = parseCsv(raw);
+            } catch (RuntimeException ex) {
+                continue;
+            }
+            if (cells.isEmpty()) {
+                continue;
+            }
+            String question = cell(cells, 0);
+            if (question != null && !question.isBlank()) {
+                questions.add(question);
+            }
+        }
+        return questions;
     }
 
     /**

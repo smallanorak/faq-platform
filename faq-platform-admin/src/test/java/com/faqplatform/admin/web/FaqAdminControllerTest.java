@@ -98,10 +98,17 @@ class FaqAdminControllerTest {
 
     @Test
     void pagePassesTenantAndFiltersThrough() {
-        ApiResponse<?> response = controller.page(2, 50, "PUBLISHED");
+        ApiResponse<?> response = controller.page(2, 50, "PUBLISHED", "退款", 3L);
 
-        verify(faqService).page(7L, "PUBLISHED", 2, 50);
+        verify(faqService).page(7L, "PUBLISHED", "退款", 3L, 2, 50);
         assertNull(response.data(), "未 stub 时透传 service 返回（null），Controller 不额外加工");
+    }
+
+    @Test
+    void pageToleratesMissingOptionalFilters() {
+        controller.page(1, 20, null, null, null);
+
+        verify(faqService).page(7L, null, null, null, 1, 20);
     }
 
     @Test

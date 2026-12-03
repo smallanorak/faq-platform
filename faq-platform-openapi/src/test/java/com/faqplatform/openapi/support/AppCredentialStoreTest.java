@@ -4,7 +4,10 @@ import com.faqplatform.openapi.config.OpenApiProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -31,7 +34,7 @@ class AppCredentialStoreTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
 
     private final OpenApiProperties properties = new OpenApiProperties(
-            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L)),
+            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L, 0)),
             300, Duration.ofMinutes(5), 20, "memory",
             "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
 
@@ -103,6 +106,47 @@ class AppCredentialStoreTest {
         store.invalidate("db-app");
         store.resolve("db-app");
         verify(jdbc, times(2)).queryForList(anyString(), eq("db-app"));
+    }
+
+    @Test
+    void appLevelQpsIsLoaded() {
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("max_qps", 7);
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+
+        Optional<OpenApiProperties.AppCredential> found = store(cipher).resolve("db-app");
+
+        assertTrue(found.isPresent());
+        assertEquals(7, found.get().maxQps(), "应用级配额要能透传给限流过滤器");
+    }
+
+    @Test
+    void expiredCredentialIsUnavailable() {
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("expires_at", Timestamp.from(Instant.now().minusSeconds(60)));
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+
+        assertTrue(store(cipher).resolve("db-app").isEmpty(), "过期凭据必须按不可用处理，且不能回落配置");
+    }
+
+    @Test
+    void futureExpiryKeepsCredentialUsable() {
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("expires_at", Timestamp.from(Instant.now().plusSeconds(3600)));
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+
+        assertTrue(store(cipher).resolve("db-app").isPresent());
+    }
+
+    @Test
+    void expiredCredentialAsLocalDateTimeIsUnavailable() {
+        // MySQL Connector/J 对 DATETIME 返回 LocalDateTime，不是 Timestamp
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("expires_at", LocalDateTime.now().minusMinutes(1));
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+
+        assertTrue(store(cipher).resolve("db-app").isEmpty(),
+                "真实 MySQL 驱动返回 LocalDateTime 时也必须判定过期");
     }
 
     private AppCredentialStore store(AppSecretCipher cipherOrNull) {

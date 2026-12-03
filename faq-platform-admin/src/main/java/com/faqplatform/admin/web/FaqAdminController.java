@@ -53,12 +53,15 @@ public class FaqAdminController {
         this.importExportService = importExportService;
     }
 
-    @Operation(summary = "分页查询 FAQ", description = "status 为空表示不过滤；非法枚举返回 400")
+    @Operation(summary = "分页查询 FAQ",
+            description = "status / keyword / categoryId 均为可选，可组合；keyword 同时匹配问题与答案；非法枚举返回 400")
     @GetMapping
     public ApiResponse<PageResult<FaqDoc>> page(@RequestParam(defaultValue = "1") int page,
                                                 @RequestParam(defaultValue = "20") int size,
-                                                @RequestParam(required = false) String status) {
-        return ApiResponse.ok(faqService.page(TenantContext.requireTenantId(), status, page, size));
+                                                @RequestParam(required = false) String status,
+                                                @RequestParam(required = false) String keyword,
+                                                @RequestParam(required = false) Long categoryId) {
+        return ApiResponse.ok(faqService.page(TenantContext.requireTenantId(), status, keyword, categoryId, page, size));
     }
 
     @Operation(summary = "查询单条 FAQ（含同义词）")

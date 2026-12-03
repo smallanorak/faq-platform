@@ -47,10 +47,14 @@ public record OpenApiProperties(
     /**
      * 接入应用凭据。
      *
+     * <p>只保留一个构造器：Spring Boot 对 record 的配置绑定靠"唯一构造器"识别，
+     * 多加一个简写构造器会让 {@code faq.openapi.apps} 绑不上（<em>left unbound</em>）。</p>
+     *
      * @param appId     应用标识
      * @param appSecret 签名密钥（禁止写入日志）
      * @param tenantId  绑定的租户，租户身份只认这里，不认请求头
+     * @param maxQps    应用级 QPS 上限，0 表示不覆盖（走租户配额与默认值）
      */
-    public record AppCredential(String appId, String appSecret, Long tenantId) {
+    public record AppCredential(String appId, String appSecret, Long tenantId, int maxQps) {
     }
 }

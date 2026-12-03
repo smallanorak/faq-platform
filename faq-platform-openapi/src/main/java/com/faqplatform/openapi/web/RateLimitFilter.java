@@ -9,6 +9,7 @@ import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
+import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -24,7 +25,9 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * 开放接口限流过滤器（order=15，晚于签名过滤器）。
- * <p>限流维度为「租户 + 应用」，配额取自 tenant 表 {@code max_qps}；取不到时用配置默认值。</p>
+ * <p>配额优先级：应用级 {@code tenant_app.max_qps} &gt; 租户 {@code tenant.max_qps} &gt; 配置默认值。
+ * 应用级为 0 表示不覆盖，因此历史数据与配置文件凭据的行为完全不变。</p>
+ * <p>每个请求会解析一次凭据（缓存命中时只是一次 Map 读取），换来"改配额无需等待缓存重建"。</p>
  */
 public class RateLimitFilter extends OncePerRequestFilter {
 
@@ -34,13 +37,22 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private final TenantRateLimiter rateLimiter;
     private final TenantGuard tenantGuard;
     private final ObjectMapper objectMapper;
+    /** 可为 null：无数据源时只能按租户/默认配额限流。 */
+    private final AppCredentialResolver credentialResolver;
 
     public RateLimitFilter(OpenApiProperties properties, TenantRateLimiter rateLimiter,
                            TenantGuard tenantGuard, ObjectMapper objectMapper) {
+        this(properties, rateLimiter, tenantGuard, objectMapper, null);
+    }
+
+    public RateLimitFilter(OpenApiProperties properties, TenantRateLimiter rateLimiter,
+                           TenantGuard tenantGuard, ObjectMapper objectMapper,
+                           AppCredentialResolver credentialResolver) {
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.tenantGuard = tenantGuard;
         this.objectMapper = objectMapper;
+        this.credentialResolver = credentialResolver;
     }
 
     @Override
@@ -60,7 +72,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         int qps;
         try {
-            qps = resolveQps(info.tenantId());
+            qps = resolveQps(info.tenantId(), info.appId());
         } catch (BizException ex) {
             writeError(response, ex.errorCode(), ex.getMessage());
             return;
@@ -76,7 +88,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private int resolveQps(Long tenantId) {
+    private int resolveQps(Long tenantId, String appId) {
+        int appQps = appQps(appId);
+        if (appQps > 0) {
+            return appQps;
+        }
         int qps = properties.defaultQps();
         if (tenantGuard != null) {
             int tenantQps = tenantGuard.requireActive(tenantId).maxQps();
@@ -85,6 +101,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
             }
         }
         return qps <= 0 ? properties.defaultQps() : qps;
+    }
+
+    /** 应用级配额；解析失败或未配置（0）都退回租户/默认配额，不影响主链路。 */
+    private int appQps(String appId) {
+        if (credentialResolver == null || appId == null || appId.isBlank()) {
+            return 0;
+        }
+        try {
+            return credentialResolver.resolve(appId)
+                    .map(OpenApiProperties.AppCredential::maxQps)
+                    .orElse(0);
+        } catch (RuntimeException ex) {
+            log.debug("读取应用配额失败，回退租户配额：appId={}, cause={}", appId, ex.toString());
+            return 0;
+        }
     }
 
     private void writeError(HttpServletResponse response, ErrorCode code, String message) throws IOException {

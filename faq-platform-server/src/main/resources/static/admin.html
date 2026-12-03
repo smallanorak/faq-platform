@@ -291,7 +291,10 @@
           <option value="50">50 条/页</option>
           <option value="100">100 条/页</option>
         </select>
-        <input id="faq-filter" placeholder="在当前页内过滤问题" style="width:220px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <select id="faq-cat">
+          <option value="">全部分类</option>
+        </select>
+        <input id="faq-filter" placeholder="搜索问题或答案，回车生效" style="width:220px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
         <div class="right">
           <button class="btn" id="btn-refresh-faq">刷新</button>
           <button class="btn" id="btn-export">导出 CSV</button>
@@ -420,7 +423,7 @@
     adminToken: '',
     platformToken: '',
     tab: 'faq',
-    faq: { page: 1, size: 20, status: '', total: 0, rows: [] },
+    faq: { page: 1, size: 20, status: '', keyword: '', categoryId: '', total: 0, rows: [] },
     cats: [],
     catMap: {}
   };
@@ -541,10 +544,28 @@
       S.cats = list || [];
       S.catMap = {};
       S.cats.forEach(function (c) { S.catMap[c.id] = c.name; });
+      fillCatFilter();
     } catch (e) {
       // 分类拉不到不影响主流程
       S.cats = []; S.catMap = {};
+      fillCatFilter();
     }
+  }
+
+  /** 把分类选项灌进筛选下拉，保持当前选中值。 */
+  function fillCatFilter() {
+    var sel = $('#faq-cat');
+    var keep = sel.value;
+    clear(sel);
+    var none = make('option', null, '全部分类');
+    none.value = '';
+    sel.appendChild(none);
+    S.cats.forEach(function (c) {
+      var o = make('option', null, c.name);
+      o.value = String(c.id);
+      sel.appendChild(o);
+    });
+    sel.value = keep;
   }
 
   async function loadFaq() {
@@ -552,8 +573,10 @@
     clear(box);
     box.appendChild(make('div', 'loading', '加载中…'));
     try {
-      var q = '?page=' + S.faq.page + '&size=' + S.faq.size +
-        (S.faq.status ? '&status=' + encodeURIComponent(S.faq.status) : '');
+      var q = '?page=' + S.faq.page + '&size=' + S.faq.size;
+      if (S.faq.status) q += '&status=' + encodeURIComponent(S.faq.status);
+      if (S.faq.keyword) q += '&keyword=' + encodeURIComponent(S.faq.keyword);
+      if (S.faq.categoryId) q += '&categoryId=' + encodeURIComponent(S.faq.categoryId);
       var data = await api('/api/v1/tenant/faq' + q);
       S.faq.total = data.total;
       S.faq.rows = data.records || [];
@@ -569,16 +592,11 @@
     var box = $('#faq-body');
     clear(box);
     var rows = S.faq.rows;
-    var keyword = ($('#faq-filter').value || '').trim().toLowerCase();
-    if (keyword) {
-      rows = rows.filter(function (r) {
-        return (r.question || '').toLowerCase().indexOf(keyword) >= 0;
-      });
-    }
+    var filtered = !!(S.faq.keyword || S.faq.status || S.faq.categoryId);
 
     if (!rows.length) {
       box.appendChild(make('div', 'empty',
-        S.faq.rows.length ? '当前页没有匹配「' + keyword + '」的记录' : '还没有 FAQ，点右上角新建'));
+        filtered ? '没有符合条件的 FAQ，换个条件或清空筛选' : '还没有 FAQ，点右上角新建'));
     } else {
       var table = make('table');
       var thead = make('thead');
@@ -980,7 +998,7 @@
     var table = make('table');
     var thead = make('thead');
     var trh = make('tr');
-    ['appId', '租户', '名称', '状态', '密钥', '来源', '最近轮换', '操作'].forEach(function (h) {
+    ['appId', '租户', '名称', '状态', '配额', '到期', '密钥', '来源', '最近轮换', '操作'].forEach(function (h) {
       trh.appendChild(make('th', null, h));
     });
     thead.appendChild(trh);
@@ -995,6 +1013,10 @@
       var tdStatus = make('td');
       tdStatus.appendChild(make('span', 'badge ' + row.status, row.status === 'ENABLED' ? '启用' : '停用'));
       tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'muted', row.maxQps > 0 ? row.maxQps + '/s' : '跟随租户'));
+      var expired = row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now();
+      tr.appendChild(make('td', expired ? 'muted' : 'muted',
+        row.expiresAt ? (fmtTime(row.expiresAt) + (expired ? '（已过期）' : '')) : '永久'));
       tr.appendChild(make('td', 'mono muted', row.secretMasked || '—'));
       var tdSource = make('td');
       tdSource.appendChild(make('span', 'badge ' + row.source, row.source));
@@ -1007,6 +1029,7 @@
       }));
       acts.appendChild(actionButton('轮换密钥', function () { rotateApp(row); }));
       if (row.source === 'DB') {
+        acts.appendChild(actionButton('配额/到期', function () { editAppLimits(row); }));
         acts.appendChild(actionButton('删除', function () { deleteApp(row); }, true));
       }
       acts.appendChild(actionButton('失效缓存', function () { invalidateApp(row); }));
@@ -1078,6 +1101,13 @@
     var inName = mkField('应用名称', make('input'), '便于识别的中文名，可留空');
     inName.placeholder = 'CRM 门户';
 
+    var inQps = mkField('应用级 QPS（可选）', make('input'), '留空或 0 表示跟随租户配额');
+    inQps.type = 'number';
+    inQps.min = '0';
+
+    var inExpire = mkField('凭据到期时间（可选）', make('input'), '留空表示永不过期；到期后该应用签名请求直接 401');
+    inExpire.type = 'datetime-local';
+
     var secretWrap = make('div', 'field');
     secretWrap.appendChild(make('label', null, '签名密钥'));
     var secRow = make('div');
@@ -1123,7 +1153,12 @@
       try {
         await api('/api/v1/platform/app', {
           method: 'POST',
-          body: { appId: appId, tenantId: tenantId, name: inName.value.trim() || null, secret: secret, enabled: chk.checked }
+          body: {
+            appId: appId, tenantId: tenantId, name: inName.value.trim() || null,
+            secret: secret, enabled: chk.checked,
+            maxQps: inQps.value === '' ? null : Number(inQps.value),
+            expiresAt: inExpire.value ? new Date(inExpire.value).toISOString() : null
+          }
         });
         m.close();
         showSecretOnce('凭据已签发', appId, secret);
@@ -1151,6 +1186,73 @@
     } catch (e) {
       toast(e.message, 'err');
     }
+  }
+
+  /** 把 ISO 时间转成 datetime-local 需要的本地格式（yyyy-MM-ddTHH:mm）。 */
+  function toLocalInput(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) +
+      'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+
+  function editAppLimits(row) {
+    var m = openModal('配额与到期 · ' + row.appId, { size: 'sm' });
+
+    var qWrap = make('div', 'field');
+    qWrap.appendChild(make('label', null, '应用级 QPS'));
+    var inQ = make('input');
+    inQ.type = 'number';
+    inQ.min = '0';
+    inQ.value = String(row.maxQps || 0);
+    qWrap.appendChild(inQ);
+    qWrap.appendChild(make('div', 'tip', '0 表示跟随租户配额；填正数则只对该应用生效'));
+    m.body.appendChild(qWrap);
+
+    var eWrap = make('div', 'field');
+    eWrap.appendChild(make('label', null, '到期时间'));
+    var inE = make('input');
+    inE.type = 'datetime-local';
+    if (row.expiresAt) inE.value = toLocalInput(row.expiresAt);
+    eWrap.appendChild(inE);
+    eWrap.appendChild(make('div', 'tip', '到期后该应用的签名请求直接 401；留空且不勾选清除表示保持原值'));
+    m.body.appendChild(eWrap);
+
+    var clearWrap = make('div', 'check');
+    var chkClear = make('input');
+    chkClear.type = 'checkbox';
+    clearWrap.appendChild(chkClear);
+    clearWrap.appendChild(make('span', null, '清空到期时间（永不过期）'));
+    var cw = make('div', 'field');
+    cw.appendChild(clearWrap);
+    m.body.appendChild(cw);
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '保存');
+    m.foot.appendChild(cancel);
+    m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var body = { maxQps: inQ.value === '' ? 0 : Number(inQ.value) };
+      if (chkClear.checked) {
+        body.clearExpiresAt = true;
+      } else if (inE.value) {
+        body.expiresAt = new Date(inE.value).toISOString();
+      }
+      ok.disabled = true;
+      try {
+        await api('/api/v1/platform/app/' + encodeURIComponent(row.appId), { method: 'PUT', body: body });
+        await api('/api/v1/platform/app/' + encodeURIComponent(row.appId) + '/invalidate', { method: 'POST', body: {} });
+        m.close();
+        toast('已更新', 'ok');
+        loadApps();
+      } catch (e) {
+        toast(e.message, 'err');
+        ok.disabled = false;
+      }
+    };
   }
 
   function rotateApp(row) {
@@ -1228,7 +1330,29 @@
     S.faq.page = 1;
     loadFaq();
   };
-  $('#faq-filter').oninput = function () { renderFaq(); };
+  var filterTimer = null;
+  $('#faq-filter').oninput = function () {
+    var value = this.value.trim();
+    if (filterTimer) clearTimeout(filterTimer);
+    filterTimer = setTimeout(function () {
+      S.faq.keyword = value;
+      S.faq.page = 1;
+      loadFaq();
+    }, 400);
+  };
+  $('#faq-filter').onkeydown = function (e) {
+    if (e.key === 'Enter') {
+      if (filterTimer) clearTimeout(filterTimer);
+      S.faq.keyword = this.value.trim();
+      S.faq.page = 1;
+      loadFaq();
+    }
+  };
+  $('#faq-cat').onchange = function () {
+    S.faq.categoryId = this.value;
+    S.faq.page = 1;
+    loadFaq();
+  };
   $('#btn-refresh-faq').onclick = function () { loadFaq(); };
   $('#btn-new-faq').onclick = function () { openFaqEditor(null); };
   $('#btn-export').onclick = exportCsv;

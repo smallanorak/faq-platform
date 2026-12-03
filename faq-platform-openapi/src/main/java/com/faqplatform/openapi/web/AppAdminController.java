@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -47,22 +48,26 @@ public class AppAdminController {
         return ApiResponse.ok(appCredentialService.list());
     }
 
-    @Operation(summary = "签发接入凭据", description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码")
+    @Operation(summary = "签发接入凭据",
+            description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间")
     @PostMapping
     public ApiResponse<AppCredentialService.AppView> create(@Valid @RequestBody CreateRequest request) {
         return ApiResponse.ok(appCredentialService.create(new AppCredentialService.CreateCommand(
                         request.appId(), request.tenantId(), request.name(), request.secret(),
-                        request.enabled() == null || request.enabled()),
+                        request.enabled() == null || request.enabled(),
+                        request.maxQps(), request.expiresAt()),
                 operator()));
     }
 
-    @Operation(summary = "修改应用或轮换密钥", description = "appSecret 非空即轮换；appId 不可改")
+    @Operation(summary = "修改应用或轮换密钥",
+            description = "appSecret 非空即轮换；appId 不可改；maxQps 传 0 取消应用级覆盖；clearExpiresAt=true 清空过期时间")
     @PutMapping("/{appId}")
     public ApiResponse<AppCredentialService.AppView> update(@PathVariable String appId,
                                                             @Valid @RequestBody UpdateRequest request) {
         return ApiResponse.ok(appCredentialService.update(appId,
                 new AppCredentialService.UpdateCommand(request.tenantId(), request.name(),
-                        request.enabled(), request.secret()),
+                        request.enabled(), request.secret(),
+                        request.maxQps(), request.expiresAt(), request.clearExpiresAt()),
                 operator()));
     }
 
@@ -88,22 +93,39 @@ public class AppAdminController {
     }
 
     /**
-     * @param appId    应用标识，小写字母/数字/中划线，2-64 位
-     * @param tenantId 绑定租户
-     * @param name     应用名称，可空
-     * @param secret   签名密钥明文，≥16 位
-     * @param enabled  是否立即启用，缺省 true
+     * @param appId     应用标识，小写字母/数字/中划线，2-64 位
+     * @param tenantId  绑定租户
+     * @param name      应用名称，可空
+     * @param secret    签名密钥明文，≥16 位
+     * @param enabled   是否立即启用，缺省 true
+     * @param maxQps    应用级 QPS 上限，0 或不传表示跟随租户配额
+     * @param expiresAt 凭据过期时间（ISO-8601），不传表示永不过期
      */
     public record CreateRequest(@NotBlank String appId, @NotNull Long tenantId, String name,
-                                @NotBlank @Size(min = 16) String secret, Boolean enabled) {
+                                @NotBlank @Size(min = 16) String secret, Boolean enabled,
+                                Integer maxQps, Instant expiresAt) {
+
+        /** 不带配额与过期时间的简写。 */
+        public CreateRequest(String appId, Long tenantId, String name, String secret, Boolean enabled) {
+            this(appId, tenantId, name, secret, enabled, null, null);
+        }
     }
 
     /**
-     * @param tenantId 新租户，null 不改
-     * @param name     新名称，null 不改
-     * @param enabled  启停，null 不改
-     * @param secret   新密钥，null/空不轮换
+     * @param tenantId       新租户，null 不改
+     * @param name           新名称，null 不改
+     * @param enabled        启停，null 不改
+     * @param secret         新密钥，null/空不轮换
+     * @param maxQps         应用级 QPS 上限，null 不改，0 取消覆盖
+     * @param expiresAt      新过期时间，null 不改
+     * @param clearExpiresAt true 表示清成永不过期
      */
-    public record UpdateRequest(Long tenantId, String name, Boolean enabled, String secret) {
+    public record UpdateRequest(Long tenantId, String name, Boolean enabled, String secret,
+                                Integer maxQps, Instant expiresAt, Boolean clearExpiresAt) {
+
+        /** 只改元信息或轮换密钥的简写。 */
+        public UpdateRequest(Long tenantId, String name, Boolean enabled, String secret) {
+            this(tenantId, name, enabled, secret, null, null, null);
+        }
     }
 }

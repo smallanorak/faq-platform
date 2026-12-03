@@ -14,6 +14,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,15 +39,17 @@ public class AppCredentialService {
 
     private static final int MIN_SECRET_LENGTH = 16;
 
-    private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, app_secret, "
-            + "app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app WHERE deleted = 0 ORDER BY id";
+    private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, max_qps, expires_at, "
+            + "app_secret, app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app "
+            + "WHERE deleted = 0 ORDER BY id";
 
     private static final String SQL_FIND = "SELECT id FROM tenant_app WHERE app_id = ? AND deleted = 0";
 
     private static final String SQL_INSERT = "INSERT INTO tenant_app (tenant_id, app_id, app_secret_cipher, "
-            + "name, status, secret_rotated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))";
+            + "name, status, max_qps, expires_at, secret_rotated_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP(3))";
 
-    private static final String SQL_UPDATE = "UPDATE tenant_app SET tenant_id = ?, name = ?, status = ? WHERE app_id = ? AND deleted = 0";
+    private static final String SQL_UPDATE = "UPDATE tenant_app SET tenant_id = ?, name = ?, status = ?, "
+            + "max_qps = ?, expires_at = ? WHERE app_id = ? AND deleted = 0";
 
     private static final String SQL_ROTATE = "UPDATE tenant_app SET app_secret_cipher = ?, app_secret = NULL, "
             + "secret_rotated_at = CURRENT_TIMESTAMP(3) WHERE app_id = ? AND deleted = 0";
@@ -86,11 +90,13 @@ public class AppCredentialService {
                     row.get("status") == null ? null : row.get("status").toString(),
                     maskedSecret(row),
                     "DB",
-                    toInstant(row.get("secret_rotated_at"))));
+                    toInstant(row.get("secret_rotated_at")),
+                    toInt(row.get("max_qps")),
+                    toInstant(row.get("expires_at"))));
         }
         for (OpenApiProperties.AppCredential app : properties.apps()) {
             merged.putIfAbsent(app.appId(), new AppView(app.appId(), app.tenantId(), null, "ENABLED",
-                    mask(app.appSecret()), "CONFIG", null));
+                    mask(app.appSecret()), "CONFIG", null, app.maxQps(), null));
         }
         return new ArrayList<>(merged.values());
     }
@@ -107,11 +113,15 @@ public class AppCredentialService {
             throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 已存在");
         }
         requireActiveTenant(command.tenantId());
+        int maxQps = command.maxQps() == null ? 0 : Math.max(command.maxQps(), 0);
         jdbc.update(SQL_INSERT, command.tenantId(), appId, cipher.encrypt(secret),
-                command.name(), command.enabled() ? "ENABLED" : "DISABLED");
+                command.name(), command.enabled() ? "ENABLED" : "DISABLED",
+                maxQps, toTimestamp(command.expiresAt()));
         store.invalidate(appId);
         publish("APP_CREATE", appId, command.tenantId(),
-                "name=" + nullToDash(command.name()) + ", status=" + (command.enabled() ? "ENABLED" : "DISABLED"),
+                "name=" + nullToDash(command.name()) + ", status=" + (command.enabled() ? "ENABLED" : "DISABLED")
+                        + ", maxQps=" + maxQps
+                        + ", expiresAt=" + nullToDash(command.expiresAt() == null ? null : command.expiresAt().toString()),
                 operator);
         log.info("平台端创建接入应用：appId={}, tenantId={}, operator={}", appId, command.tenantId(), operator);
         return findView(appId);
@@ -127,10 +137,24 @@ public class AppCredentialService {
         }
         String name = command.name() != null ? command.name() : null;
         String status = command.enabled() != null ? (command.enabled() ? "ENABLED" : "DISABLED") : null;
+        // 配额与过期时间均为「不传即不改」：max_qps 传 0 表示显式取消应用级覆盖
+        int maxQps = command.maxQps() == null
+                ? toInt(current.get("max_qps"))
+                : Math.max(command.maxQps(), 0);
+        Object expiresAt;
+        if (Boolean.TRUE.equals(command.clearExpiresAt())) {
+            expiresAt = null;
+        } else if (command.expiresAt() != null) {
+            expiresAt = toTimestamp(command.expiresAt());
+        } else {
+            expiresAt = toTimestamp(toInstant(current.get("expires_at")));
+        }
         jdbc.update(SQL_UPDATE,
                 tenantId,
                 name == null ? (current.get("name") == null ? null : current.get("name").toString()) : name,
                 status == null ? String.valueOf(current.get("status")) : status,
+                maxQps,
+                expiresAt,
                 appId);
         boolean rotated = command.secret() != null && !command.secret().isBlank();
         if (rotated) {
@@ -140,6 +164,7 @@ public class AppCredentialService {
         store.invalidate(appId);
         publish("APP_UPDATE", appId, tenantId,
                 "status=" + (status == null ? String.valueOf(current.get("status")) : status)
+                        + ", maxQps=" + maxQps
                         + (rotated ? ", secret=rotated" : ""),
                 operator);
         return findView(appId);
@@ -171,7 +196,8 @@ public class AppCredentialService {
     /** 取数据库里的应用行；不在库里时区分「由配置管理」与「不存在」，给出不同的错误文案。 */
     private Map<String, Object> requireDbApp(String appId) {
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT tenant_id, name, status FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
+                "SELECT tenant_id, name, status, max_qps, expires_at FROM tenant_app WHERE app_id = ? AND deleted = 0",
+                appId);
         if (rows.isEmpty()) {
             if (properties.find(appId).isPresent()) {
                 throw new BizException(ErrorCode.PARAM_INVALID,
@@ -251,8 +277,29 @@ public class AppCredentialService {
         return value instanceof Number number ? number.longValue() : null;
     }
 
+    private static int toInt(Object value) {
+        return value instanceof Number number ? number.intValue() : 0;
+    }
+
+    private static Timestamp toTimestamp(Instant instant) {
+        return instant == null ? null : Timestamp.from(instant);
+    }
+
+    /**
+     * 时间列转 Instant。MySQL Connector/J 对 {@code DATETIME} 默认返回 {@link LocalDateTime}
+     * 而不是 {@link Timestamp}，只认 Timestamp 会让过期时间、轮换时间永远显示为空。
+     */
     private static Instant toInstant(Object value) {
-        return value instanceof Timestamp timestamp ? timestamp.toInstant() : null;
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        if (value instanceof LocalDateTime localDateTime) {
+            return localDateTime.atZone(ZoneId.systemDefault()).toInstant();
+        }
+        if (value instanceof java.util.Date date) {
+            return date.toInstant();
+        }
+        return null;
     }
 
     private static String nullToDash(String value) {
@@ -260,34 +307,57 @@ public class AppCredentialService {
     }
 
     /**
-     * @param appId    应用标识：小写字母/数字/中划线，2-64 位
-     * @param tenantId 绑定租户
-     * @param name     应用名称，可空
-     * @param secret   签名密钥明文，≥16 位
-     * @param enabled  是否立即启用
+     * @param appId     应用标识：小写字母/数字/中划线，2-64 位
+     * @param tenantId  绑定租户
+     * @param name      应用名称，可空
+     * @param secret    签名密钥明文，≥16 位
+     * @param enabled   是否立即启用
+     * @param maxQps    应用级 QPS 上限，null 或 0 表示不覆盖租户配额
+     * @param expiresAt 凭据过期时间，null 表示永不过期
      */
-    public record CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled) {
+    public record CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled,
+                                Integer maxQps, Instant expiresAt) {
+
+        public CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled) {
+            this(appId, tenantId, name, secret, enabled, null, null);
+        }
     }
 
     /**
-     * @param tenantId 新租户，null 表示不改
-     * @param name     新名称，null 表示不改
-     * @param enabled  启停，null 表示不改
-     * @param secret   新密钥，null/空表示不轮换
+     * @param tenantId       新租户，null 表示不改
+     * @param name           新名称，null 表示不改
+     * @param enabled        启停，null 表示不改
+     * @param secret         新密钥，null/空表示不轮换
+     * @param maxQps         应用级 QPS 上限，null 不改；0 表示取消覆盖
+     * @param expiresAt      新的过期时间，null 不改
+     * @param clearExpiresAt true 表示清成「永不过期」，优先于 expiresAt
      */
-    public record UpdateCommand(Long tenantId, String name, Boolean enabled, String secret) {
+    public record UpdateCommand(Long tenantId, String name, Boolean enabled, String secret,
+                                Integer maxQps, Instant expiresAt, Boolean clearExpiresAt) {
+
+        public UpdateCommand(Long tenantId, String name, Boolean enabled, String secret) {
+            this(tenantId, name, enabled, secret, null, null, null);
+        }
     }
 
     /**
-     * @param appId         应用标识
-     * @param tenantId      绑定租户
-     * @param name          应用名称
-     * @param status        ENABLED / DISABLED
-     * @param secretMasked  掩码后的密钥，密文行固定显示 v1:cipher
-     * @param source        凭据来源：DB / CONFIG
+     * @param appId           应用标识
+     * @param tenantId        绑定租户
+     * @param name            应用名称
+     * @param status          ENABLED / DISABLED
+     * @param secretMasked    掩码后的密钥，密文行固定显示 v1:cipher
+     * @param source          凭据来源：DB / CONFIG
      * @param secretRotatedAt 最近一次密钥轮换时间
+     * @param maxQps          应用级 QPS 上限，0 表示跟随租户配额
+     * @param expiresAt       凭据过期时间，null 表示永不过期
      */
     public record AppView(String appId, Long tenantId, String name, String status,
-                          String secretMasked, String source, Instant secretRotatedAt) {
+                          String secretMasked, String source, Instant secretRotatedAt,
+                          int maxQps, Instant expiresAt) {
+
+        public AppView(String appId, Long tenantId, String name, String status,
+                       String secretMasked, String source, Instant secretRotatedAt) {
+            this(appId, tenantId, name, status, secretMasked, source, secretRotatedAt, 0, null);
+        }
     }
 }

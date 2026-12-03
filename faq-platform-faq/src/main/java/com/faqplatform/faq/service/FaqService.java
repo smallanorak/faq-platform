@@ -30,9 +30,12 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -281,6 +284,18 @@ public class FaqService {
     }
 
     public PageResult<FaqDoc> page(Long tenantId, String status, int page, int size) {
+        return page(tenantId, status, null, null, page, size);
+    }
+
+    /**
+     * 分页查询，支持状态、关键词与分类三个可选过滤条件。
+     *
+     * <p>{@code keyword} 同时匹配问题与答案（子串、大小写不敏感由库的排序规则决定），
+     * 会把 {@code %}、{@code _}、{@code \} 转义后再拼 LIKE，避免用户输入被当成通配符。
+     * 子串匹配用不上索引，适用于单租户千级 FAQ；上万级应改用全文索引或搜索引擎插件。</p>
+     */
+    public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId,
+                                   int page, int size) {
         int safePage = Limits.page(page);
         int safeSize = Limits.size(size);
         StringBuilder where = new StringBuilder(" WHERE tenant_id = ? AND deleted = 0");
@@ -290,6 +305,18 @@ public class FaqService {
         if (statusFilter != null) {
             where.append(" AND status = ?");
             params.add(statusFilter.name());
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            String like = "%" + escapeLike(keyword.trim()) + "%";
+            // 转义符用 '!' 而不是反斜杠：反斜杠在 MySQL 是字符串转义符、在 H2 是普通字符，
+            // 写 '\\' 两种库语义不同，单测与生产会分叉；'!' 在两者里都只是一个普通字符
+            where.append(" AND (question LIKE ? ESCAPE '!' OR answer LIKE ? ESCAPE '!')");
+            params.add(like);
+            params.add(like);
+        }
+        if (categoryId != null) {
+            where.append(" AND category_id = ?");
+            params.add(categoryId);
         }
         Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM faq_item" + where, Long.class, params.toArray());
         List<Object> pageParams = new ArrayList<>(params);
@@ -301,12 +328,48 @@ public class FaqService {
         return PageResult.of(total == null ? 0 : total, safePage, safeSize, records);
     }
 
+    /** LIKE 模式转义：先把转义符自身翻倍，再转 {@code %} 与 {@code _}。 */
+    private static String escapeLike(String raw) {
+        return raw.replace("!", "!!").replace("%", "!%").replace("_", "!_");
+    }
+
     /** 供导入服务使用：按问题指纹查找已有条目。 */
     public Optional<Long> findIdByQuestion(Long tenantId, String question) {
         List<Long> ids = jdbcTemplate.queryForList(
                 "SELECT id FROM faq_item WHERE tenant_id = ? AND question_hash = ? AND deleted = 0",
                 Long.class, tenantId, hash(question));
         return ids.isEmpty() ? Optional.empty() : Optional.of(ids.get(0));
+    }
+
+    /**
+     * 供批量导入使用：一次查出这批问题里已经存在的条目，返回「问题文本 → FAQ id」。
+     *
+     * <p>把逐行 {@code findIdByQuestion} 的 N 次往返压成 1 次，是导入提速的主要手段。
+     * 只扫当前租户未删除的行，按 question_hash 在内存里比对，不构造超长 IN 列表，
+     * 因此不受 MySQL 参数个数与包大小限制。</p>
+     */
+    public Map<String, Long> idsByQuestion(Long tenantId, Collection<String> questions) {
+        if (questions == null || questions.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> hashToQuestion = new HashMap<>(questions.size() * 2);
+        for (String question : questions) {
+            if (question != null && !question.isBlank()) {
+                hashToQuestion.put(hash(question), question);
+            }
+        }
+        if (hashToQuestion.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, Long> result = new HashMap<>(hashToQuestion.size());
+        jdbcTemplate.query("SELECT id, question_hash FROM faq_item WHERE tenant_id = ? AND deleted = 0",
+                rs -> {
+                    String matched = hashToQuestion.get(rs.getString("question_hash"));
+                    if (matched != null) {
+                        result.put(matched, rs.getLong("id"));
+                    }
+                }, tenantId);
+        return result;
     }
 
     public List<String> synonymsOf(Long tenantId, Long faqId) {

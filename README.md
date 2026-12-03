@@ -73,7 +73,7 @@ cd docker
 docker compose -f docker-compose-lite.yml up -d --build
 ```
 
-首次启动会执行 Flyway 建表（v1→v7）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ；**不含任何应用凭据**——开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
+首次启动会执行 Flyway 建表（v1→v8）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ；**不含任何应用凭据**——开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
 
 ### 2. 本地 Maven
 
@@ -134,12 +134,12 @@ http://localhost:8080/admin.html
 
 页面能力：
 
-- **FAQ 管理**：状态筛选分页、页内关键词过滤、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、CSV 导出、CSV 导入（先校验再落库，错误行定位到行号）
-- **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制）、启停、轮换密钥、删除（仅 DB 行）、手动失效缓存
+- **FAQ 管理**：状态 / 关键词 / 分类三种条件组合筛选分页（关键词由服务端匹配问题与答案）、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、CSV 导出、CSV 导入（先校验再落库，错误行定位到行号）
+- **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存
 
 设计上有意保留的边界：
 
-- **页内过滤**：`GET /api/v1/tenant/faq` 只支持 `page/size/status`，没有关键词和分类参数，所以搜索框只过滤当前页。要全量搜得先给后端加分页查询参数。
+- **关键词走子串匹配**：`keyword` 同时匹配问题与答案，用 `LIKE '%x%'`，用不上索引，适合单租户千级 FAQ；上万级要换全文索引或搜索引擎插件。用户输入里的 `%`、`_` 按字面处理（转义符用 `!`，避免反斜杠在 MySQL 与 H2 语义不一致）。
 - **导入是贴 CSV 文本**：不走文件选择器，避免再引一个上传接口；导出的文件可以直接贴回去。
 - **无权限细分**：两个令牌都填就能看到两个菜单，没做角色互斥。真要分权得先有账号体系。
 - **页面本身不鉴权**：`/admin.html` 是公开静态资源，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404（页面仍在 jar 里，不占额外产物），也可以放在内网或网关后面。
@@ -203,7 +203,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/tenant/faq?page=1&size=20&status=PUBLISHED` | 分页查询 |
+| GET | `/api/v1/tenant/faq?page=1&size=20&status=PUBLISHED&keyword=退款&categoryId=3` | 分页查询；三个过滤条件均可选、可组合，`keyword` 同时匹配问题与答案 |
 | GET | `/api/v1/tenant/faq/{id}` | 详情（含同义问法） |
 | POST | `/api/v1/tenant/faq` | 新增（`publish=true` 直接发布并生成 v1 快照） |
 | PUT | `/api/v1/tenant/faq/{id}` | 修改内容（**不改变发布/审核状态**） |
@@ -257,7 +257,7 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 导入语义有三条是刻意这么设计的：
 
-1. **逐行独立事务**：整批不包在一个大事务里。5000 行中途失败时，前面的行已经真实入库——报告说你导成功了 3200 行，库里就正好是 3200 行。代价是约每行 4 次数据库往返，5000 行约 2 万次；吞吐成为瓶颈时再改批量 `addBatch` + 分段提交（批量要接受"一段失败回滚一段"）。
+1. **逐行独立事务**：整批不包在一个大事务里。5000 行中途失败时，前面的行已经真实入库——报告说你导成功了 3200 行，库里就正好是 3200 行。查重改为导入前**一次批量预取**该租户的问题指纹（`FaqService.idsByQuestion`），把原来的 N 次 `findIdByQuestion` 压成 1 次；写入仍是逐行走 `FaqService`，保留审计、事件与索引刷新。再往下要提速就得绕开 service 自写 `addBatch`，代价是丢掉这些副作用，不值得（实测 4 行 28–44ms）。
 2. **写入前配额预检**：先算「本批新增条数 + 现有条数」是否超 `max_faq`，超了在**第一行落库之前**就返回 `TENANT429`，不会出现"导到一半才发现配额不够"的半截数据。
 3. **`dryRun` 默认 true**：只解析与校验，不写库；要真导必须显式 `?dryRun=false`。
 
@@ -285,19 +285,21 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/platform/app` | 数据库应用 + 配置文件应用合并列表，密钥一律掩码（密文行显示 `v1:cipher`） |
-| POST | `/api/v1/platform/app` | 签发，body `{"appId":"crm-portal","tenantId":2,"name":"CRM 门户","secret":"<≥16位>","enabled":true}`；密钥 AES-256-GCM 加密入库，响应只回掩码 |
-| PUT | `/api/v1/platform/app/{appId}` | 改租户/名称/启停，或传 `secret` 轮换（旧密钥立即失效）；`appId` 不可改 |
+| GET | `/api/v1/platform/app` | 数据库应用 + 配置文件应用合并列表，密钥一律掩码（密文行显示 `v1:cipher`），带 `maxQps` 与 `expiresAt` |
+| POST | `/api/v1/platform/app` | 签发，body `{"appId":"crm-portal","tenantId":2,"name":"CRM 门户","secret":"<≥16位>","enabled":true,"maxQps":30,"expiresAt":"2027-01-01T00:00:00Z"}`；`maxQps` / `expiresAt` 可省略；密钥 AES-256-GCM 加密入库，响应只回掩码 |
+| PUT | `/api/v1/platform/app/{appId}` | 改租户/名称/启停、调 `maxQps`（0 取消应用级覆盖）、设 `expiresAt`（`clearExpiresAt=true` 清成永不过期），或传 `secret` 轮换（旧密钥立即失效）；`appId` 不可改 |
 | DELETE | `/api/v1/platform/app/{appId}` | 软删，历史调用日志仍可按 appId 追溯 |
 | POST | `/api/v1/platform/app/{appId}/invalidate` | 手动失效本实例凭据缓存 |
 
 ```bash
 curl -X POST http://localhost:8080/api/v1/platform/app \
   -H "X-Platform-Token: local-platform-token" -H "Content-Type: application/json" \
-  -d '{"appId":"crm-portal","tenantId":1,"name":"CRM 门户","secret":"crm-portal-secret-2026"}'
+  -d '{"appId":"crm-portal","tenantId":1,"name":"CRM 门户","secret":"crm-portal-secret-2026","maxQps":30}'
 ```
 
 凭据解析规则：**表优先、配置文件兜底**。表里存在的 appId 以表为准（停用后不会被 yml 里的同名应用复活），表里查不到才读 `faq.openapi.apps`。命中结果缓存 `faq.openapi.credential-cache-ttl`（默认 60s），停用/轮换的最长生效延迟就是这个值，平台端写操作会立即失效本实例缓存。
+
+**配额与到期**：限流配额优先级是「应用 `max_qps` → 租户 `max_qps` → `faq.openapi.default-qps`」，应用级为 0 表示不覆盖，所以历史数据行为不变；响应头 `X-RateLimit-Limit` 回显的是实际生效的配额。`expires_at` 到期后该 appId 直接按不可用处理（401，不回落配置文件），缓存条目也不会被"续命"过期时间之外。
 
 > **外部系统怎么接**：见 [`docs/接入指南-外部系统.md`](docs/接入指南-外部系统.md)（租户归属决策、三种语言的签名示例、错误矩阵、重试与限流、上线检查清单）。
 
@@ -367,9 +369,9 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-已验证路径：Flyway 自动迁移（v1→v7）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖 → **批次 D**：秒级/毫秒级时间戳均被接受、5 类客户端错误不再返回 500、聚合覆盖判定改为「活跃日期是否都有聚合行」、聚合任务滚动重算今天+最近 2 天（实测补出 12-01 与 12-02 两行：1/1/0/0/0/100、1/0/1/0/0/120）、`store=Redis` 回退 memory 并告警且开放接口正常 200、`store=redis` 无 StringRedisTemplate 时启动失败 → **批次 E**：2MB 请求体 → 413 `PAYLOAD413`（上限 1MB，鉴权前拦截）、1KB 无签名请求仍 401、被拦截问题落库为 `[已拦截] 长度=15` 而非原文 → **批次 F**：签名改为六段（含 method/path），新签名 200、旧五段签名 401、跨端点 401、跨方法 401；traceId 改为雪花 ID（实测 18 位，node 位与 `FAQ_INSTANCE_ID=1` 一致，可从 ID 还原生成时间到秒）；`scripts/qa-demo.ps1` 与管理端接口同步可用 → **批次 G**：移除空模块 `faq-platform-importer`；`weight` 越界按 `[0,100]` 边界收敛（创建 `weight=500` 落库为 100），召回排序里权重只做 ≤1% 微调；埋点改为 `qa-event` 线程池异步落库（请求返回后数据最终一致，`jcmd` 可见 `qa-event-1` 线程常驻）；内存索引改为按 faqId 增量更新（改一条 FAQ 后立即提问命中新内容、旧文本不再精确命中，无需重启重建）；`POST /stat/aggregate` 补算 3 天返回 `days=3 rows=3`，跨度 32 天/起止颠倒/未来日期均 400，无令牌 401，补算后明细 71 行 / 聚合 `total=71`、`rejected=3` 三方一致；新增 filter 6、memory-search 6、admin 14 个用例 → **批次 H/I/J**：Flyway 到 v6（`demo-app` 凭据行删除、租户 `code=default` 名称「默认租户」）；`days=91` / `status=BAD` / `action=BAD` 全部 400 且文案列出可选值；`/api/v1/tenant/capabilities` 返回 `recall=true, filters=true, rerank=false, generate=false, plugins=[sensitive-word, memory]`；`/actuator/metrics/faq.qa.event.queue.size` 返回 0.0；平台令牌访问 `/api/v1/platform/tenant` 200、管理端令牌访问同一路径 401；建分类后审计出现 `CATEGORY_CREATE / category:9 / operator=local-admin`；`/v3/api-docs` 带中文 tags 与 summary → **收尾批次**：Hikari 六项连接池参数全部环境变量化、状态流转幂等（重复发布返回 200 且不生成新版本、不发事件）、导出文件名带租户 ID（`faq-{tenantId}-{date}.csv`）、补齐 9 个嵌套 public record 的 Javadoc；测试升到 128 例 → **接入凭据批次（本轮）**：Flyway 到 v7（`tenant_app` 加 `app_secret_cipher`）；平台令牌签发 `crm-portal` 后库里 `app_secret` 为 NULL、密文 71 字符且 `v1:` 前缀；用新凭据真实签名调问答返回 200 `source=FAQ`；停用后 401（不被配置文件同名应用兜底）；轮换后新密钥 200、旧密钥 401；管理端令牌打 `/api/v1/platform/app` 401；审计出现 `APP_CREATE` / `APP_UPDATE(status=DISABLED)` / `APP_UPDATE(secret=rotated)`，operator 为 `local-platform`；`/v3/api-docs` 里 ask/feedback 各带 4 个 header 参数；配置文件凭据 `demo-app` 回归仍 200。测试升到 158 例 → **界面方案 A（本轮）**：Swagger UI 分三组（`admin-租户管理` 22 条 / `platform-平台治理` 7 条 / `openapi-外部接入` 2 条，合计 31）；补 `platform-token` 鉴权定义，9 个 Controller 全部标注 `@SecurityRequirement`，Authorize 填一次令牌该组自动带上；`persist-authorization` 刷新不丢、`display-request-duration` 显示耗时、顶部搜索框；带令牌实调 `capabilities` 与 `/api/v1/platform/app` 均 200；开放接口四个头仍 required → **管理台方案 B（本轮）**：`admin.html` 随 jar 发布（`/admin.html`），双令牌登录（sessionStorage）、FAQ 列表按状态分页 + 页内过滤、新建/编辑含分类与标签、状态流转按钮按状态出现、版本历史与回滚、CSV 导入（先校验后落库）与导出、凭据签发（密钥只明文显示一次）/启停/轮换/删除/失效缓存；实测页面签发 `ui-test-app` 后用真实 HMAC 签名调 `/openapi/v1/qa/ask` 返回 200 `source=FAQ`；DB 行显示 `v1:cipher`、CONFIG 行显示掩码且无删除按钮；脚本 `node --check` 通过，浏览器实机走通新建与签发全流程 → **管理台页面开关（本轮）**：`FAQ_ADMIN_UI_ENABLED=false` 启动后 `/admin.html` 返回 404、`/swagger-ui/index.html` 与 `/api/v1/tenant/faq` 仍 200；默认启动页面 200；新增 3 个 filter 单测。测试升到 161 例。
+已验证路径：Flyway 自动迁移（v1→v8）→ 签名问答命中（FAQ 直出）→ 无签名拒绝 401 → 敏感词拦截 → 新增 FAQ 即时可召回 → 下线后兜底 → 反馈与调用日志落库 → 跨租户查询为空 → **管理端无令牌 401 / 跨租户 403 / 重复问题 409 / 编辑不改发布状态 / 超出 max_qps 返回 429 / 租户禁用后两侧均 403** → **批次 B**：审核流 `DRAFT→PENDING→PUBLISHED`、非法流转 409 `FAQ409S`、发布生成 v1 快照、编辑后下线再发布生成 v2、`diff` 返回字段差异、回滚恢复 v1 内容并置为已发布、分类树/防循环、统计概览（命中率 0.83，Top 未命中问题）、审计日志按动作过滤、CSV 导出、导入 dry-run 与正式导入、`/v3/api-docs` 与 Swagger UI 可访问 → **批次 C**：V5 建 `qa_stat_daily`、聚合任务写入当天统计行（37/29/6/0/2，与明细一致）、概览接口在聚合前后数字不变、无 Redis 时应用正常启动（`store=memory`）、Redis 双实现与聚合幂等由单测覆盖 → **批次 D**：秒级/毫秒级时间戳均被接受、5 类客户端错误不再返回 500、聚合覆盖判定改为「活跃日期是否都有聚合行」、聚合任务滚动重算今天+最近 2 天（实测补出 12-01 与 12-02 两行：1/1/0/0/0/100、1/0/1/0/0/120）、`store=Redis` 回退 memory 并告警且开放接口正常 200、`store=redis` 无 StringRedisTemplate 时启动失败 → **批次 E**：2MB 请求体 → 413 `PAYLOAD413`（上限 1MB，鉴权前拦截）、1KB 无签名请求仍 401、被拦截问题落库为 `[已拦截] 长度=15` 而非原文 → **批次 F**：签名改为六段（含 method/path），新签名 200、旧五段签名 401、跨端点 401、跨方法 401；traceId 改为雪花 ID（实测 18 位，node 位与 `FAQ_INSTANCE_ID=1` 一致，可从 ID 还原生成时间到秒）；`scripts/qa-demo.ps1` 与管理端接口同步可用 → **批次 G**：移除空模块 `faq-platform-importer`；`weight` 越界按 `[0,100]` 边界收敛（创建 `weight=500` 落库为 100），召回排序里权重只做 ≤1% 微调；埋点改为 `qa-event` 线程池异步落库（请求返回后数据最终一致，`jcmd` 可见 `qa-event-1` 线程常驻）；内存索引改为按 faqId 增量更新（改一条 FAQ 后立即提问命中新内容、旧文本不再精确命中，无需重启重建）；`POST /stat/aggregate` 补算 3 天返回 `days=3 rows=3`，跨度 32 天/起止颠倒/未来日期均 400，无令牌 401，补算后明细 71 行 / 聚合 `total=71`、`rejected=3` 三方一致；新增 filter 6、memory-search 6、admin 14 个用例 → **批次 H/I/J**：Flyway 到 v6（`demo-app` 凭据行删除、租户 `code=default` 名称「默认租户」）；`days=91` / `status=BAD` / `action=BAD` 全部 400 且文案列出可选值；`/api/v1/tenant/capabilities` 返回 `recall=true, filters=true, rerank=false, generate=false, plugins=[sensitive-word, memory]`；`/actuator/metrics/faq.qa.event.queue.size` 返回 0.0；平台令牌访问 `/api/v1/platform/tenant` 200、管理端令牌访问同一路径 401；建分类后审计出现 `CATEGORY_CREATE / category:9 / operator=local-admin`；`/v3/api-docs` 带中文 tags 与 summary → **收尾批次**：Hikari 六项连接池参数全部环境变量化、状态流转幂等（重复发布返回 200 且不生成新版本、不发事件）、导出文件名带租户 ID（`faq-{tenantId}-{date}.csv`）、补齐 9 个嵌套 public record 的 Javadoc；测试升到 128 例 → **接入凭据批次（本轮）**：Flyway 到 v7（`tenant_app` 加 `app_secret_cipher`）；平台令牌签发 `crm-portal` 后库里 `app_secret` 为 NULL、密文 71 字符且 `v1:` 前缀；用新凭据真实签名调问答返回 200 `source=FAQ`；停用后 401（不被配置文件同名应用兜底）；轮换后新密钥 200、旧密钥 401；管理端令牌打 `/api/v1/platform/app` 401；审计出现 `APP_CREATE` / `APP_UPDATE(status=DISABLED)` / `APP_UPDATE(secret=rotated)`，operator 为 `local-platform`；`/v3/api-docs` 里 ask/feedback 各带 4 个 header 参数；配置文件凭据 `demo-app` 回归仍 200。测试升到 158 例 → **界面方案 A（本轮）**：Swagger UI 分三组（`admin-租户管理` 22 条 / `platform-平台治理` 7 条 / `openapi-外部接入` 2 条，合计 31）；补 `platform-token` 鉴权定义，9 个 Controller 全部标注 `@SecurityRequirement`，Authorize 填一次令牌该组自动带上；`persist-authorization` 刷新不丢、`display-request-duration` 显示耗时、顶部搜索框；带令牌实调 `capabilities` 与 `/api/v1/platform/app` 均 200；开放接口四个头仍 required → **管理台方案 B（本轮）**：`admin.html` 随 jar 发布（`/admin.html`），双令牌登录（sessionStorage）、FAQ 列表按状态分页 + 页内过滤、新建/编辑含分类与标签、状态流转按钮按状态出现、版本历史与回滚、CSV 导入（先校验后落库）与导出、凭据签发（密钥只明文显示一次）/启停/轮换/删除/失效缓存；实测页面签发 `ui-test-app` 后用真实 HMAC 签名调 `/openapi/v1/qa/ask` 返回 200 `source=FAQ`；DB 行显示 `v1:cipher`、CONFIG 行显示掩码且无删除按钮；脚本 `node --check` 通过，浏览器实机走通新建与签发全流程 → **管理台页面开关（本轮）**：`FAQ_ADMIN_UI_ENABLED=false` 启动后 `/admin.html` 返回 404、`/swagger-ui/index.html` 与 `/api/v1/tenant/faq` 仍 200；默认启动页面 200；新增 3 个 filter 单测。测试升到 161 例 → **功能缺口第 1 批（本轮）**：GET /api/v1/tenant/faq 支持 keyword（同时匹配问题与答案）+ categoryId，管理台搜索框改为服务端查询（400ms 防抖）、分类下拉联动（实测 keyword 命中 3 条 / 100% 只命中 1 条证明 % 被转义 / 仅答案命中 1 条 / DRAFT 组合 1 条 / 不存在的分类 0 条）；导入查重改为一次批量预取（4 行 28–44ms，created 2 / updated 1 / 错误行定位到 line 5）；Flyway 到 v8（	enant_app 加 max_qps、xpires_at），应用级配额 maxQps=1 时 X-RateLimit-Limit=1、同一秒第二次 429；设 xpiresAt 为过去时间后签名请求 401，clearExpiresAt=true 后立即恢复 200；管理台凭据表新增「配额 / 到期」列与「配额/到期」调整弹窗。测试升到 172 例。
 
-测试规模：**161 个用例**（core 30、tenant 7、faq 17、filter 6、memory-search 6、statistic 16、admin 16、openapi 57、server 6），`mvn -B test` 全绿。
+测试规模：**172 个用例**（core 30、tenant 7、faq 20、filter 6、memory-search 6、statistic 16、admin 17、openapi 64、server 6），`mvn -B test` 全绿。
 
 **错误映射（实测）**：请求体 JSON 非法 400 `PARAM400`、参数取值非法 400、路径不存在 404 `NOTFOUND404`、方法不支持 405 `METHOD405`（带回 `Allow` 头）、未暴露的 actuator 端点 404；只有真正未预期的异常才返回 500 `SYS500`。`X-Timestamp` 秒级与毫秒级均被接受，秒级超窗同样拒绝。
 
@@ -390,10 +392,10 @@ IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配
 - `traceId` 从 32 位十六进制 UUID 改为 18–19 位十进制雪花 ID（字段类型仍是字符串，契约不变）。若有外部系统按"32 位长度"校验 traceId，需要放宽。雪花节点号由 `FAQ_INSTANCE_ID` 决定，多实例必须配置不同的数字，否则同一毫秒内可能生成重复 ID。
 - **单一时区**：统计的「今天」按 JVM 时区、日聚合按 DB 会话时区（连接串固定 `serverTimezone=Asia/Shanghai`）计算，不按租户所在地。跨时区租户看到的「今日」是北京时间今日；要按租户本地日界切分，得给 `tenant` 加时区字段并改聚合分组键，属独立改造。部署时务必让 JVM 时区与 DB 会话时区一致，否则聚合行会落到错误日期。
 - 审计 `operator` 从「请求头 `X-App-Id`」改为「令牌配置的 `name`」。这是安全修正（请求头可伪造），但历史审计记录仍是旧口径，按 operator 过滤时要意识到这个断点。
-- 导入是逐行独立提交（见「管理端接口」），5000 行约 2 万次数据库往返，吞吐优先的批量场景需要改成 `addBatch` 分段提交。
+- 导入查重已改为一次批量预取，写入仍逐行走 `FaqService`（保留审计/事件/索引刷新）；要再提速就得绕开 service 做 `addBatch`，会丢这些副作用，当前不做。
 - 平台端可启停租户、改配额、失效缓存，并签发/轮换/停用接入凭据；但**多实例下缓存的失效只作用于收到请求的那台实例**，其余实例要等 `credential-cache-ttl` / `cache-ttl`（默认 60s）。需要秒级全局生效就得加广播（与索引失效同一套 Redis pub/sub），当前没做。
 - 平台端没有"凭据使用审计检索"：`APP_*` 审计写在目标租户的 `audit_log` 里，只能通过租户侧 `/api/v1/tenant/audit` 查，平台端没有跨租户的聚合视图（日志侧建议直接查库或接 ELK）。
-- 接入凭据没有"过期时间"与"单应用独立 QPS"：凭据一旦签发长期有效，限流仍按租户 `max_qps`，同租户下多个应用共享同一份额度。
+- 应用级 QPS 是**每实例**的秒级固定窗口（`memory` 用进程内计数、`redis` 用共享计数），多实例 `memory` 模式下实际总配额 = 单实例配额 × 实例数；`redis` 模式才是全局配额。
 
 ## 配置要点
 
@@ -509,7 +511,7 @@ curl http://localhost:8080/actuator/health
 
 - **两套凭据彻底隔离**：`/api/v1/tenant/**` 只认 `X-Admin-Token`，`/api/v1/platform/**` 只认 `X-Platform-Token`。拿平台令牌打租户接口、或拿租户令牌打平台接口，一律 401——不存在"平台令牌顺带能管租户"的越权路径。
 - 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；审计的 `operator` 取自令牌 `name`，请求头 `X-App-Id` 不再参与身份判定（伪造请求头改不了审计记录）。`role: READONLY` 的令牌发任何非 GET 请求返回 403 `ACCESS403`。`faq.admin.enabled=false` 仅供本地调试，启动告警。
-- 开放接口：HMAC-SHA256 签名（覆盖 appId / method / path / timestamp / nonce / body）+ 时间戳窗口（默认 300s）+ nonce 防重放 + 按租户 `max_qps` 限流（超限 429）。
+- 开放接口：HMAC-SHA256 签名（覆盖 appId / method / path / timestamp / nonce / body）+ 时间戳窗口（默认 300s）+ nonce 防重放 + 限流（应用 `max_qps` → 租户 `max_qps` → 默认值，超限 429）+ 凭据 `expires_at` 到期即拒。
 - 请求体上限 1MB，超限在验签前返回 413，避免超大报文在鉴权前占满堆内存。
 - 被安全策略拦截的提问只记录 `[已拦截] 长度=N`，原文不落库。
 - 实例内标识（traceId、集群实例标识）统一用雪花 ID（41 位时间戳 + 10 位节点 + 12 位序列，十进制 19 位），不再使用 UUID：可排序、可按时间回溯、不含随机性。
@@ -530,8 +532,8 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 ## Roadmap
 
 1. 平台端：租户开通/启停/配额/缓存失效、接入凭据签发与轮换已完成；待做全局插件管理、跨租户审计检索、套餐与计费
-2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类接口已完成；待做标签体系与批量审核
-3. 接入：DB 化应用凭据（AES-GCM 加密 + 在线轮换）已完成；待做 WebHook 回调、开放接口幂等键、按应用独立配额、凭据过期时间；Redis nonce 与限流、索引失效广播已完成
+2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类接口、状态/关键词/分类组合筛选、导入批量查重已完成；待做标签体系与批量审核
+3. 接入：DB 化应用凭据（AES-GCM 加密 + 在线轮换）、按应用独立 QPS 配额、凭据过期时间已完成；待做 WebHook 回调、开放接口幂等键；Redis nonce 与限流、索引失效广播已完成
 4. 插件：es-search、ollama/qwen、bge-embedding、rerank，Standard / RAG 两套 compose
 5. 交付：Swagger UI 三组文档与三套令牌开箱可用（方案 A）、轻量单页管理台 `admin.html`（方案 B，FAQ 管理 + 凭据签发）已完成；待做 Vue3 管理后台（方案 C）、Starter 嵌入模式、演示数据与截图，对比见 `docs/前端方案-A-B-C.md`
 6. 工程：接入 JaCoCo 覆盖率、把 spotless 从 `qa` profile 提进默认构建（需先解决离线仓库缺件）、Prometheus 抓取
@@ -542,7 +544,7 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 ## 质量门禁
 
-`.github/workflows/build.yml`：推送到 `main` 与 PR 都执行 `mvn -B verify`（当前 161 个用例），仅推送到 `main` 时额外构建镜像并做 `java -version` 冒烟。测试全部是单元测试，不依赖外部 MySQL / Redis，因此 CI 中没有 service 容器。
+`.github/workflows/build.yml`：推送到 `main` 与 PR 都执行 `mvn -B verify`（当前 172 个用例），仅推送到 `main` 时额外构建镜像并做 `java -version` 冒烟。测试全部是单元测试，不依赖外部 MySQL / Redis，因此 CI 中没有 service 容器。
 
 覆盖率统计（JaCoCo）尚未接入：需要先统一插件版本并在本地与 CI 同时可复现，避免引入一个本地离线构建跑不了的插件。
 

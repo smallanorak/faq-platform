@@ -6,6 +6,7 @@ import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.core.web.PageResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
@@ -280,6 +281,43 @@ class FaqServiceTest {
     private FaqCommand command(String question, String answer, boolean publish) {
         return new FaqCommand(question, answer, FaqDoc.AnswerType.TEXT, null,
                 List.of(), List.of(), 0, publish);
+    }
+
+    @Test
+    void pageFiltersByKeywordAcrossQuestionAndAnswer() {
+        faqService.create(1L, command("如何退款", "进入订单页申请退款", true), null);
+        faqService.create(1L, command("发票怎么开", "在个人中心开电子发票", true), null);
+
+        PageResult<FaqDoc> byQuestion = faqService.page(1L, null, "退款", null, 1, 20);
+        PageResult<FaqDoc> byAnswer = faqService.page(1L, null, "电子发票", null, 1, 20);
+        PageResult<FaqDoc> noMatch = faqService.page(1L, null, "不存在的词", null, 1, 20);
+
+        assertEquals(1L, byQuestion.total());
+        assertEquals("如何退款", byQuestion.records().get(0).question());
+        assertEquals(1L, byAnswer.total(), "答案命中也要算");
+        assertEquals(0L, noMatch.total());
+    }
+
+    @Test
+    void pageEscapesLikeWildcards() {
+        faqService.create(1L, command("折扣 100% 退款", "全额退", true), null);
+        faqService.create(1L, command("折扣 1000 退款", "全额退", true), null);
+
+        PageResult<FaqDoc> result = faqService.page(1L, null, "100%", null, 1, 20);
+        PageResult<FaqDoc> underscore = faqService.page(1L, null, "折_扣", null, 1, 20);
+
+        assertEquals(1L, result.total(), "% 必须按字面匹配，不能被当成通配符");
+        assertEquals(0L, underscore.total(), "_ 同理，且中文之间本就没有单字符间隔");
+    }
+
+    @Test
+    void pageFiltersByCategoryAndStatus() {
+        faqService.create(1L, command("问题甲", "答案甲", true), null);
+
+        assertEquals(0L, faqService.page(1L, null, null, 999_999L, 1, 20).total(),
+                "不存在的分类不该命中任何记录");
+        assertEquals(1L, faqService.page(1L, "PUBLISHED", null, null, 1, 20).total());
+        assertEquals(0L, faqService.page(1L, "DRAFT", null, null, 1, 20).total());
     }
 
     private FaqCommand commandWithCategory(String question, Long categoryId) {

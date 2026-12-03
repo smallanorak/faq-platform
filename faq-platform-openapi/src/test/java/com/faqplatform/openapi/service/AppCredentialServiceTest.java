@@ -11,7 +11,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -24,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -48,7 +51,7 @@ class AppCredentialServiceTest {
     private final List<Object> events = new ArrayList<>();
 
     private final OpenApiProperties properties = new OpenApiProperties(
-            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret-value", 1L)),
+            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret-value", 1L, 0)),
             300, Duration.ofMinutes(5), 20, "memory",
             "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
 
@@ -73,12 +76,24 @@ class AppCredentialServiceTest {
                     assertTrue(stored.startsWith(AppSecretCipher.PREFIX), "入库必须是密文");
                     assertEquals("crm-portal-secret-2026", cipher.decrypt(stored), "密文必须能解回原文");
                     return true;
-                }), any(), eq("ENABLED"));
+                }), any(), eq("ENABLED"), eq(0), isNull());
         verify(store).invalidate("crm-portal");
         FaqAuditEvent audit = (FaqAuditEvent) events.get(0);
         assertEquals("APP_CREATE", audit.action());
         assertEquals("app:crm-portal", audit.target());
         assertEquals("ops", audit.operator());
+    }
+
+    @Test
+    void createStoresAppQpsAndExpiry() {
+        when(jdbc.queryForList(anyString())).thenReturn(List.of(viewRow("crm-portal")));
+        Instant expiresAt = Instant.parse("2027-01-01T00:00:00Z");
+
+        service.create(new AppCredentialService.CreateCommand(
+                "crm-portal", 1L, "CRM 门户", "crm-portal-secret-2026", true, 30, expiresAt), "ops");
+
+        verify(jdbc).update(anyString(), eq(1L), eq("crm-portal"), any(), any(), eq("ENABLED"),
+                eq(30), eq(Timestamp.from(expiresAt)));
     }
 
     @Test

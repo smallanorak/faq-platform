@@ -36,7 +36,7 @@ class OpenApiSignatureFilterTest {
 
     private final NonceStore nonceStore = new InMemoryNonceStore();
     private final OpenApiProperties properties =
-            new OpenApiProperties(List.of(new OpenApiProperties.AppCredential(APP_ID, SECRET, 1L)),
+            new OpenApiProperties(List.of(new OpenApiProperties.AppCredential(APP_ID, SECRET, 1L, 0)),
                     300, Duration.ofMinutes(5), 20, "memory",
                     "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
     private final OpenApiSignatureFilter filter = new OpenApiSignatureFilter(

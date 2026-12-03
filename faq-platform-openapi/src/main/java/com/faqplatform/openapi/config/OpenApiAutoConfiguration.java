@@ -180,10 +180,13 @@ public class OpenApiAutoConfiguration {
     public FilterRegistrationBean<Filter> rateLimitFilter(OpenApiProperties properties,
                                                           TenantRateLimiter rateLimiter,
                                                           ObjectProvider<TenantGuard> tenantGuard,
+                                                          ObjectProvider<AppCredentialResolver> resolverProvider,
                                                           ObjectMapper objectMapper) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
+        // 没有数据源时退化为「只按租户/默认配额」，与 V8 之前完全一致
         registration.setFilter(new RateLimitFilter(properties, rateLimiter,
-                tenantGuard.getIfAvailable(), objectMapper));
+                tenantGuard.getIfAvailable(), objectMapper,
+                resolverProvider.getIfAvailable(() -> properties::find)));
         registration.addUrlPatterns("/openapi/*");
         registration.setName("rateLimitFilter");
         registration.setOrder(15);
