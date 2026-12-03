@@ -104,6 +104,33 @@ class QaStatAggregatorTest {
         assertEquals(2, result.summary().total(), "未覆盖的日期要回退明细，不能漏统计");
     }
 
+    @Test
+    void dailyIsUsedWhenEveryActiveDayCovered() {
+        // 4 天窗口里只有 2 天有问答（中间那天既无日志也无聚合行），这两天都聚合后应直接读聚合表。
+        // 断言方式：删掉明细，若概览仍能给出 2，说明走的是 qa_stat_daily 而不是明细。
+        log(1L, "FAQ", 10, "三天前问题", today.minusDays(3).atTime(9, 0));
+        log(1L, "FALLBACK", 20, "昨天问题", yesterday.atTime(9, 0));
+        aggregator.aggregate(today.minusDays(3));
+        aggregator.aggregate(yesterday);
+
+        jdbcTemplate.update("DELETE FROM qa_call_log");
+
+        QaStatOverview.Overview result = overview.overview(1L, 4);
+        assertEquals(2, result.summary().total(), "空日期不应再阻塞聚合，这是低频租户的主要场景");
+        assertEquals(1, result.summary().faqHits());
+        assertEquals(1, result.summary().fallbacks());
+    }
+
+    @Test
+    void detailStillUsedWhenActiveDayAggregationMissing() {
+        // 同一天有明细但没聚合过 → 必须回退明细，否则会少算
+        log(1L, "FAQ", 10, "三天前问题", today.minusDays(3).atTime(9, 0));
+        aggregator.aggregate(yesterday);
+
+        QaStatOverview.Overview result = overview.overview(1L, 4);
+        assertEquals(1, result.summary().total(), "有明细但无聚合行的日期必须回退明细");
+    }
+
     private void log(long tenantId, String source, int costMs, String question, LocalDateTime at) {
         jdbcTemplate.update("INSERT INTO qa_call_log "
                         + "(tenant_id, app_id, trace_id, question, source, top_score, cost_ms, created_at) "

@@ -6,7 +6,6 @@ import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 
 /**
@@ -25,8 +24,19 @@ public class QaStatOverview {
             + "COALESCE(SUM(cost_ms), 0) AS cost_sum "
             + "FROM qa_call_log WHERE tenant_id = ? AND created_at >= ? AND created_at < ?";
 
-    private static final String SQL_DAILY_COVERED = "SELECT COUNT(1) FROM qa_stat_daily "
-            + "WHERE tenant_id = ? AND stat_date BETWEEN ? AND ?";
+    /**
+     * 窗口内「有明细数据、但缺聚合行」的日期数。
+     * <p>聚合任务对没有日志的日期不写行，所以不能按「窗口天数」判定覆盖，
+     * 只能要求：凡是产生过数据的日期，都已经聚合过。</p>
+     */
+    private static final String SQL_DAILY_MISSING = "SELECT COUNT(1) FROM ("
+            + "SELECT DATE(created_at) AS d FROM qa_call_log "
+            + "WHERE tenant_id = ? AND created_at >= ? AND created_at < ? "
+            + "UNION "
+            + "SELECT DATE(created_at) AS d FROM faq_feedback "
+            + "WHERE tenant_id = ? AND created_at >= ? AND created_at < ?"
+            + ") t WHERE NOT EXISTS ("
+            + "SELECT 1 FROM qa_stat_daily s WHERE s.tenant_id = ? AND s.stat_date = t.d)";
 
     private static final String SQL_DAILY_SUM = "SELECT "
             + "COALESCE(SUM(total), 0) AS total, "
@@ -59,9 +69,9 @@ public class QaStatOverview {
 
         Totals totals = new Totals();
         if (!start.isAfter(yesterday)) {
-            long coveredDays = covered(tenantId, start, yesterday);
-            long expectedDays = ChronoUnit.DAYS.between(start, yesterday) + 1;
-            totals = coveredDays >= expectedDays
+            // 有数据的日期全部已聚合才读聚合表；否则回退明细，宁可慢也不能少算
+            long missingDays = missingDays(tenantId, start, yesterday);
+            totals = missingDays == 0
                     ? fromDaily(tenantId, start, yesterday)
                     : fromDetail(tenantId, start.atStartOfDay(), today.atStartOfDay());
         }
@@ -81,10 +91,12 @@ public class QaStatOverview {
         return new Overview(safeDays, summary, hitRate, missed, negative == null ? 0 : negative);
     }
 
-    private long covered(Long tenantId, LocalDate start, LocalDate end) {
-        Long covered = jdbcTemplate.queryForObject(SQL_DAILY_COVERED, Long.class,
-                tenantId, Date.valueOf(start), Date.valueOf(end));
-        return covered == null ? 0 : covered;
+    private long missingDays(Long tenantId, LocalDate start, LocalDate end) {
+        Timestamp from = Timestamp.valueOf(start.atStartOfDay());
+        Timestamp to = Timestamp.valueOf(end.plusDays(1).atStartOfDay());
+        Long missing = jdbcTemplate.queryForObject(SQL_DAILY_MISSING, Long.class,
+                tenantId, from, to, tenantId, from, to, tenantId);
+        return missing == null ? 0 : missing;
     }
 
     private Totals fromDaily(Long tenantId, LocalDate start, LocalDate end) {
