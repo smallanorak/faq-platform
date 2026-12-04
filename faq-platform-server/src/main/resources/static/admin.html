@@ -298,6 +298,7 @@
       <button class="tab" role="tab" id="tabbtn-faq" data-tab="faq" aria-selected="true" aria-controls="tab-faq">FAQ 管理</button>
       <button class="tab" role="tab" id="tabbtn-phrase" data-tab="phrase" aria-selected="false" aria-controls="tab-phrase">常用语</button>
       <button class="tab" role="tab" id="tabbtn-stat" data-tab="stat" aria-selected="false" aria-controls="tab-stat">统计</button>
+      <button class="tab" role="tab" id="tabbtn-todo" data-tab="todo" aria-selected="false" aria-controls="tab-todo">未命中待办</button>
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
       <button class="tab" role="tab" id="tabbtn-app" data-tab="app" aria-selected="false" aria-controls="tab-app">接入凭据</button>
@@ -389,6 +390,25 @@
         </div>
       </div>
       <div id="stat-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 未命中待办 -->
+    <section id="tab-todo" class="card" role="tabpanel" aria-labelledby="tabbtn-todo" hidden>
+      <div class="toolbar">
+        <select id="todo-days">
+          <option value="1">近 24 小时</option>
+          <option value="7" selected>近 7 天</option>
+          <option value="14">近 14 天</option>
+          <option value="30">近 30 天</option>
+        </select>
+        <span class="muted">只统计落到 FALLBACK 的问题，按问法字面聚合；同义说法不会自动合并</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-todo">刷新</button>
+        </div>
+      </div>
+      <div id="todo-body">
         <div class="loading">加载中…</div>
       </div>
     </section>
@@ -653,6 +673,7 @@
     faq: { page: 1, size: 20, status: '', keyword: '', categoryId: '', tag: '', total: 0, rows: [],
       selected: {}, tags: [] },
     stat: { days: 7, source: '' },
+    todo: { days: 7 },
     audit: { page: 1, size: 20, total: 0, rows: [] },
     webhook: { rows: [] },
     phrase: { rows: [] },
@@ -718,6 +739,7 @@
     document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="usage"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
+    document.querySelector('[data-tab="todo"]').hidden = !S.adminToken;
     $('#audit-tenant').disabled = !S.platformToken;
     $('#audit-tenant').placeholder = S.platformToken ? '租户 ID（空=全部）' : '仅平台令牌可跨租户';
     if (!S.adminToken) {
@@ -767,6 +789,7 @@
     $('#tab-faq').hidden = name !== 'faq';
     $('#tab-phrase').hidden = name !== 'phrase';
     $('#tab-stat').hidden = name !== 'stat';
+    $('#tab-todo').hidden = name !== 'todo';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-app').hidden = name !== 'app';
@@ -778,6 +801,7 @@
     if (name === 'token') loadTokens();
     if (name === 'usage') loadUsage();
     if (name === 'stat') loadStat();
+    if (name === 'todo') loadTodo();
     if (name === 'audit') loadAudit(1);
   }
 
@@ -786,6 +810,7 @@
       var name = b.getAttribute('data-tab');
       if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'todo' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
@@ -1445,6 +1470,86 @@
   }
 
   // ============ 凭据 ============
+  // ============ 未命中待办 ============
+  async function loadTodo() {
+    var box = $('#todo-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var data = await api('/api/v1/tenant/feedback/todo?days=' + S.todo.days + '&limit=50');
+      renderTodo(box, data || { missed: [], negative: [] });
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderTodo(box, data) {
+    clear(box);
+    var missed = data.missed || [];
+    var negative = data.negative || [];
+    var totalMiss = missed.reduce(function (n, m) { return n + (m.count || 0); }, 0);
+
+    var summary = make('div', 'muted');
+    summary.style.marginBottom = '12px';
+    summary.textContent = '近 ' + S.todo.days + ' 天共 ' + totalMiss + ' 次未命中，涉及 '
+      + missed.length + ' 种问法'
+      + (negative.length ? '；另有 ' + negative.length + ' 条负反馈' : '')
+      + '。转成草稿后到「FAQ 管理」补答案、提交审核。';
+    box.appendChild(summary);
+
+    box.appendChild(make('div', 'sec-title', '未命中的问题（按次数排序）'));
+    if (!missed.length) {
+      box.appendChild(make('div', 'empty', '这段时间没有未命中的问题'));
+    } else {
+      var table = make('table');
+      var thead = make('thead');
+      var trh = make('tr');
+      ['问题', '次数', '最近一次', '操作'].forEach(function (h) {
+        trh.appendChild(make('th', null, h));
+      });
+      thead.appendChild(trh);
+      table.appendChild(thead);
+      var tbody = make('tbody');
+      missed.forEach(function (m) {
+        var tr = make('tr');
+        var tdQ = make('td', null, m.question);
+        tdQ.title = m.question;
+        tr.appendChild(tdQ);
+        tr.appendChild(make('td', 'mono', m.count));
+        tr.appendChild(make('td', 'muted', fmtTime(m.lastAt)));
+        var tdAct = make('td');
+        var btn = make('button', 'btn sm', '转草稿');
+        btn.onclick = function () { draftFromMissed(m.question, btn); };
+        tdAct.appendChild(btn);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      box.appendChild(table);
+    }
+
+    box.appendChild(make('div', 'sec-title', '负反馈明细（用户点了「没用」）'));
+    appendCountTable(box, ['问题', '备注', 'FAQ', '时间'], negative.map(function (n) {
+      // faqId 为 0 / null 表示那次反馈没有关联到具体 FAQ，显示 #0 会让运营以为有个编号 0 的条目
+      var ref = (n.faqId === null || n.faqId === undefined || n.faqId <= 0) ? '—' : '#' + n.faqId;
+      return [n.question || '（问题已缺失）', n.remark || '—', ref, fmtTime(n.createdAt)];
+    }), '这段时间没有负反馈');
+  }
+
+  /** 一键转草稿：同一问题重复转会被唯一键挡住，接口返回 FAQ409，就地提示即可 */
+  async function draftFromMissed(question, btn) {
+    btn.disabled = true;
+    try {
+      var id = await api('/api/v1/tenant/feedback/draft', { method: 'POST', body: { question: question } });
+      btn.textContent = '已转 #' + id;
+      toast('已生成草稿 #' + id + '，去「FAQ 管理」补充答案');
+    } catch (e) {
+      btn.disabled = false;
+      toast(e.message, 'err');
+    }
+  }
+
   // ============ 统计 ============
   function pct(v) { return (v * 100).toFixed(1) + '%'; }
 
@@ -2865,6 +2970,11 @@
   $('#btn-new-token').onclick = openCreateToken;
   $('#btn-refresh-usage').onclick = loadUsage;
   $('#usage-days').onchange = loadUsage;
+  $('#btn-refresh-todo').onclick = loadTodo;
+  $('#todo-days').onchange = function () {
+    S.todo.days = parseInt($('#todo-days').value, 10) || 7;
+    loadTodo();
+  };
 
   // ============ 启动：恢复会话 ============
   S.adminToken = readToken('faq.admin');
