@@ -39,10 +39,19 @@
         <springdoc.version>2.6.0</springdoc.version>
         <!-- 仅注解（不引运行时），供各业务模块给 Controller 加 @Tag / @Operation -->
         <swagger-annotations.version>2.2.22</swagger-annotations.version>
+        <!-- 集成测试：优先起 Docker 里的 MySQL；没有 Docker 时回落到外部 JDBC（CI service container） -->
+        <testcontainers.version>1.20.4</testcontainers.version>
     </properties>
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>org.testcontainers</groupId>
+                <artifactId>testcontainers-bom</artifactId>
+                <version>${testcontainers.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>com.faqplatform</groupId>
                 <artifactId>faq-platform-core</artifactId>

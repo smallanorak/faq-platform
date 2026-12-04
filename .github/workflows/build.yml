@@ -17,6 +17,27 @@ jobs:
   test:
     name: Build & test (JDK 17)
     runs-on: ubuntu-latest
+    services:
+      # 集成测试优先用 Testcontainers；CI 里用 service container 更稳、更快（不必 Docker-in-Docker）。
+      # 本 job 通过 FAQ_IT_JDBC_URL 指向这个空库，Flyway 会在第一次连接时把 V1–V10 全部跑完。
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root123456
+          MYSQL_DATABASE: faq_platform_it
+          MYSQL_USER: faq
+          MYSQL_PASSWORD: faq123456
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot123456"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    env:
+      FAQ_IT_JDBC_URL: "jdbc:mysql://127.0.0.1:3306/faq_platform_it?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
+      FAQ_IT_JDBC_USERNAME: faq
+      FAQ_IT_JDBC_PASSWORD: faq123456
     steps:
       - uses: actions/checkout@v4
 
@@ -27,7 +48,8 @@ jobs:
           java-version: '17'
           cache: maven
 
-      # 测试全部是单元测试（Mockito / ApplicationContextRunner），不依赖外部 MySQL 或 Redis
+      # 单测（Mockito / ApplicationContextRunner）+ 集成测试（WebHook 投递、幂等回放、租户隔离）。
+      # 没有 Docker 也没有 FAQ_IT_JDBC_URL 时，集成测试类自动跳过，不会让只有 JDK 的机器变红。
       - name: mvn verify
         run: mvn -B -ntp verify
 
