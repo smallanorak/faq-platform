@@ -150,12 +150,15 @@ http://localhost:8080/admin.html
 | 令牌 | 头 | 本地默认 | 解锁的功能 |
 |---|---|---|---|
 | 租户管理 | `X-Admin-Token` | `local-admin-token` | FAQ 管理 |
-| 平台治理 | `X-Platform-Token` | `local-platform-token` | 接入凭据 |
+| 平台治理 | `X-Platform-Token` | `local-platform-token` | 接入凭据、管理令牌、租户用量 |
 
 页面能力：
 
 - **FAQ 管理**：状态 / 关键词 / 分类 / 标签四种条件组合筛选分页（关键词由服务端匹配问题与答案，标签下拉带使用次数）、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、勾选后批量提交审核 / 发布 / 下线 / 打标签 / 删除（逐条独立事务，部分成功会列出每条失败原因）、CSV 导出、CSV 导入（先校验再落库，错误行定位到行号）
 - **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存
+- **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
+- **租户用量**：按租户看窗口内调用量、命中率、兜底与拦截次数、平均耗时、FAQ 存量；一次 `GET /api/v1/platform/usage?days=N` 拿全
+- **键盘可达性**：页签是 `role="tab"` + `aria-selected`，弹窗是 `role="dialog" aria-modal`（打开即聚焦、Tab 在框内循环、Esc 关闭、关闭后焦点还原），提示条带 `aria-live`。过安全评审时这一项会被问
 
 设计上有意保留的边界：
 
@@ -357,6 +360,26 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | PUT | `/api/v1/platform/tenant/{id}/status?enabled=false` | 启停租户（停用后由租户守卫拦截请求） |
 | POST | `/api/v1/platform/tenant/{id}/invalidate` | 手动失效本实例租户缓存；多实例下其他实例仍要等 `cache-ttl` |
 
+**管理端令牌在线管理**（V13 起落库，`admin_token` 只存 SHA-256 摘要，明文只在签发/轮换响应里出现一次）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/platform/token` | 令牌列表，只回 `name/tenantId/role/enabled/remark/时间`，不含摘要与明文 |
+| POST | `/api/v1/platform/token` | 签发，body `{"name":"cs-readonly","tenantId":1,"role":"READONLY","remark":"客服只读"}`；`name` 唯一（软删后可同名重建），`role` 取 `TENANT_ADMIN`/`READONLY` |
+| PUT | `/api/v1/platform/token/{id}` | 改 `name/role/enabled/remark`（不含明文，换密钥请用 rotate） |
+| POST | `/api/v1/platform/token/{id}/rotate` | 轮换，返回新明文，旧令牌立即失效 |
+| DELETE | `/api/v1/platform/token/{id}` | 软删 |
+
+防呆：**不允许停用或吊销最后一个启用中的 `TENANT_ADMIN`**（400 明确提示），避免把管理台锁死；`READONLY` 令牌不参与该判断。恢复路径是把软删的同名令牌重新建出来——启动时 `seed()` 会复活该行并写入新的摘要。
+
+**跨租户用量视图**
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/platform/usage?days=7` | 按租户聚合窗口内调用量：`total/faqHits/fallbacks/rejected/hitRate/avgCostMs` + `faqCount`（`faq_item` 未删存量）。数据直查 `qa_call_log`，含当天，不依赖日聚合任务 |
+
+`hitRate` 的分母剔除了 `rejected`（被过滤器拦截的请求不该算"没答上"），所以 `faqHits + fallbacks + rejected` 才是 `total`。
+
 **接入应用凭据**（外部系统调用 `/openapi/**` 的 appId 与密钥）
 
 | 方法 | 路径 | 说明 |
@@ -490,22 +513,29 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 ```yaml
 faq:
   # 没有 mode 开关：能力 = 已装配插件 + pipeline.steps 开关，运行时可查 /api/v1/tenant/capabilities
+  # 版本号：默认留空 → 读构建期生成的 META-INF/build-info.properties，回显 version@构建时间；
+  # 留空还读不到才回 dev。容器打灰度标签时用 FAQ_BUILD_VERSION 覆盖
+  build-version: ${FAQ_BUILD_VERSION:}
   admin:                         # 管理端鉴权：令牌绑定租户
     enabled: true
     token-header: X-Admin-Token
-    tokens:
+    # admin_token 表缓存时长：平台端签发/停用/轮换的生效延迟（多实例即最长不一致窗口）
+    token-cache-ttl: ${FAQ_ADMIN_TOKEN_CACHE_TTL:60s}
+    tokens:                      # 仅作启动种子：首次启动写入 admin_token 表，之后以表为准
       - name: local-admin                            # 写进审计 operator，不再信任请求头
         token: ${FAQ_ADMIN_TOKEN:local-admin-token}  # 生产必须用环境变量覆盖
         tenant-id: 1
         role: TENANT_ADMIN                           # READONLY：非 GET 一律 403
-  platform:                      # 平台端独立令牌，只作用于 /api/v1/platform/**
+  platform:                      # 平台端独立令牌，只作用于 /api/v1/platform/**（仍只读配置，不入库）
     tokens:
       - name: local-platform
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
-  build-version: ${FAQ_BUILD_VERSION:dev}   # 出现在 capabilities 响应里，便于确认滚动发布到哪一版
-  pipeline:
-    default-threshold: 0.55      # 命中阈值，低于则兜底或走生成
-    recall-factor: 3             # 开启 rerank 时召回池放大倍数（topK*factor 召回，重排后截断回 topK）
+  pipeline:                      # 召回效果的主旋钮，私有化现场不改包即可调
+    default-top-k: ${FAQ_PIPELINE_TOP_K:5}
+    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.55}   # 命中阈值，低于则兜底或走生成
+    recall-factor: ${FAQ_PIPELINE_RECALL_FACTOR:3}      # 开启 rerank 时召回池放大倍数
+    timeout-ms: ${FAQ_PIPELINE_TIMEOUT_MS:3000}
+    max-question-length: ${FAQ_PIPELINE_MAX_QUESTION:500}
     steps:
       filter: true
       rerank: false
@@ -513,11 +543,17 @@ faq:
   plugin:
     memory:
       enabled: true
-      min-score: 0.2             # 召回分数下限，低于该值直接丢弃，避免透出无关问题
+      min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}            # 召回分数下限，低于该值直接丢弃
   filter:
     sensitive:
-      words: ["敏感词示例"]
+      enabled: ${FAQ_SENSITIVE_ENABLED:true}
+      # 词表文件优先：UTF-8 文本，每行一词，空行与 # 注释忽略；按 mtime 热加载（约 5s 内生效），
+      # 文件读不到时沿用上一份词表而不是清空（避免"静默放行"）
+      words-file: ${FAQ_SENSITIVE_WORDS_FILE:}
+      words: ["敏感词示例"]      # 未配置 words-file 时用这里；也可用 FAQ_FILTER_SENSITIVE_WORDS=a,b,c 整体覆盖
   openapi:
+    timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}  # 签名时间戳容差，跨时区现场放宽
+    nonce-ttl: ${FAQ_OPENAPI_NONCE_TTL:5m}    # 防重放窗口，必须 >= 时间戳容差
     default-qps: 20              # 租户未取到 max_qps 时的兜底限流
     store: memory                # memory（单实例，进程内）/ redis（多实例共享 nonce 与限流）
                                  # 其它取值（含 Redis 这类大小写不符）回退 memory 并打 WARN；
@@ -571,7 +607,35 @@ faq:
 | 多实例 | `FAQ_INSTANCE_ID` | 主机名-PID | 必须各实例不同：雪花节点号 + 广播回声判断 |
 | Redis | `FAQ_REDIS_HOST` / `FAQ_REDIS_PORT` / `FAQ_REDIS_PASSWORD` / `FAQ_REDIS_HEALTH` | localhost / 6379 / 空 / false | 仅 `store=redis` 或 `cluster.enabled=true` 时必需 |
 | WebHook | `FAQ_WEBHOOK_ENABLED` / `FAQ_WEBHOOK_MAX_ATTEMPTS` / `FAQ_WEBHOOK_TIMEOUT_SECONDS` | true / 5 / 5 | 关掉即「只记录不投递」 |
-| 运维 | `FAQ_BUILD_VERSION` | dev | 回显在 `/capabilities` |
+| 运维 | `FAQ_BUILD_VERSION` | 空（读构建产物） | 留空时回显 `版本@构建时间`；填了则覆盖 |
+| 召回旋钮 | `FAQ_PIPELINE_TOP_K` / `FAQ_PIPELINE_THRESHOLD` / `FAQ_PIPELINE_RECALL_FACTOR` / `FAQ_PIPELINE_TIMEOUT_MS` / `FAQ_PIPELINE_MAX_QUESTION` | 5 / 0.55 / 3 / 3000 / 500 | 私有化现场最常调的一组，改完重启生效 |
+| 召回旋钮 | `FAQ_MEMORY_MIN_SCORE` | 0.2 | 低于该分值直接丢弃候选 |
+| 敏感词 | `FAQ_SENSITIVE_ENABLED` / `FAQ_SENSITIVE_WORDS_FILE` / `FAQ_FILTER_SENSITIVE_WORDS` | true / 空 / 空 | 填 `words-file` 后词表按 mtime 热加载，改词不用重启；文件不可读时沿用旧词表 |
+| 开放接口 | `FAQ_OPENAPI_TIMESTAMP_TOLERANCE` / `FAQ_OPENAPI_NONCE_TTL` | 300s / 5m | 容差放宽时 `nonce-ttl` 必须同步放大，否则窗口外重放会漏过 |
+| 统计 | `FAQ_STAT_TODAY_INTERVAL` | `PT5M` | 今日聚合的重算频率 |
+| 令牌 | `FAQ_ADMIN_TOKEN_CACHE_TTL` | 60s | 平台端令牌改动的生效延迟 |
+
+## 备份与回滚
+
+Flyway 只会向前迁移，`V12` 在客户生产上跑错就只能手工修库。`scripts/` 下两个脚本把「升级前留一份」变成一条命令：
+
+```powershell
+# 备份：产出 .sql + .sha256 + .meta.json（含 flyway 版本、表数、操作人、机器名），按 -Keep 清理同名旧备份
+.\scripts\backup.ps1 -Database faq_platform -User faq -Password faq123456 -OutDir .\backups
+
+# 回滚：不带 -Force 只校验摘要 + 预检库存在性；带 -Force 才先自动备份当前库，再回灌
+.\scripts\restore.ps1 -File .\backups\faq_platform-20261204-165529.sql -User faq -Password faq123456
+.\scripts\restore.ps1 -File .\backups\faq_platform-20261204-165529.sql -User faq -Password faq123456 -Force
+```
+
+几个刻意的选择：
+
+- 密码走 `MYSQL_PWD` 环境变量，不进命令行（否则会留在进程列表和 PowerShell 历史里）。
+- 用 `Start-Process -RedirectStandardOutput` 直写文件，不经过 PowerShell 管道——管道会把 `mysqldump` 的输出按默认编码破坏，中文数据回灌时报语法错。
+- `mysqldump` 带 `--single-transaction --quick --routines --triggers --events --hex-blob`，并对 5.7 早期版本预留 `-NoTablespaces:$false`（默认带 `--no-tablespaces`，避免 `PROCESS` 权限报错）。
+- 恢复**不带 `--databases`**，目标库必须已存在：宁可失败，也不要因为脚本里写错库名把别的库灌掉。
+
+本机实测：13 张表 / V12 / 0.08MB / 1s 完成备份；`-Force` 回灌后 13→13 表、V12→V12。回灌会覆盖现有数据，**执行前先停应用**，否则连接池里的旧连接会继续写。
 
 ## 多实例部署
 
