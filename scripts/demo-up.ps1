@@ -23,7 +23,7 @@ $listening = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction Si
 if ($listening) {
     Write-Host "端口 $Port 已有服务在跑，直接复用。" -ForegroundColor Yellow
 } else {
-    $log = Join-Path $serverDir "target\run.log"
+    $log = Join-Path $serverDir "target\run-$Port.log"
     $env:FAQ_SERVER_PORT = "$Port"
     Write-Host "启动服务..." -ForegroundColor Cyan
     Start-Process -FilePath $java -ArgumentList @('-jar', $jar) `
