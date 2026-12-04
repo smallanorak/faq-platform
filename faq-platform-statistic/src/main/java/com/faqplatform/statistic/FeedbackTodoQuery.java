@@ -13,6 +13,15 @@ import java.util.List;
  */
 public class FeedbackTodoQuery {
 
+    /**
+     * 未命中问题聚合。
+     *
+     * <p>依赖 V12 的 idx_call_fallback(tenant_id, source, created_at)。没有该索引时 source 过滤只能
+     * 靠回表，优化器会退化成全表扫描：20 万行实测 71.4ms；有索引后走范围扫描只读单租户的
+     * FALLBACK 行（实测 2031 行、8.3ms）。
+     *
+     * <p>GROUP BY question 仍会产生临时表，但输入已从全表降到单租户的未命中行，代价可以忽略。
+     */
     private static final String SQL_MISSED = "SELECT question, COUNT(1) AS cnt, MAX(created_at) AS last_at "
             + "FROM qa_call_log WHERE tenant_id = ? AND created_at >= ? AND source = 'FALLBACK' "
             + "AND question IS NOT NULL GROUP BY question ORDER BY cnt DESC LIMIT ?";

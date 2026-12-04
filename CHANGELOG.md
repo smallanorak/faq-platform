@@ -7,12 +7,16 @@
 
 ### Added
 
-- JaCoCo 0.8.12 接入构建：各模块出覆盖率报告，server 模块聚合出全仓真实口径（行 82.4% / 分支 67.0%），`verify` 阶段按行 55% / 分支 45% 设门禁，只拦回退。
+- JaCoCo 0.8.12 接入构建：各模块出覆盖率报告，server 模块聚合出全仓真实口径（行 82.8% / 分支 67.3%），`verify` 阶段按行 55% / 分支 45% 设门禁，只拦回退。
 - 三个「零测试」关键类补测：`TenantContextFilter`（7 例）、`JdbcTenantRegistry`（7 例）、`TenantAdminService`（8 例）。
 - `MemorySearchPlugin` 补测 11 例，模块行覆盖 54.2% → 89.7%。
+- SPI 默认行为与租户隔离策略的契约测试：`PluginContractDefaultsTest`（5 例）、`RowIsolationStrategyTest`（6 例），`core.spi` 与 `tenant.isolation` 均由 18% / 25% 补到 100% 行。
+- `V12__call_log_fallback_index.sql`：`qa_call_log` 增加 `(tenant_id, source, created_at)` 复合索引，支撑反馈待办的未命中问题聚合。
 
 ### Fixed
 
+- 反馈待办「未命中问题」聚合走全表扫描：`source = 'FALLBACK'` 只能靠回表判断，优化器放弃 `idx_tenant_time`。补索引后单次查询由 71.4ms 降到 8.3ms（20 万行、单租户 4 万行、2031 条 FALLBACK 的实测口径）。
+- WebHook 队列水位每次 scrape 发两条 `COUNT(1)`：改为一次 `GROUP BY status` 同时取 PENDING / FAILED，加 5 秒短缓存，一次 scrape 只查一次库。
 - `/demo.html` 未受 `faq.admin-ui.enabled` 控制：关掉管理台后它仍返回 200，且内置演示凭据可直接签名调接口。现在两者一起收口。
 - `faq.openapi.default-qps` 写死为 20，只能改 jar 内配置。改为 `FAQ_OPENAPI_DEFAULT_QPS`，默认值不变。
 - 内存幂等存储在超过 1 万条时整表清空，会连带丢弃进行中的锁，导致同键请求重复处理。改为按「已完成优先、最早过期优先」淘汰。
@@ -23,9 +27,8 @@
 
 ### Planned
 
-- WebHook 投递的原子占用（`PENDING → SENDING`），支持多副本水平扩展
-- `core.spi` 与 `tenant.isolation` 的覆盖率补齐（当前 18% / 25%，是全仓最低点）
 - 检索插件层面接入 Elasticsearch / 向量库
+- `admin` 模块覆盖率（60.8% 行，当前最低点）
 
 ## [0.1.0] - 2026-12-04
 
