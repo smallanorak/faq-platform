@@ -51,10 +51,11 @@ scrape_configs:
 
 建议告警：`faq_webhook_delivery{status="PENDING"} > 100` 持续 10 分钟（投递积压），`rate(faq_qa_requests_total{source="REJECTED"}[5m])` 突增（签名或限流异常）。
 
-## 扩副本前必须先做的三件事
+## 扩副本前必须先做的两件事
 
-1. WebHook 投递扫描加原子占用（`PENDING → SENDING` 的条件更新），否则多副本重复投递；
-2. `FAQ_OPENAPI_STORE=redis`，让 nonce 与限流跨副本共享；
-3. `FAQ_CLUSTER_ENABLED=true` 并部署 Redis，避免本地缓存与统计聚合各自为政。
+1. `FAQ_OPENAPI_STORE=redis`，让 nonce 与限流跨副本共享。内存实现是进程内的，两台机器各算各的——同一个签名能在第二台上重放一次，限流也会被放大成 N 倍。
+2. `FAQ_CLUSTER_ENABLED=true` 并部署 Redis，让 FAQ 变更通过 `faq:index:invalidate` 广播到其它实例（按 faqId 精确失效）；同时给每个 Pod 配不同的 `FAQ_INSTANCE_ID`，否则雪花节点号可能撞车，同一毫秒内生成重复 ID。
+
+WebHook 投递**不需要额外改造**：发送前用 `UPDATE ... WHERE id = ? AND status = 'PENDING'` 把记录抢占成 `SENDING`，只有影响行数为 1 的实例真正发 HTTP，其余实例跳过；持有者崩溃后按 `locked_at` 租约（`max(60s, 单次超时 × 3)`）回收成 `PENDING` 重新排队，不会永久卡死。
 
 在此之前请保持 `replicas: 1`。

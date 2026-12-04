@@ -16,6 +16,12 @@ Dockerfile text eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# Linux 侧部署物统一 LF：本机 core.autocrlf 会让 Windows 检出时转成 CRLF，
+# 表现为 review 时整文件显示被改。实测 CRLF 的 unit 在 systemd 249 上仍能通过
+# systemd-analyze verify，所以这条是为一致性与 diff 可读性，不是修 bug。
+*.service text eol=lf
+deploy/systemd/* text eol=lf
+
 *.jar binary
 *.png binary
 *.jpg binary

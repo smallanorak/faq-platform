@@ -1,0 +1,71 @@
+# FAQ Platform · systemd 单元
+#
+# 安装（以 root 执行）：
+#   useradd --system --home /opt/faq-platform --shell /usr/sbin/nologin faq
+#   mkdir -p /opt/faq-platform && chown faq:faq /opt/faq-platform
+#   cp faq-platform-server.jar /opt/faq-platform/app.jar
+#   mkdir -p /etc/faq-platform
+#   cp faq-platform.env.example /etc/faq-platform/env
+#   chown root:faq /etc/faq-platform/env && chmod 640 /etc/faq-platform/env
+#   vi /etc/faq-platform/env          # 填数据库密码与三个令牌
+#   cp faq-platform.service /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now faq-platform
+#
+# 查看日志：journalctl -u faq-platform -f
+
+[Unit]
+Description=FAQ Platform
+After=network-online.target
+Wants=network-online.target
+# 数据库在本机时按发行版放开其中一行（Debian/Ubuntu: mysql.service，RHEL 系: mysqld.service）。
+# 它只保证「先起库」，连不上库应用会自己按 Restart 策略重试，不会卡死。
+#After=mysql.service
+#After=mysqld.service
+
+[Service]
+Type=simple
+User=faq
+Group=faq
+WorkingDirectory=/opt/faq-platform
+
+# 默认值写在前面，EnvironmentFile 在它之后加载，所以 env 文件里的同名键会覆盖这里
+Environment="JAVA_OPTS=-Xms512m -Xmx512m -XX:+ExitOnOutOfMemoryError"
+EnvironmentFile=/etc/faq-platform/env
+
+# systemd 不做 shell 展开，$JAVA_OPTS 必须由 sh 拆词；exec 让 java 成为 1 号进程，
+# 这样 SIGTERM 直接给到 JVM，优雅停机才生效（多套一层 sh 会变成杀 shell、JVM 被遗弃）
+ExecStart=/bin/sh -c 'exec /usr/bin/java $JAVA_OPTS -jar /opt/faq-platform/app.jar'
+
+Restart=on-failure
+RestartSec=5
+
+# 优雅停机：应用 server.shutdown=graceful，埋点线程池还有 5s 排空窗口
+KillSignal=SIGTERM
+TimeoutStopSec=30
+# JVM 正常响应 SIGTERM 时以 143 退出，别当成失败去重启
+SuccessExitStatus=143
+
+# ---- 加固：进程被攻破后能碰的东西尽量少 ----
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+# ProtectSystem=strict 下整个文件系统只读。日志默认走 journald，不需要额外放行；
+# 若你用 --logging.file.name 写到磁盘，先 mkdir 再放开这一行（目录不存在会让单元启动失败）：
+#ReadWritePaths=/var/log/faq-platform
+
+LimitNOFILE=65535
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=faq-platform
+
+[Install]
+WantedBy=multi-user.target

@@ -76,6 +76,8 @@ curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-a
 
 ## 快速开始
 
+> 六条路径（裸机 jar / Linux systemd / Docker 单容器 / Compose 单机与多实例 / K8s）的依赖矩阵、选型条件与常见坑，集中在 [deploy/README.md](deploy/README.md)。下面是最常用的四条。
+
 ### 1. Docker（推荐）
 
 ```bash
@@ -314,7 +316,7 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 > `PUT /faq/{id}` 是**全量覆盖**：未传的 `tags` / `synonyms` 会被清空，只改答案时请把原有字段一并带上。
 
-**审计动作**（26 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
+**审计动作**（30 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
 
 `FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`、`PHRASE_CREATE`、`PHRASE_UPDATE`、`PHRASE_DELETE`
 
@@ -513,7 +515,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
-- 多实例相关代码（Redis nonce/限流、索引失效广播、cluster compose）只有单测与静态核对，未在真实 Redis / Docker 上端到端验证。
+- 多实例相关代码（Redis nonce/限流、索引失效广播）只有单测与静态核对，`docker-compose-cluster.yml` 未端到端跑过；镜像构建与单容器运行已实测（非 root、healthy、`/actuator/prometheus` 可抓）。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚会生成一个新版本而不是移动指针。
 - 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。任务漏跑或历史数据晚到时，用 `POST /api/v1/tenant/stat/aggregate?from=&to=` 手动补算。
 - 问答埋点改为异步写库（线程池 `qaEventListener`，核心 2 / 上限 4 / 队列 2000）：正常停机有 5s 排空，但 `kill -9` 或数据库长时间不可用时队列里未执行的事件会丢（队列满只 `WARN` 丢弃，绝不阻塞问答）。需要「一条都不能丢」的租户应改为 MQ 投递。
@@ -685,17 +687,35 @@ WebHook 投递不需要额外配置即可多实例运行：每次发送前用条
 
 ## 可观测性
 
-`management.endpoints.web.exposure.include` 已放开 `health,info,metrics`：
+`management.endpoints.web.exposure.include = health,info,metrics,prometheus`，K8s 探针分组已开（`/actuator/health/liveness`、`/actuator/health/readiness`）。
 
 | 端点 | 用途 |
 | --- | --- |
 | `/actuator/health` | 探活；Redis 健康检查默认关闭（单实例没装 Redis 不该变 DOWN），集群下开 `FAQ_REDIS_HEALTH=true` |
-| `/actuator/metrics` | Micrometer 指标列表 |
-| `/actuator/metrics/faq.qa.event.queue.size` | 埋点线程池队列积压 |
-| `/actuator/metrics/faq.qa.event.active` | 正在落库的事件数 |
-| `/actuator/metrics/faq.qa.event.completed` | 已完成的埋点事件累计 |
+| `/actuator/health/liveness` / `readiness` | 前者判断进程是否卡死，后者含 DB 连通性，失败就不接流量 |
+| `/actuator/metrics` | Micrometer 指标列表（JSON，按名字逐项查） |
+| `/actuator/prometheus` | Prometheus 文本格式，直接抓 |
 
-三个自定义 Gauge 都挂在 `qaEventListener` 线程池上：`queue.size` 长期贴住上限（2000）说明数据库写入跟不上，事件会被丢弃（只 WARN，绝不阻塞问答）。Prometheus 抓取未接入——离线仓库没有 `micrometer-registry-prometheus`，接的时候加依赖 + `management.endpoints.web.exposure.include` 补 `prometheus` 即可，代码侧不用改。
+暴露的业务指标（`management.metrics.tags.application=faq-platform`）：
+
+| 指标 | 类型 | 说明 |
+| --- | --- | --- |
+| `faq_qa_requests_total{source}` | Counter | 按 `FAQ` / `FALLBACK` / `REJECTED` / `GENERATED` 分组；启动时预注册，第一条请求到达前就存在，不会出现「指标晚出现」的空白期 |
+| `faq_qa_latency_seconds` | Timer | 问答耗时，含 `_count` / `_sum` 与 bucket |
+| `faq_qa_event_queue_size` / `_active` / `_completed` | Gauge | 埋点线程池积压、正在落库、已完成 |
+| `faq_webhook_delivery{status}` | Gauge | 投递队列里 `PENDING` / `FAILED` 的条数，直接查表，进程重启不丢 |
+
+三个事件 Gauge 都挂在 `qaEventListener` 线程池上：`queue_size` 长期贴住上限（2000）说明数据库写入跟不上，事件会被丢弃（只 WARN，绝不阻塞问答）。
+
+```yaml
+scrape_configs:
+  - job_name: faq-platform
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["10.0.0.12:8080"]
+```
+
+建议告警两条：`faq_webhook_delivery{status="PENDING"} > 100` 持续 10 分钟（投递积压）、`rate(faq_qa_requests_total{source="REJECTED"}[5m])` 突增（签名或限流异常）。
 
 ## 安全基线
 
