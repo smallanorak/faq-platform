@@ -38,7 +38,7 @@ RUN apt-get update \
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="-Xms256m -Xmx512m"
 COPY --from=build /build/faq-platform-server/target/faq-platform-server.jar /app/app.jar
-# 分发镜像时一并带上许可文本（Apache-2.0 第 4(a) 条要求随分发提供 LICENSE）
+# 分发镜像时一并带上许可文本：MIT 要求随分发保留版权声明与许可副本
 COPY --from=build /build/LICENSE /app/LICENSE
 COPY --from=build /build/NOTICE /app/NOTICE
 RUN chown -R faq:faq /app

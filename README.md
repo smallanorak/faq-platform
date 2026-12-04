@@ -1,7 +1,7 @@
 # FAQ Platform
 
 [![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **多租户可插拔式 FAQ 智能问答中台。**
 
@@ -827,7 +827,9 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 ## License
 
-[Apache License 2.0](LICENSE)。第三方组件与 MySQL Connector/J 的许可注意事项见 [NOTICE](NOTICE)。
+[MIT](LICENSE)。商用、闭源二次开发、SaaS 分发都不需要额外授权，只要求随分发保留版权声明与许可副本。
+
+仓库里的 [NOTICE](NOTICE) 不是 MIT 要求的，是主动留的归属说明：第三方组件清单，以及 MySQL Connector/J 的 GPL 边界提醒——把容器镜像分发给第三方之前值得读一遍。
 
 ## 质量门禁
 

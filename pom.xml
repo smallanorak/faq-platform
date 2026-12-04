@@ -19,6 +19,14 @@
     <name>faq-platform</name>
     <description>多租户可插拔式 FAQ 智能问答中台</description>
 
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/licenses/MIT</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
     <modules>
         <module>faq-platform-core</module>
         <module>faq-platform-tenant</module>

@@ -1,8 +1,12 @@
 faq-platform
-Copyright 2026 faq-platform contributors
+Copyright (c) 2026 faq-platform contributors
 
-This product is licensed under the Apache License, Version 2.0.
-See the LICENSE file for the full text.
+This product is licensed under the MIT License. See the LICENSE file for the
+full text.
+
+MIT does not require a NOTICE file. This one is kept for attribution only: it
+lists the third-party components we redistribute and the one licensing trap
+worth knowing before shipping a container image to someone else.
 
 -------------------------------------------------------------------------------
 Third-party components
