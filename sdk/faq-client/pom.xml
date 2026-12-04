@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <!--
+      刻意不继承根 pom：SDK 有自己的版本节奏，不该被主项目 0.1.0-SNAPSHOT 绑住，
+      也不该因为主项目某个模块编译失败而发不出去。
+    -->
+    <groupId>com.faqplatform</groupId>
+    <artifactId>faq-client</artifactId>
+    <version>0.1.0</version>
+    <packaging>jar</packaging>
+
+    <name>FAQ Platform :: Java Client</name>
+    <description>FAQ Platform 开放接口的 Java 客户端：HMAC 签名、连接复用、按错误码退避重试、幂等键封装</description>
+    <url>https://github.com/smallanorak/faq-platform</url>
+
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <id>smallanorak</id>
+            <name>smallanorak</name>
+            <url>https://github.com/smallanorak</url>
+        </developer>
+    </developers>
+
+    <scm>
+        <connection>scm:git:https://github.com/smallanorak/faq-platform.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/smallanorak/faq-platform.git</developerConnection>
+        <url>https://github.com/smallanorak/faq-platform/tree/main/sdk/faq-client</url>
+        <tag>HEAD</tag>
+    </scm>
+
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <maven.compiler.release>17</maven.compiler.release>
+        <jackson.version>2.17.2</jackson.version>
+        <junit.version>5.10.5</junit.version>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+            <version>${jackson.version}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${junit.version}</version>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.13.0</version>
+                <configuration>
+                    <release>17</release>
+                    <!-- 保留参数名：Jackson 反序列化 record / 构造器参数时更稳 -->
+                    <parameters>true</parameters>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.2.5</version>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+          发布相关插件放在 profile 里：本地离线仓库没缓存 source/javadoc/gpg 三个插件，
+          写进默认 build 会让 mvn -o install 直接失败。发版时用 -Prelease 并保证联网。
+        -->
+        <profile>
+            <id>release</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-source-plugin</artifactId>
+                        <version>3.3.1</version>
+                        <executions>
+                            <execution>
+                                <id>attach-sources</id>
+                                <goals><goal>jar-no-fork</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-javadoc-plugin</artifactId>
+                        <version>3.6.3</version>
+                        <configuration>
+                            <!-- 中文注释不触发 doclint 报错 -->
+                            <doclint>none</doclint>
+                            <encoding>UTF-8</encoding>
+                        </configuration>
+                        <executions>
+                            <execution>
+                                <id>attach-javadocs</id>
+                                <goals><goal>jar</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-gpg-plugin</artifactId>
+                        <version>3.1.0</version>
+                        <executions>
+                            <execution>
+                                <id>sign-artifacts</id>
+                                <phase>verify</phase>
+                                <goals><goal>sign</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+    <!--
+      发布目标地址故意留空。真发 Central 有两条路，选一条：
+        A) 新版 Central Portal：加 central-publishing-maven-plugin，在 settings.xml 配 <server id="central">，
+           然后 mvn -Prelease deploy。不需要下面的 distributionManagement。
+        B) 私有 Nexus / 老 OSSRH：取消下面的注释，把 url 换成自己的仓库。
+      现在凭空写一段 distributionManagement 只会让 mvn deploy 打到一个不存在的地址上、报一个看不懂的错。
+    <distributionManagement>
+        <repository>
+            <id>central</id>
+            <url>https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/</url>
+        </repository>
+        <snapshotRepository>
+            <id>central</id>
+            <url>https://central.sonatype.com/repository/maven-snapshots/</url>
+        </snapshotRepository>
+    </distributionManagement>
+    -->
+</project>

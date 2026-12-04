@@ -131,4 +131,11 @@ appId + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + b
 3. **可观测**：请求耗时埋点、`traceId` 透传进日志 MDC、可选 Micrometer 指标。
 4. **兼容性契约**：服务端错误码增删时客户端的处理策略（未知 code 应降级为普通异常而不是崩溃），以及版本兼容矩阵。
 
-这四项里，第 1 项影响最大——决定调用方能不能摆脱手写 JSON 解析。
+### 这四项在 `sdk/faq-client` 里的进度
+
+1. ✅ 已做 —— Jackson 绑定 `AskResult` / `Hit` / `AskPayload`，`hits[]` 是 `List<Hit>`。
+2. 🟡 一半 —— `pom.xml`、sources/javadoc/GPG 插件齐了（在 `release` profile 里），`module-info.java` 没加，Central 尚未真正发布。
+3. ❌ 未做。
+4. 🟡 一半 —— 未知 `code` 不崩溃（`FaqException.code()` 是字符串），但没有版本兼容矩阵。
+
+也就是说，**想直接用就去 `sdk/faq-client`；想理解签名串怎么来的、重试为什么这么判，就留在这个目录**。这个目录不会删，它是契约的教学副本。

@@ -233,14 +233,41 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
 
 ### 现成客户端
 
-`examples/java-signature/` 是一个零依赖、可直接放进项目复用的 Java 客户端（JDK 17）：签名、连接复用、按错误码退避重试、`Idempotency-Key` 封装、失败抛 `FaqException`。
+两种拿法，按需要选：
+
+**`sdk/faq-client`（推荐，JDK 17 + Jackson）** —— 独立的 Maven 工程，有坐标、有 DTO、有单测：
+
+```bash
+cd sdk\faq-client
+mvn -o install
+```
+
+```xml
+<dependency>
+  <groupId>com.faqplatform</groupId>
+  <artifactId>faq-client</artifactId>
+  <version>0.1.0</version>
+</dependency>
+```
+
+```java
+try (FaqClient c = FaqClient.builder()
+        .baseUrl("http://localhost:8080").appId(APP_ID).appSecret(SECRET).build()) {
+    AskResult r = c.ask("怎么重置密码");
+    c.feedback(r.traceId(), null, true, "答案有帮助");
+}
+```
+
+**`examples/java-signature`（零依赖，单文件可跑）** —— 教学版，只用 JDK 自带 `HttpClient` 与 `javax.crypto`，正则解析响应，适合先读懂签名契约再决定要不要引依赖：
 
 ```bat
 cd examples\java-signature
 run.cmd "怎么重置密码"
 ```
 
-哪些错误该重试、重试时 nonce 必须换而幂等键不能换、`AUTH401` 这些真实返回码，都写在该目录的 `README.md` 里。
+两者签名算法、重试策略、错误封装完全一致。哪些错误该重试、重试时 nonce 必须换而幂等键不能换、`AUTH401` 这些真实返回码，写在 `examples/java-signature/README.md`；SDK 的构建与 Maven Central 发布流程写在 `sdk/faq-client/README.md`。
+
+> SDK 尚未发布到 Central，现在只能 `mvn install` 到本地仓库或私有 Nexus。
 
 ## 管理端接口
 
