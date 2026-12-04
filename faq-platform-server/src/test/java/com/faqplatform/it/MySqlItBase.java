@@ -91,6 +91,7 @@ public abstract class MySqlItBase {
             jdbc.update("DELETE FROM audit_log WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM qa_stat_daily WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM tenant_app WHERE tenant_id = ?", tenantId);
+            jdbc.update("DELETE FROM admin_token WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM tenant WHERE id = ?", tenantId);
         }
     }
