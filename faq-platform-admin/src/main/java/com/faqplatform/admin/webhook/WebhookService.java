@@ -43,6 +43,10 @@ import java.util.Set;
  * 再由 {@link WebhookDeliveryJob} 按 {@code next_retry_at} 扫描发送。
  * 这样业务回滚不会产生幽灵投递，HTTP 失败也不会丢事件，重试只是改这一行的尝试次数。</p>
  *
+ * <p>多副本安全靠「抢占」而不是「选举」：发送前用条件更新把 PENDING 改成 SENDING，
+ * 只有受影响行数为 1 的实例真的发 HTTP。持有者崩溃时记录会停在 SENDING，
+ * 调度任务按 {@code locked_at} 的租约把它回收成 PENDING，避免这条事件永久卡死。</p>
+ *
  * <p>签名密钥与接入凭据共用一把主密钥（{@code faq.openapi.secret-key}，默认绑定
  * {@code FAQ_APP_SECRET_KEY}），AES-256-GCM 加密入库；主密钥轮换期可再配
  * {@code faq.openapi.secret-key-previous} 做灰度解密。GET 只回掩码，明文只在创建/轮换时
@@ -86,6 +90,15 @@ public class WebhookService {
             + "d.payload, d.attempts, h.url, h.secret FROM webhook_delivery d "
             + "JOIN tenant_webhook h ON h.id = d.webhook_id AND h.deleted = 0 AND h.enabled = 1 "
             + "WHERE d.status = 'PENDING' AND d.next_retry_at <= ? ORDER BY d.id LIMIT " + BATCH_SIZE;
+    /**
+     * 原子占用：只有把 PENDING 改成 SENDING 的那个实例（受影响行数 1）才发 HTTP。
+     * 多副本同时扫到同一条时，后者拿到 0 行，直接跳过，不会再发一次。
+     */
+    private static final String SQL_CLAIM = "UPDATE webhook_delivery SET status = 'SENDING', "
+            + "locked_at = CURRENT_TIMESTAMP, attempts = attempts + 1 WHERE id = ? AND status = 'PENDING'";
+    /** 回收僵尸占用：持有者崩溃会留下永远 SENDING 的记录，超过租约就还给调度队列。 */
+    private static final String SQL_RELEASE_STALE = "UPDATE webhook_delivery SET status = 'PENDING', "
+            + "locked_at = NULL WHERE status = 'SENDING' AND (locked_at IS NULL OR locked_at < ?)";
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -93,6 +106,8 @@ public class WebhookService {
     private final HttpClient httpClient;
     private final int maxAttempts;
     private final Duration timeout;
+    /** 占用租约：SENDING 超过这个时长视为持有者已崩溃，可被其他实例回收。 */
+    private final Duration claimLease;
     /** 可为 null：主密钥没配时密钥只能明文存，仅适合本地开发。 */
     private final SecretCipher cipher;
 
@@ -104,6 +119,8 @@ public class WebhookService {
         this.eventPublisher = eventPublisher;
         this.maxAttempts = Math.max(1, maxAttempts);
         this.timeout = Duration.ofSeconds(Math.max(1, timeoutSeconds));
+        // 租约比单次 HTTP 超时长一截：正常情况下发送一定先于租约到期，不会误回收正在投递的记录
+        this.claimLease = Duration.ofSeconds(Math.max(60L, this.timeout.toSeconds() * 3));
         this.cipher = cipher;
         this.httpClient = HttpClient.newBuilder().connectTimeout(this.timeout).build();
         if (cipher == null) {
@@ -230,9 +247,13 @@ public class WebhookService {
         if ("SUCCESS".equals(current.status())) {
             throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "该记录已投递成功，无需重投");
         }
+        if ("SENDING".equals(current.status())) {
+            // 别的实例正在投递，这里改状态会和它的回写打架；等租约回收后再重投
+            throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "该记录正在投递中，请稍后再试");
+        }
         // 与入队同样的「提前 1 秒」处理：MySQL TIMESTAMP 秒级精度会四舍五入，写当前时刻可能被舍到下一秒
         jdbcTemplate.update("UPDATE webhook_delivery SET status = 'PENDING', attempts = 0, "
-                        + "response_code = NULL, last_error = NULL, next_retry_at = ? "
+                        + "response_code = NULL, last_error = NULL, next_retry_at = ?, locked_at = NULL "
                         + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?",
                 Timestamp.from(Instant.now().minusSeconds(1)), tenantId, webhookId, deliveryId);
         audit(tenantId, "WEBHOOK_RETRY", webhookId, "delivery=" + deliveryId, operator);
@@ -318,36 +339,52 @@ public class WebhookService {
 
     /**
      * 投递到期的 PENDING 记录。
+     * <p>先按租约回收崩溃实例留下的 SENDING，再逐条抢占——只有把状态从 PENDING 改成 SENDING
+     * 的那个实例才发 HTTP。抢占失败说明另一个实例正在处理或已处理完，直接跳过。</p>
      *
-     * @return 本轮处理条数
+     * @return 本轮实际投递条数（不是扫到的条数）
      */
     public int deliverDue() {
+        int reclaimed = jdbcTemplate.update(SQL_RELEASE_STALE,
+                Timestamp.from(Instant.now().minus(claimLease)));
+        if (reclaimed > 0) {
+            log.warn("WebHook 回收僵尸占用 {} 条（SENDING 超过 {}s）", reclaimed, claimLease.toSeconds());
+        }
         List<DueDelivery> due = jdbcTemplate.query(SQL_DUE_DELIVERIES, DUE_MAPPER,
                 Timestamp.from(Instant.now()));
         int handled = 0;
         for (DueDelivery d : due) {
+            if (!claim(d.id())) {
+                continue;
+            }
+            handled++;
             int attempts = d.attempts() + 1;
             Attempt attempt = sendRaw(d.url(), plainSecret(d.secret()), d.payload(), d.eventType(), d.id());
-            handled++;
             if (attempt.ok()) {
                 jdbcTemplate.update("UPDATE webhook_delivery SET status = 'SUCCESS', attempts = ?, "
-                                + "response_code = ?, last_error = NULL, delivered_at = CURRENT_TIMESTAMP "
-                                + "WHERE id = ?", attempts, attempt.code(), d.id());
+                                + "response_code = ?, last_error = NULL, delivered_at = CURRENT_TIMESTAMP, "
+                                + "locked_at = NULL WHERE id = ?", attempts, attempt.code(), d.id());
             } else if (attempts >= maxAttempts) {
                 jdbcTemplate.update("UPDATE webhook_delivery SET status = 'FAILED', attempts = ?, "
-                                + "response_code = ?, last_error = ? WHERE id = ?",
+                                + "response_code = ?, last_error = ?, locked_at = NULL WHERE id = ?",
                         attempts, attempt.code(), trimTo(attempt.error(), 480), d.id());
                 log.warn("[tenant={}] WebHook 投递最终失败 delivery={} attempts={}：{}",
                         d.tenantId(), d.id(), attempts, attempt.error());
             } else {
                 long delay = BACKOFF_SECONDS[Math.min(attempts - 1, BACKOFF_SECONDS.length - 1)];
-                jdbcTemplate.update("UPDATE webhook_delivery SET attempts = ?, response_code = ?, last_error = ?, "
-                                + "next_retry_at = ? WHERE id = ?",
+                jdbcTemplate.update("UPDATE webhook_delivery SET status = 'PENDING', attempts = ?, "
+                                + "response_code = ?, last_error = ?, next_retry_at = ?, locked_at = NULL "
+                                + "WHERE id = ?",
                         attempts, attempt.code(), trimTo(attempt.error(), 480),
                         Timestamp.from(Instant.now().plusSeconds(delay)), d.id());
             }
         }
         return handled;
+    }
+
+    /** 抢占一条投递：返回 true 表示本次由我发送。 */
+    private boolean claim(Long deliveryId) {
+        return jdbcTemplate.update(SQL_CLAIM, deliveryId) == 1;
     }
 
     private Attempt send(String url, String secret, Map<String, Object> payload, String eventType, Long deliveryId) {

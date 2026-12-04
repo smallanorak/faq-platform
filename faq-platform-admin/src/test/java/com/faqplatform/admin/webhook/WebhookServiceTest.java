@@ -18,9 +18,15 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -143,6 +149,76 @@ class WebhookServiceTest {
         Map<String, Object> row = jdbc.queryForMap("SELECT status, attempts FROM webhook_delivery WHERE webhook_id = ?", id);
         assertEquals("SUCCESS", row.get("status"));
         assertEquals(1, ((Number) row.get("attempts")).intValue());
+    }
+
+    @Test
+    void skipsRecordClaimedByAnotherInstance() {
+        Long hookId = service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        service.publish(1L, "faq.published", Map.of("faqId", 5L));
+        // 另一个实例已经抢走并正在发 HTTP
+        jdbc.update("UPDATE webhook_delivery SET status = 'SENDING', locked_at = CURRENT_TIMESTAMP, "
+                + "attempts = 1 WHERE webhook_id = ?", hookId);
+
+        assertEquals(0, service.deliverDue(), "被占用的记录不属于本轮");
+        assertEquals(0, calls.size(), "不能再发一次");
+    }
+
+    @Test
+    void reclaimsStaleClaimFromCrashedInstance() {
+        Long hookId = service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        service.publish(1L, "faq.published", Map.of("faqId", 5L));
+        // 持有者崩溃：停在 SENDING，locked_at 已超出租约
+        jdbc.update("UPDATE webhook_delivery SET status = 'SENDING', locked_at = ?, attempts = 1 "
+                + "WHERE webhook_id = ?", Timestamp.from(Instant.now().minusSeconds(600)), hookId);
+
+        assertEquals(1, service.deliverDue(), "过期占用应被回收后重新投递");
+        assertEquals(1, calls.size());
+        Map<String, Object> row = jdbc.queryForMap(
+                "SELECT status, attempts, locked_at FROM webhook_delivery WHERE webhook_id = ?", hookId);
+        assertEquals("SUCCESS", row.get("status"));
+        assertEquals(2, ((Number) row.get("attempts")).intValue(), "回收不清零尝试次数，避免崩溃无限重试");
+        assertNull(row.get("locked_at"), "终态必须释放占用");
+    }
+
+    @Test
+    void concurrentDeliverySendsExactlyOnce() throws Exception {
+        service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        service.publish(1L, "faq.published", Map.of("faqId", 5L));
+
+        WebhookService other = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 3, 3, cipher());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CyclicBarrier barrier = new CyclicBarrier(2);
+        try {
+            List<Future<Integer>> futures = new ArrayList<>();
+            for (WebhookService candidate : List.of(service, other)) {
+                futures.add(pool.submit(() -> {
+                    barrier.await();
+                    return candidate.deliverDue();
+                }));
+            }
+            int handled = 0;
+            for (Future<Integer> future : futures) {
+                handled += future.get(10, TimeUnit.SECONDS);
+            }
+            assertEquals(1, handled, "两个实例合计只应处理一条");
+        } finally {
+            pool.shutdownNow();
+        }
+        assertEquals(1, calls.size(), "对方只应收到一次 HTTP");
+    }
+
+    @Test
+    void retryRejectsRecordBeingDelivered() {
+        Long hookId = service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        service.publish(1L, "faq.published", Map.of("faqId", 5L));
+        Long deliveryId = jdbc.queryForObject(
+                "SELECT id FROM webhook_delivery WHERE webhook_id = ?", Long.class, hookId);
+        jdbc.update("UPDATE webhook_delivery SET status = 'SENDING', locked_at = CURRENT_TIMESTAMP "
+                + "WHERE id = ?", deliveryId);
+
+        assertEquals("FAQ409S", assertThrows(com.faqplatform.core.exception.BizException.class,
+                        () -> service.retry(1L, hookId, deliveryId, "admin")).errorCode().code(),
+                "正在投递的记录不能改状态，否则会和持有者的回写打架");
     }
 
     @Test

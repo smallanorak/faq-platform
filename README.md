@@ -592,6 +592,8 @@ curl http://localhost:8080/actuator/health
 
 `memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
+WebHook 投递不需要额外配置即可多实例运行：每次发送前用条件更新把记录从 `PENDING` 抢占成 `SENDING`（`UPDATE ... WHERE id = ? AND status = 'PENDING'`），只有受影响行数为 1 的实例才发 HTTP，其余实例直接跳过。持有者崩溃会留下 `SENDING` 记录，调度任务按 `locked_at` 的租约（`max(60s, 单次超时 × 3)`）把它回收成 `PENDING` 重新排队，不会永久卡死；回收不清零 `attempts`，避免反复崩溃导致无限重试。正在投递中的记录不允许手工重投（返回 `FAQ409S`），否则会和持有者的回写打架。
+
 ## 可观测性
 
 `management.endpoints.web.exposure.include` 已放开 `health,info,metrics`：

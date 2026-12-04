@@ -18,6 +18,7 @@ CREATE TABLE webhook_delivery (
     event_type    VARCHAR(64) NOT NULL,
     payload       TEXT        NOT NULL,
     status        VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    locked_at     TIMESTAMP   NULL,
     attempts      INT         NOT NULL DEFAULT 0,
     next_retry_at TIMESTAMP   NOT NULL,
     response_code INT         NULL,
