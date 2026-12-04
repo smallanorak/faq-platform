@@ -2,6 +2,8 @@ package com.faqplatform.openapi.support;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -60,8 +62,20 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
             return;
         }
         store.entrySet().removeIf(entry -> entry.getValue().expireAt().isBefore(now));
-        if (store.size() > CLEAN_THRESHOLD) {
-            store.clear();
+        int overflow = store.size() - CLEAN_THRESHOLD;
+        if (overflow <= 0) {
+            return;
         }
+        // 超限时按「已完成优先、最早过期优先」淘汰一批，绝不整表清空：
+        // clear() 会连同进行中（done=false）的锁一起丢掉，让同键请求被重复处理，
+        // 等于在最需要幂等的时刻把幂等关掉。
+        List<String> victims = store.entrySet().stream()
+                .sorted(Comparator
+                        .comparing((Map.Entry<String, Entry> e) -> !e.getValue().done())
+                        .thenComparing(e -> e.getValue().expireAt()))
+                .limit(overflow)
+                .map(Map.Entry::getKey)
+                .toList();
+        victims.forEach(store::remove);
     }
 }

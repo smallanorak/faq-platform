@@ -95,6 +95,8 @@ java -jar faq-platform-server/target/faq-platform-server.jar
 
 健康检查：`curl http://localhost:8080/actuator/health`
 
+生产部署请加 `--spring.profiles.active=prod`：该 profile 会校验默认令牌与默认密钥，命中即拒绝启动，避免"忘了改默认值"上线。详见 [SECURITY.md](SECURITY.md)。
+
 ### 3. 本机直启脚本
 
 ```powershell

@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `/demo.html` 未受 `faq.admin-ui.enabled` 控制：关掉管理台后它仍返回 200，且内置演示凭据可直接签名调接口。现在两者一起收口。
+- `faq.openapi.default-qps` 写死为 20，只能改 jar 内配置。改为 `FAQ_OPENAPI_DEFAULT_QPS`，默认值不变。
+- 内存幂等存储在超过 1 万条时整表清空，会连带丢弃进行中的锁，导致同键请求重复处理。改为按「已完成优先、最早过期优先」淘汰。
+- 新增 `prod` profile 启动校验：命中仓库内置的默认令牌 / 默认密钥直接拒绝启动，日志列出具体配置键。
+
 ### Planned
 
 - WebHook 投递的原子占用（`PENDING → SENDING`），支持多副本水平扩展

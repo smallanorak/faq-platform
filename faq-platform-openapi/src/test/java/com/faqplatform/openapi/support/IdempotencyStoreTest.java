@@ -60,4 +60,22 @@ class IdempotencyStoreTest {
         assertThat(store.tryLock("demo-app:b", TTL)).isTrue();
         assertThat(store.tryLock("other-app:a", TTL)).isTrue();
     }
+
+    @Test
+    void overflowEvictsOldestInsteadOfDroppingEverything() {
+        // 灌满到阈值以上，再放入一条「最新」的：淘汰只能发生在最旧的一端
+        for (int i = 0; i < 10_000; i++) {
+            store.complete("bulk-" + i, "OK", TTL);
+        }
+        store.complete("keep-me", "OK", TTL);
+        for (int i = 0; i < 1_000; i++) {
+            store.tryLock("probe-" + i, TTL);   // 累计到 1000 次写入时触发一次清理
+        }
+        assertThat(store.tryLock("keep-me", TTL))
+                .as("清理不应清空整表，最新条目必须还在")
+                .isFalse();
+        assertThat(store.tryLock("bulk-0", TTL))
+                .as("最旧的条目应被淘汰")
+                .isTrue();
+    }
 }

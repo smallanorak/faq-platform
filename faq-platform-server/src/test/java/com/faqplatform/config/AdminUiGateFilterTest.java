@@ -10,7 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
- * 管理台页面开关：关掉时 404 且不进入后续链路，打开时正常放行，并且只拦 {@code /admin.html}。
+ * 页面开关：关掉时受控页面 404 且不进入后续链路，打开时正常放行。
+ *
+ * <p>受控范围是 {@code /admin.html} 与 {@code /demo.html}——后者内置演示凭据，
+ * 只关管理台不算收口。</p>
  */
 class AdminUiGateFilterTest {
 
@@ -25,6 +28,19 @@ class AdminUiGateFilterTest {
 
         assertEquals(404, response.getStatus());
         assertNull(chain.getRequest(), "关闭时不应继续走后续链路");
+    }
+
+    @Test
+    void disabledAlsoBlocksDemoPage() throws Exception {
+        AdminUiGateFilter filter = new AdminUiGateFilter(false);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/demo.html");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(404, response.getStatus(), "demo 页内置演示凭据，必须与管理台一起关闭");
+        assertNull(chain.getRequest());
     }
 
     @Test
@@ -50,6 +66,6 @@ class AdminUiGateFilterTest {
         filter.doFilter(request, response, chain);
 
         assertEquals(200, response.getStatus());
-        assertNotNull(chain.getRequest(), "只拦 /admin.html，其它路径照常");
+        assertNotNull(chain.getRequest(), "只拦受控页面，其它路径照常");
     }
 }

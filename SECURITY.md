@@ -39,6 +39,20 @@
 4. 前置 TLS，`/openapi/**` 仅对内网或网关开放
 5. 数据库账号最小权限，不要用 root
 
+### 启动期兜底：prod profile
+
+以 `--spring.profiles.active=prod` 启动时，服务会校验上面三项是否仍是仓库内置的默认值，命中即**拒绝启动**（退出码 1），日志直接列出配置键：
+
+```
+IllegalStateException: 生产环境检测到已知默认密钥，拒绝启动：
+faq.admin.tokens[local-admin].token、faq.platform.tokens[local-platform].token、
+faq.openapi.apps[demo-app].app-secret
+```
+
+本地与测试环境不受影响（它们本来就该用默认值）。私有化交付请务必带上 `prod` profile，否则这层保护不生效。
+
+`FAQ_ADMIN_UI_ENABLED=false` 同时关闭 `/admin.html` 与 `/demo.html`——后者内置演示凭据，单独留着等于把后门留在前门旁边。
+
 ## 已知设计取舍
 
 - **WebHook 投递无原子占用**：多副本部署可能重复投递，因此 `deploy/k8s` 固定单副本。修好之前不要水平扩容。
