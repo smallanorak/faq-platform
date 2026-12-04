@@ -46,6 +46,35 @@ class AnswerPipelineTest {
     }
 
     @Test
+    void fallbackPrefersTenantPhrase() {
+        RecordingSearch search = new RecordingSearch(0.3, 1);
+        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
+                tenantId -> tenantId == 1L ? "租户 1 专属兜底" : null);
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+        assertEquals(AnswerResult.Source.FALLBACK, result.source());
+        assertEquals("租户 1 专属兜底", result.answer());
+    }
+
+    @Test
+    void fallbackFallsBackToGlobalWhenTenantHasNone() {
+        RecordingSearch search = new RecordingSearch(0.3, 1);
+        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
+                tenantId -> null);
+        assertEquals("兜底话术", pipeline.answer(command("如何申请账号")).answer());
+    }
+
+    @Test
+    void fallbackSurvivesResolverFailure() {
+        RecordingSearch search = new RecordingSearch(0.3, 1);
+        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
+                tenantId -> {
+                    throw new IllegalStateException("库挂了");
+                });
+        // 读话术失败不能让整次问答失败
+        assertEquals("兜底话术", pipeline.answer(command("如何申请账号")).answer());
+    }
+
+    @Test
     void filterRejectionShortCircuits() {
         AnswerPipeline pipeline = pipelineWith(0.9, FilterDecision.block("命中敏感词"));
         AnswerResult result = pipeline.answer(command("包含敏感词的问题"));

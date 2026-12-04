@@ -296,6 +296,7 @@
     <div class="brand">FAQ <span>Platform</span></div>
     <div class="tabs" role="tablist" aria-label="功能页签">
       <button class="tab" role="tab" id="tabbtn-faq" data-tab="faq" aria-selected="true" aria-controls="tab-faq">FAQ 管理</button>
+      <button class="tab" role="tab" id="tabbtn-phrase" data-tab="phrase" aria-selected="false" aria-controls="tab-phrase">常用语</button>
       <button class="tab" role="tab" id="tabbtn-stat" data-tab="stat" aria-selected="false" aria-controls="tab-stat">统计</button>
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
@@ -348,6 +349,20 @@
           <button class="btn sm" id="btn-prev">上一页</button>
           <button class="btn sm" id="btn-next">下一页</button>
         </div>
+      </div>
+    </section>
+
+    <!-- 常用语 -->
+    <section id="tab-phrase" class="card" role="tabpanel" aria-labelledby="tabbtn-phrase" hidden>
+      <div class="toolbar">
+        <span class="muted">开场白、兜底、转人工、结束语；同一场景最多一条启用，兜底话术直接用于未命中时的回答</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-phrase">刷新</button>
+          <button class="btn primary" id="btn-new-phrase">新建话术</button>
+        </div>
+      </div>
+      <div id="phrase-body">
+        <div class="loading">加载中…</div>
       </div>
     </section>
 
@@ -626,7 +641,8 @@
   var AUDIT_ACTIONS = ['FAQ_CREATE', 'FAQ_CREATE_PUBLISHED', 'FAQ_UPDATE', 'FAQ_PUBLISH', 'FAQ_OFFLINE',
     'FAQ_SUBMIT', 'FAQ_REJECT', 'FAQ_ROLLBACK', 'FAQ_DELETE', 'FAQ_IMPORT', 'FAQ_BATCH_STATUS',
     'FAQ_BATCH_TAG', 'FAQ_TAG_UPDATE', 'CATEGORY_CREATE', 'CATEGORY_UPDATE', 'CATEGORY_DELETE',
-    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE', 'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE'];
+    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE', 'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE',
+    'PHRASE_CREATE', 'PHRASE_UPDATE', 'PHRASE_DELETE'];
 
   // ============ 全局状态 ============
   var S = {
@@ -638,6 +654,7 @@
     stat: { days: 7, source: '' },
     audit: { page: 1, size: 20, total: 0, rows: [] },
     webhook: { rows: [] },
+    phrase: { rows: [] },
     cats: [],
     catMap: {}
   };
@@ -695,6 +712,7 @@
     // 没有某类令牌就藏掉对应入口
     $('#btn-new-faq').hidden = !S.adminToken;
     document.querySelector('[data-tab="webhook"]').hidden = !S.adminToken;
+    document.querySelector('[data-tab="phrase"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="usage"]').hidden = !S.platformToken;
@@ -746,6 +764,7 @@
       b.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     $('#tab-faq').hidden = name !== 'faq';
+    $('#tab-phrase').hidden = name !== 'phrase';
     $('#tab-stat').hidden = name !== 'stat';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
@@ -753,6 +772,7 @@
     $('#tab-token').hidden = name !== 'token';
     $('#tab-usage').hidden = name !== 'usage';
     if (name === 'webhook') loadWebhooks();
+    if (name === 'phrase') loadPhrases();
     if (name === 'app') loadApps();
     if (name === 'token') loadTokens();
     if (name === 'usage') loadUsage();
@@ -766,6 +786,7 @@
       if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'token' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'usage' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
@@ -1622,6 +1643,179 @@
     if (e.key === 'Enter') loadAudit(1);
   });
 
+  // ============ 常用语 ============
+  var PHRASE_SCENES = [
+    { value: 'GREETING', text: '开场白', tip: '会话开始时的欢迎语' },
+    { value: 'FALLBACK', text: '兜底', tip: '没有命中 FAQ 时直接回复这句话' },
+    { value: 'TRANSFER_HUMAN', text: '转人工', tip: '需要人工介入时的提示' },
+    { value: 'CLOSING', text: '结束语', tip: '会话结束时的收尾' }
+  ];
+  var PHRASE_SCENE_TEXT = {};
+  PHRASE_SCENES.forEach(function (s) { PHRASE_SCENE_TEXT[s.value] = s.text; });
+
+  async function loadPhrases() {
+    var box = $('#phrase-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      S.phrase.rows = (await api('/api/v1/tenant/phrase')) || [];
+      renderPhrases(S.phrase.rows);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderPhrases(list) {
+    var box = $('#phrase-body');
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有话术，点右上角「新建话术」'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['ID', '场景', '标题', '内容', '排序', '状态', '更新时间', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    list.forEach(function (row) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono muted', row.id));
+      tr.appendChild(make('td', null, PHRASE_SCENE_TEXT[row.scene] || row.scene));
+      tr.appendChild(make('td', 'muted', row.title || '—'));
+      var content = row.content || '';
+      var tdContent = make('td', null, content.length > 40 ? content.slice(0, 40) + '…' : content);
+      tdContent.title = content;
+      tr.appendChild(tdContent);
+      tr.appendChild(make('td', 'mono muted', row.sortNo));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + (row.enabled ? 'ENABLED' : 'DISABLED'),
+        row.enabled ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'muted', fmtTime(row.updatedAt)));
+      var acts = make('td', 'acts');
+      acts.appendChild(actionButton(row.enabled ? '停用' : '启用', function () { togglePhrase(row); }));
+      acts.appendChild(actionButton('编辑', function () { openPhraseEditor(row); }));
+      acts.appendChild(actionButton('删除', function () { deletePhrase(row); }, true));
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function openPhraseEditor(row) {
+    var m = openModal(row ? '编辑话术 #' + row.id : '新建话术', { size: 'sm' });
+    var body = m.body;
+
+    function field(labelText, node, tip) {
+      var wrap = make('div', 'field');
+      wrap.appendChild(make('label', null, labelText));
+      wrap.appendChild(node);
+      if (tip) wrap.appendChild(make('div', 'tip', tip));
+      body.appendChild(wrap);
+      return node;
+    }
+
+    var selScene = field('场景', make('select'), '决定这句话在什么时机被使用');
+    PHRASE_SCENES.forEach(function (s) {
+      var opt = make('option', null, s.text + '（' + s.value + '）');
+      opt.value = s.value;
+      selScene.appendChild(opt);
+    });
+    if (row) selScene.value = row.scene;
+
+    var inTitle = field('标题', make('input'), '便于在列表里辨认，可留空');
+    inTitle.placeholder = '例如：工作时间欢迎语';
+    if (row) inTitle.value = row.title || '';
+
+    var taContent = field('话术内容', document.createElement('textarea'),
+      '最多 2000 字；兜底场景会作为没命中 FAQ 时的直接回答');
+    taContent.rows = 5;
+    taContent.style.cssText = 'width:100%;padding:8px 10px;border:1px solid var(--line);'
+      + 'border-radius:6px;font:inherit;resize:vertical';
+    if (row) taContent.value = row.content;
+
+    var inSort = field('排序', make('input'), '同场景多条时按此升序，默认 0');
+    inSort.type = 'number';
+    inSort.value = row ? row.sortNo : 0;
+
+    var enWrap = make('div', 'field');
+    var enLab = make('label');
+    enLab.style.cssText = 'display:flex;align-items:center;gap:6px';
+    var inEnabled = document.createElement('input');
+    inEnabled.type = 'checkbox';
+    inEnabled.checked = row ? row.enabled : true;
+    enLab.appendChild(inEnabled);
+    enLab.appendChild(make('span', null, '启用（同一场景只能有一条启用）'));
+    enWrap.appendChild(enLab);
+    body.appendChild(enWrap);
+
+    var inRemark = field('备注', make('input'), '仅内部可见，最多 255 字');
+    if (row) inRemark.value = row.remark || '';
+
+    var submit = make('button', 'btn primary', row ? '保存' : '创建');
+    m.foot.appendChild(submit);
+    submit.onclick = async function () {
+      var payload = {
+        scene: selScene.value,
+        title: inTitle.value.trim(),
+        content: taContent.value.trim(),
+        sortNo: parseInt(inSort.value, 10) || 0,
+        enabled: inEnabled.checked,
+        remark: inRemark.value.trim()
+      };
+      if (!payload.content) {
+        toast('话术内容不能为空', 'err');
+        return;
+      }
+      submit.disabled = true;
+      try {
+        if (row) {
+          await api('/api/v1/tenant/phrase/' + row.id, { method: 'PUT', body: payload });
+          toast('已保存', 'ok');
+        } else {
+          await api('/api/v1/tenant/phrase', { method: 'POST', body: payload });
+          toast('已创建', 'ok');
+        }
+        m.close();
+        loadPhrases();
+      } catch (e) {
+        toast(e.message, 'err');
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
+  async function togglePhrase(row) {
+    try {
+      await api('/api/v1/tenant/phrase/' + row.id + '/enabled?enabled=' + (!row.enabled),
+        { method: 'PUT' });
+      toast(row.enabled ? '已停用' : '已启用', 'ok');
+      loadPhrases();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function deletePhrase(row) {
+    var label = row.title || PHRASE_SCENE_TEXT[row.scene] || row.scene;
+    var okd = await confirmBox('删除话术', '将软删「' + label + '」，删除后不再生效。', '删除');
+    if (!okd) return;
+    try {
+      await api('/api/v1/tenant/phrase/' + row.id, { method: 'DELETE' });
+      toast('已删除', 'ok');
+      loadPhrases();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
   // ============ WebHook ============
   var WEBHOOK_EVENTS = ['faq.created', 'faq.updated', 'faq.published', 'faq.offline', 'faq.deleted',
     'feedback.negative', 'feedback.positive'];
@@ -1926,6 +2120,10 @@
 
   $('#btn-refresh-webhook').onclick = loadWebhooks;
   $('#btn-new-webhook').onclick = function () { openWebhookEditor(null); };
+
+  // ============ 常用语按钮 ============
+  $('#btn-refresh-phrase').onclick = loadPhrases;
+  $('#btn-new-phrase').onclick = function () { openPhraseEditor(null); };
 
   // ============ 管理令牌 ============
   async function loadTokens() {

@@ -42,3 +42,18 @@ CREATE TABLE faq_version (
     created_by VARCHAR(64) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE tenant_phrase (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id  BIGINT NOT NULL,
+    scene      VARCHAR(32) NOT NULL,
+    title      VARCHAR(100) NULL,
+    content    VARCHAR(2000) NOT NULL,
+    sort_no    INT NOT NULL DEFAULT 0,
+    enabled    TINYINT NOT NULL DEFAULT 1,
+    remark     VARCHAR(255) NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_tenant_phrase_scene ON tenant_phrase (tenant_id, scene, enabled, deleted);

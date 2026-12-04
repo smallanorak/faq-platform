@@ -9,6 +9,7 @@ import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
@@ -33,10 +34,36 @@ public class AnswerPipeline {
 
     private final PluginRegistry registry;
     private final PipelineProperties properties;
+    /** 可选：租户自定义兜底话术。为 null 时一律用全局配置，保持 Lite 模式零依赖。 */
+    private final FallbackPhraseResolver fallbackPhraseResolver;
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties) {
+        this(registry, properties, null);
+    }
+
+    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
+                          FallbackPhraseResolver fallbackPhraseResolver) {
         this.registry = registry;
         this.properties = properties;
+        this.fallbackPhraseResolver = fallbackPhraseResolver;
+    }
+
+    /**
+     * 取兜底文案：优先租户配置，取不到或出错都回落全局配置。
+     * <p>话术是锦上添花，任何异常都不能让一次问答失败。</p>
+     */
+    private String fallbackText(Long tenantId) {
+        if (fallbackPhraseResolver != null && tenantId != null) {
+            try {
+                String custom = fallbackPhraseResolver.resolveFallback(tenantId);
+                if (custom != null && !custom.isBlank()) {
+                    return custom;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("[tenant={}] 读取租户兜底话术失败，回落全局配置", tenantId, ex);
+            }
+        }
+        return properties.fallbackAnswer();
     }
 
     public AnswerResult answer(AskCommand command) {
@@ -94,7 +121,7 @@ public class AnswerPipeline {
         } else if (properties.steps().generate() && !hits.isEmpty()) {
             result = generate(request, hits, traceId);
         } else {
-            result = new AnswerResult(AnswerResult.Source.FALLBACK, properties.fallbackAnswer(), hits, traceId, 0);
+            result = new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(command.tenantId()), hits, traceId, 0);
         }
 
         long cost = System.currentTimeMillis() - start;
@@ -145,18 +172,18 @@ public class AnswerPipeline {
     private AnswerResult generate(SearchRequest request, List<FaqHit> hits, String traceId) {
         LlmPlugin plugin = registry.llm().orElse(null);
         if (plugin == null) {
-            return new AnswerResult(AnswerResult.Source.FALLBACK, properties.fallbackAnswer(), hits, traceId, 0);
+            return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
         }
         try {
             String answer = plugin.generate(new LlmRequest(null, request.question(), hits));
             if (answer == null || answer.isBlank()) {
-                return new AnswerResult(AnswerResult.Source.FALLBACK, properties.fallbackAnswer(), hits, traceId, 0);
+                return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
             }
             return new AnswerResult(AnswerResult.Source.GENERATED, answer, hits, traceId, 0);
         } catch (RuntimeException ex) {
             log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案",
                     request.tenantId(), traceId, plugin.name(), ex);
-            return new AnswerResult(AnswerResult.Source.FALLBACK, properties.fallbackAnswer(), hits, traceId, 0);
+            return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
         }
     }
 

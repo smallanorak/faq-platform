@@ -86,6 +86,7 @@ public abstract class MySqlItBase {
             jdbc.update("DELETE FROM faq_version WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM faq_item WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM faq_category WHERE tenant_id = ?", tenantId);
+            jdbc.update("DELETE FROM tenant_phrase WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM qa_call_log WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM faq_feedback WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM audit_log WHERE tenant_id = ?", tenantId);

@@ -1,0 +1,256 @@
+package com.faqplatform.faq.service;
+
+import com.faqplatform.core.audit.AuditAction;
+import com.faqplatform.core.event.FaqAuditEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.spi.FallbackPhraseResolver;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+
+import java.sql.PreparedStatement;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 租户场景话术：开场白、兜底、转人工提示、结束语。
+ * <p>与 FAQ 的差别是这里的话术不参与召回，只按场景整段取用。
+ * 同一租户同一场景最多一条启用记录，避免"到底用哪条"说不清。</p>
+ * <p>兜底话术会被 Pipeline 每次问答读取，因此按租户做短缓存；
+ * 任何一个写操作都会清掉该租户的缓存，多实例下最多差一个 TTL。</p>
+ */
+public class TenantPhraseService implements FallbackPhraseResolver {
+
+    public static final String SCENE_GREETING = "GREETING";
+    public static final String SCENE_FALLBACK = "FALLBACK";
+    public static final String SCENE_TRANSFER_HUMAN = "TRANSFER_HUMAN";
+    public static final String SCENE_CLOSING = "CLOSING";
+
+    /** 支持的话术场景。新增场景时同步改管理台下拉。 */
+    public static final Set<String> SCENES = Set.of(SCENE_GREETING, SCENE_FALLBACK,
+            SCENE_TRANSFER_HUMAN, SCENE_CLOSING);
+
+    private static final int MAX_TITLE = 100;
+    private static final int MAX_CONTENT = 2000;
+    private static final int MAX_REMARK = 255;
+    /** 兜底话术缓存时长；改话术后最迟一个 TTL 生效（单实例写操作会立即清缓存）。 */
+    private static final long DEFAULT_CACHE_TTL_MS = 30_000L;
+
+    private static final String SQL_LIST = "SELECT id, scene, title, content, sort_no, enabled, remark, "
+            + "created_at, updated_at FROM tenant_phrase "
+            + "WHERE tenant_id = ? AND deleted = 0 ORDER BY scene, sort_no, id";
+
+    private static final String SQL_FIND = "SELECT id, scene, title, content, sort_no, enabled, remark, "
+            + "created_at, updated_at FROM tenant_phrase "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    private static final String SQL_INSERT = "INSERT INTO tenant_phrase "
+            + "(tenant_id, scene, title, content, sort_no, enabled, remark) VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+    private static final String SQL_UPDATE = "UPDATE tenant_phrase SET scene = ?, title = ?, content = ?, "
+            + "sort_no = ?, enabled = ?, remark = ? WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    private static final String SQL_ENABLE = "UPDATE tenant_phrase SET enabled = ? "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    private static final String SQL_SOFT_DELETE = "UPDATE tenant_phrase SET deleted = 1 "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    /** 同场景其它启用中的记录（启用前置校验用）。 */
+    private static final String SQL_COUNT_ENABLED = "SELECT COUNT(1) FROM tenant_phrase "
+            + "WHERE tenant_id = ? AND scene = ? AND enabled = 1 AND deleted = 0 AND id <> ?";
+
+    private static final String SQL_FALLBACK = "SELECT content FROM tenant_phrase "
+            + "WHERE tenant_id = ? AND scene = 'FALLBACK' AND enabled = 1 AND deleted = 0 "
+            + "ORDER BY sort_no, id LIMIT 1";
+
+    private final JdbcTemplate jdbcTemplate;
+    private final ApplicationEventPublisher eventPublisher;
+    private final long cacheTtlMs;
+    private final Map<Long, CacheEntry> fallbackCache = new ConcurrentHashMap<>();
+
+    public TenantPhraseService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
+        this(jdbcTemplate, eventPublisher, DEFAULT_CACHE_TTL_MS);
+    }
+
+    /** 包级构造器：单测里传 0 关闭缓存，让断言直接反映数据库。 */
+    TenantPhraseService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher, long cacheTtlMs) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.eventPublisher = eventPublisher;
+        this.cacheTtlMs = cacheTtlMs;
+    }
+
+    public List<PhraseView> list(long tenantId) {
+        return jdbcTemplate.query(SQL_LIST, ROW_MAPPER, tenantId);
+    }
+
+    public PhraseView require(long tenantId, long id) {
+        List<PhraseView> rows = jdbcTemplate.query(SQL_FIND, ROW_MAPPER, tenantId, id);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "话术不存在：" + id);
+        }
+        return rows.get(0);
+    }
+
+    public long create(long tenantId, PhraseCommand command, String operator) {
+        PhraseCommand cmd = normalize(command);
+        if (cmd.enabled()) {
+            ensureNoOtherEnabled(tenantId, cmd.scene(), null);
+        }
+        KeyHolder keyHolder = new GeneratedKeyHolder();
+        jdbcTemplate.update(connection -> {
+            // 明确只取 id：H2 会把带 DEFAULT 的 created_at/updated_at 也当生成列返回，getKey() 会报多键
+            PreparedStatement ps = connection.prepareStatement(SQL_INSERT, new String[]{"id"});
+            ps.setLong(1, tenantId);
+            ps.setString(2, cmd.scene());
+            ps.setString(3, cmd.title());
+            ps.setString(4, cmd.content());
+            ps.setInt(5, cmd.sortNo());
+            ps.setBoolean(6, cmd.enabled());
+            ps.setString(7, cmd.remark());
+            return ps;
+        }, keyHolder);
+        Number key = keyHolder.getKey();
+        if (key == null) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "创建话术失败：未获取到主键");
+        }
+        long id = key.longValue();
+        invalidate(tenantId);
+        audit(tenantId, AuditAction.PHRASE_CREATE, id,
+                "scene=" + cmd.scene() + ",enabled=" + cmd.enabled(), operator);
+        return id;
+    }
+
+    public void update(long tenantId, long id, PhraseCommand command, String operator) {
+        require(tenantId, id);
+        PhraseCommand cmd = normalize(command);
+        if (cmd.enabled()) {
+            ensureNoOtherEnabled(tenantId, cmd.scene(), id);
+        }
+        int updated = jdbcTemplate.update(SQL_UPDATE, cmd.scene(), cmd.title(), cmd.content(),
+                cmd.sortNo(), cmd.enabled(), cmd.remark(), tenantId, id);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "话术不存在：" + id);
+        }
+        invalidate(tenantId);
+        audit(tenantId, AuditAction.PHRASE_UPDATE, id,
+                "scene=" + cmd.scene() + ",enabled=" + cmd.enabled(), operator);
+    }
+
+    public void setEnabled(long tenantId, long id, boolean enabled, String operator) {
+        PhraseView current = require(tenantId, id);
+        if (enabled) {
+            ensureNoOtherEnabled(tenantId, current.scene(), id);
+        }
+        jdbcTemplate.update(SQL_ENABLE, enabled, tenantId, id);
+        invalidate(tenantId);
+        audit(tenantId, AuditAction.PHRASE_UPDATE, id, "enabled=" + enabled, operator);
+    }
+
+    public void delete(long tenantId, long id, String operator) {
+        require(tenantId, id);
+        jdbcTemplate.update(SQL_SOFT_DELETE, tenantId, id);
+        invalidate(tenantId);
+        audit(tenantId, AuditAction.PHRASE_DELETE, id, "softDelete=true", operator);
+    }
+
+    /** Pipeline 在 FALLBACK 分支调用；返回 null 表示没有租户自定义文案。 */
+    @Override
+    public String resolveFallback(long tenantId) {
+        if (cacheTtlMs > 0) {
+            CacheEntry cached = fallbackCache.get(tenantId);
+            if (cached != null && cached.expireAt() > System.currentTimeMillis()) {
+                return cached.text();
+            }
+        }
+        List<String> rows = jdbcTemplate.query(SQL_FALLBACK, (rs, rowNum) -> rs.getString(1), tenantId);
+        String text = rows.isEmpty() ? null : rows.get(0);
+        if (cacheTtlMs > 0) {
+            // 没配置时也缓存 null，避免每个未命中的问答都打一次库
+            fallbackCache.put(tenantId, new CacheEntry(text, System.currentTimeMillis() + cacheTtlMs));
+        }
+        return text;
+    }
+
+    private void invalidate(long tenantId) {
+        fallbackCache.remove(tenantId);
+    }
+
+    private void ensureNoOtherEnabled(long tenantId, String scene, Long excludeId) {
+        Long count = jdbcTemplate.queryForObject(SQL_COUNT_ENABLED, Long.class,
+                tenantId, scene, excludeId == null ? -1L : excludeId);
+        if (count != null && count > 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "场景 " + scene + " 已有启用中的话术，请先停用再启用本条");
+        }
+    }
+
+    private PhraseCommand normalize(PhraseCommand raw) {
+        String scene = raw.scene() == null ? "" : raw.scene().trim().toUpperCase();
+        if (!SCENES.contains(scene)) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "不支持的话术场景：" + raw.scene() + "，可选 " + SCENES);
+        }
+        String content = raw.content() == null ? "" : raw.content().trim();
+        if (content.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "话术内容不能为空");
+        }
+        if (content.length() > MAX_CONTENT) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "话术内容不能超过 " + MAX_CONTENT + " 字");
+        }
+        String title = trimToNull(raw.title());
+        if (title != null && title.length() > MAX_TITLE) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "标题不能超过 " + MAX_TITLE + " 字");
+        }
+        String remark = trimToNull(raw.remark());
+        if (remark != null && remark.length() > MAX_REMARK) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "备注不能超过 " + MAX_REMARK + " 字");
+        }
+        return new PhraseCommand(scene, title, content,
+                raw.sortNo() == null ? 0 : raw.sortNo(),
+                raw.enabled() == null || raw.enabled(), remark);
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private void audit(long tenantId, AuditAction action, long id, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "phrase:" + id, detail,
+                operator == null ? "admin" : operator));
+    }
+
+    private static final RowMapper<PhraseView> ROW_MAPPER = (rs, rowNum) -> {
+        Timestamp created = rs.getTimestamp("created_at");
+        Timestamp updated = rs.getTimestamp("updated_at");
+        return new PhraseView(rs.getLong("id"), rs.getString("scene"), rs.getString("title"),
+                rs.getString("content"), rs.getInt("sort_no"), rs.getBoolean("enabled"),
+                rs.getString("remark"),
+                created == null ? null : created.toLocalDateTime(),
+                updated == null ? null : updated.toLocalDateTime());
+    };
+
+    /** 新增/修改入参。enabled 为空按 true 处理，避免前端漏传就变成停用。 */
+    public record PhraseCommand(String scene, String title, String content, Integer sortNo,
+                                Boolean enabled, String remark) {
+    }
+
+    /** 管理台列表视图。 */
+    public record PhraseView(long id, String scene, String title, String content, int sortNo,
+                             boolean enabled, String remark, LocalDateTime createdAt, LocalDateTime updatedAt) {
+    }
+
+    private record CacheEntry(String text, long expireAt) {
+    }
+}

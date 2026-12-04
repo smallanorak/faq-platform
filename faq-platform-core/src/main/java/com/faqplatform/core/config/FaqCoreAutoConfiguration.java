@@ -4,7 +4,9 @@ import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.pipeline.PipelineProperties;
 import com.faqplatform.core.pipeline.PluginRegistry;
 import com.faqplatform.core.spi.FaqPlugin;
+import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.web.GlobalExceptionHandler;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -30,8 +32,10 @@ public class FaqCoreAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public AnswerPipeline answerPipeline(PluginRegistry pluginRegistry, PipelineProperties properties) {
-        return new AnswerPipeline(pluginRegistry, properties);
+    public AnswerPipeline answerPipeline(PluginRegistry pluginRegistry, PipelineProperties properties,
+                                         ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver) {
+        // 没有业务模块提供实现时 getIfAvailable 返回 null，编排器回落全局兜底话术
+        return new AnswerPipeline(pluginRegistry, properties, fallbackPhraseResolver.getIfAvailable());
     }
 
     @Bean

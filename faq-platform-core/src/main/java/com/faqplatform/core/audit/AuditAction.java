@@ -46,7 +46,13 @@ public enum AuditAction {
     /** 平台端修改 / 启停 / 轮换管理端令牌 */
     TOKEN_UPDATE,
     /** 平台端吊销管理端令牌 */
-    TOKEN_DELETE;
+    TOKEN_DELETE,
+    /** 租户新建场景话术 */
+    PHRASE_CREATE,
+    /** 租户修改 / 启停场景话术 */
+    PHRASE_UPDATE,
+    /** 租户删除场景话术 */
+    PHRASE_DELETE;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

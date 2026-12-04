@@ -155,6 +155,7 @@ http://localhost:8080/admin.html
 页面能力：
 
 - **FAQ 管理**：状态 / 关键词 / 分类 / 标签四种条件组合筛选分页（关键词由服务端匹配问题与答案，标签下拉带使用次数）、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、勾选后批量提交审核 / 发布 / 下线 / 打标签 / 删除（逐条独立事务，部分成功会列出每条失败原因）、CSV 导出、CSV 导入（先校验再落库，错误行定位到行号）
+- **常用语**：按场景维护固定话术（开场白 / 兜底 / 转人工 / 结束语），可停用、编辑、软删；同一场景最多一条启用，**兜底**那条会直接用于「没命中 FAQ」时的回答，不必改配置文件
 - **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存
 - **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
 - **租户用量**：按租户看窗口内调用量、命中率、兜底与拦截次数、平均耗时、FAQ 存量；一次 `GET /api/v1/platform/usage?days=N` 拿全
@@ -313,9 +314,9 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 > `PUT /faq/{id}` 是**全量覆盖**：未传的 `tags` / `synonyms` 会被清空，只改答案时请把原有字段一并带上。
 
-**审计动作**（23 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
+**审计动作**（26 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
 
-`FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`
+`FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`、`PHRASE_CREATE`、`PHRASE_UPDATE`、`PHRASE_DELETE`
 
 ### WebHook 回调
 
@@ -347,6 +348,24 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 > `faq.webhook.enabled=false` 时订阅接口照旧可用，但事件只入队不投递——本地和压测环境用它把外呼关掉。订阅的 `secret` 自 V10 起与接入凭据共用同一把主密钥做 AES-256-GCM 加密入库（`v1:` 前缀，列扩到 `VARCHAR(512)`）；主密钥 `FAQ_APP_SECRET_KEY` 没配时只能明文存并在启动日志里告警，密文损坏则投递直接失败而不是拿乱码去签名。管理台「WebHook」页能完成订阅的增删改、测试投递、投递记录查看与失败记录一键重投。
 >
 > 主密钥轮换走灰度：新密钥配到 `faq.openapi.secret-key`，旧密钥临时配到 `faq.openapi.secret-key-previous`。解密先试当前密钥，失败才回落旧密钥；**加密永远用当前密钥**。因此启动日志打出「已启用上一把主密钥（灰度解密）」后，老密文照常可用，逐个 `PUT` 轮换掉订阅密钥与接入凭据，再把 `secret-key-previous` 去掉即可收尾。接入凭据与 WebHook 共用这一对配置。
+
+### 常用语（场景话术）
+
+「没命中 FAQ 时回一句什么」以前只能改配置 `faq.pipeline.fallback-answer`：全局一条、所有租户共用、改完还要重启。V14 起按租户入库，管理台「常用语」页签可直接维护。
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/tenant/phrase` | 列表（不含已删），按排序号返回 |
+| POST | `/api/v1/tenant/phrase` | 新建，body `{"scene":"FALLBACK","title":"默认兜底","content":"没找到相关答案，已为你转人工","sortNo":0,"enabled":true,"remark":""}` |
+| PUT | `/api/v1/tenant/phrase/{id}` | 全量更新 |
+| PUT | `/api/v1/tenant/phrase/{id}/enabled?enabled=false` | 启停 |
+| DELETE | `/api/v1/tenant/phrase/{id}` | 软删 |
+
+场景枚举四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）。其中**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余三个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会自动把它们拼进答案，开放接口这一版也没有暴露。
+
+**同一租户同一场景最多一条启用**，由业务层校验——软删加启停的组合没法用一个唯一索引表达，这种约束写进 DDL 只能靠生成列之类的技巧，不值得。再启用一条会返回 400 并提示"该场景已有启用的话术，请先停用再启用本条"。
+
+兜底话术每次问答都要读，因此按租户做了 **30 秒 TTL 缓存**，任何写操作清掉本租户缓存。多实例下其他实例最多滞后一个 TTL，这是已知限制：要强一致得接 Redis 广播，或者把 `TenantPhraseService.DEFAULT_CACHE_TTL_MS` 改小（改成 0 等于不走缓存、每次问答都查一次库）。
 
 ## 平台端接口（跨租户治理）
 
