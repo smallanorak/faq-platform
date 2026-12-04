@@ -122,6 +122,45 @@ class TenantPhraseServiceTest {
         assertTrue(actions.contains("PHRASE_DELETE"), "删除要留审计：" + actions);
     }
 
+    @Test
+    void applyTemplatesFillsAllEmptyScenes() {
+        assertEquals(4, TenantPhraseService.defaultTemplates().size(), "四个场景各一条模板");
+
+        TenantPhraseService.ApplyResult result = service.applyTemplates(1L, "tester");
+        assertEquals(4, result.created());
+        assertTrue(result.skippedScenes().isEmpty(), "空租户不该有跳过：" + result.skippedScenes());
+
+        List<TenantPhraseService.PhraseView> rows = service.list(1L);
+        assertEquals(4, rows.size());
+        assertTrue(rows.stream().allMatch(TenantPhraseService.PhraseView::enabled), "模板创建即启用");
+        assertEquals(TenantPhraseService.defaultTemplates().get(1).content(), service.resolveFallback(1L),
+                "套用后兜底立刻生效");
+
+        // 幂等：再点一次不新增
+        TenantPhraseService.ApplyResult again = service.applyTemplates(1L, "tester");
+        assertEquals(0, again.created());
+        assertEquals(4, again.skippedScenes().size());
+        assertEquals(4, service.list(1L).size());
+
+        assertTrue(service.list(2L).isEmpty(), "套用只影响本租户");
+    }
+
+    @Test
+    void applyTemplatesSkipsSceneWithExistingRecordEvenIfDisabled() {
+        long existing = service.create(1L, cmd("FALLBACK", "自建兜底", "我们自己写的兜底", false), "tester");
+
+        TenantPhraseService.ApplyResult result = service.applyTemplates(1L, "tester");
+        assertEquals(3, result.created());
+        assertEquals(List.of("FALLBACK"), result.skippedScenes(), "已有记录的场景（哪怕停用）不覆盖");
+        assertEquals("我们自己写的兜底", service.require(1L, existing).content(), "原内容未被改写");
+
+        List<String> actions = events.stream()
+                .filter(e -> e instanceof FaqAuditEvent)
+                .map(e -> ((FaqAuditEvent) e).action())
+                .toList();
+        assertTrue(actions.contains("PHRASE_TEMPLATE_APPLY"), "套用要留汇总审计：" + actions);
+    }
+
     private TenantPhraseService.PhraseCommand cmd(String scene, String title, String content, boolean enabled) {
         return new TenantPhraseService.PhraseCommand(scene, title, content, 0, enabled, null);
     }

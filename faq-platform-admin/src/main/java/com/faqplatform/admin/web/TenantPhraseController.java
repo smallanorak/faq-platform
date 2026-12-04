@@ -49,6 +49,19 @@ public class TenantPhraseController {
         return ApiResponse.ok(phraseService.create(TenantContext.requireTenantId(), command(request), operator()));
     }
 
+    @Operation(summary = "通用话术模板", description = "四个场景各一条通用文案，不落库；给「一键套用」做预览用")
+    @GetMapping("/templates")
+    public ApiResponse<List<TenantPhraseService.PhraseTemplate>> templates() {
+        return ApiResponse.ok(TenantPhraseService.defaultTemplates());
+    }
+
+    @Operation(summary = "一键套用通用模板",
+            description = "只补本租户还没有记录的场景，已有记录（含停用）一律跳过，重复调用幂等")
+    @PostMapping("/templates/apply")
+    public ApiResponse<TenantPhraseService.ApplyResult> applyTemplates() {
+        return ApiResponse.ok(phraseService.applyTemplates(TenantContext.requireTenantId(), operator()));
+    }
+
     @Operation(summary = "编辑话术")
     @PutMapping("/{id}")
     public ApiResponse<Void> update(@PathVariable Long id, @Valid @RequestBody PhraseRequest request) {

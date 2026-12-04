@@ -358,6 +358,7 @@
         <span class="muted">开场白、兜底、转人工、结束语；同一场景最多一条启用，兜底话术直接用于未命中时的回答</span>
         <div class="right">
           <button class="btn" id="btn-refresh-phrase">刷新</button>
+          <button class="btn" id="btn-template-phrase">套用通用模板</button>
           <button class="btn primary" id="btn-new-phrase">新建话术</button>
         </div>
       </div>
@@ -642,7 +643,7 @@
     'FAQ_SUBMIT', 'FAQ_REJECT', 'FAQ_ROLLBACK', 'FAQ_DELETE', 'FAQ_IMPORT', 'FAQ_BATCH_STATUS',
     'FAQ_BATCH_TAG', 'FAQ_TAG_UPDATE', 'CATEGORY_CREATE', 'CATEGORY_UPDATE', 'CATEGORY_DELETE',
     'APP_CREATE', 'APP_UPDATE', 'APP_DELETE', 'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE',
-    'PHRASE_CREATE', 'PHRASE_UPDATE', 'PHRASE_DELETE'];
+    'PHRASE_CREATE', 'PHRASE_UPDATE', 'PHRASE_DELETE', 'PHRASE_TEMPLATE_APPLY'];
 
   // ============ 全局状态 ============
   var S = {
@@ -1816,6 +1817,81 @@
     }
   }
 
+  async function openTemplatePicker() {
+    var m = openModal('套用通用模板', { size: 'md' });
+    var body = m.body;
+    body.appendChild(make('div', 'tip',
+      '四个场景各一条通用文案。只补「该场景还没有任何记录」的场景，已有记录（哪怕停用）一律跳过，'
+      + '不会覆盖你改过的内容；重复套用不会产生重复数据。'));
+
+    if (!S.phrase.rows.length) {
+      try { await loadPhrases(); } catch (e) { /* 列表拿不到就按全部可新建展示 */ }
+    }
+    var used = {};
+    (S.phrase.rows || []).forEach(function (r) { used[r.scene] = true; });
+
+    var loading = make('div', 'loading', '加载中…');
+    body.appendChild(loading);
+    var templates;
+    try {
+      templates = await api('/api/v1/tenant/phrase/templates');
+    } catch (e) {
+      clear(body);
+      body.appendChild(make('div', 'empty', '加载模板失败：' + e.message));
+      return;
+    }
+    body.removeChild(loading);
+
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['场景', '标题', '内容', '本次动作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    (templates || []).forEach(function (tpl) {
+      var tr = make('tr');
+      var tdScene = make('td', null, PHRASE_SCENE_TEXT[tpl.scene] || tpl.scene);
+      tdScene.style.whiteSpace = 'nowrap';
+      tr.appendChild(tdScene);
+      var tdTitle = make('td', 'muted', tpl.title || '—');
+      tdTitle.style.whiteSpace = 'nowrap';
+      tr.appendChild(tdTitle);
+      var td = make('td', null, tpl.content);
+      tr.appendChild(td);
+      var tdAction = make('td', 'muted', used[tpl.scene] ? '已有记录，跳过' : '将新建并启用');
+      tdAction.style.whiteSpace = 'nowrap';
+      tr.appendChild(tdAction);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    body.appendChild(table);
+
+    var submit = make('button', 'btn primary', '套用');
+    m.foot.appendChild(submit);
+    submit.onclick = async function () {
+      submit.disabled = true;
+      try {
+        var r = await api('/api/v1/tenant/phrase/templates/apply', { method: 'POST' });
+        var msg = '新建 ' + r.created + ' 条';
+        if (r.skippedScenes && r.skippedScenes.length) {
+          msg += '，跳过 ' + r.skippedScenes.map(function (s) {
+            return PHRASE_SCENE_TEXT[s] || s;
+          }).join('、');
+        }
+        toast(msg, r.created > 0 ? 'ok' : '');
+        m.close();
+        loadPhrases();
+      } catch (e) {
+        toast(e.message, 'err');
+      } finally {
+        submit.disabled = false;
+      }
+    };
+  }
+
   // ============ WebHook ============
   var WEBHOOK_EVENTS = ['faq.created', 'faq.updated', 'faq.published', 'faq.offline', 'faq.deleted',
     'feedback.negative', 'feedback.positive'];
@@ -2124,6 +2200,7 @@
   // ============ 常用语按钮 ============
   $('#btn-refresh-phrase').onclick = loadPhrases;
   $('#btn-new-phrase').onclick = function () { openPhraseEditor(null); };
+  $('#btn-template-phrase').onclick = openTemplatePicker;
 
   // ============ 管理令牌 ============
   async function loadTokens() {

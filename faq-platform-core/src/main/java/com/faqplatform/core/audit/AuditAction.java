@@ -52,7 +52,9 @@ public enum AuditAction {
     /** 租户修改 / 启停场景话术 */
     PHRASE_UPDATE,
     /** 租户删除场景话术 */
-    PHRASE_DELETE;
+    PHRASE_DELETE,
+    /** 一键套用通用话术模板（汇总一条，逐条创建另记 PHRASE_CREATE） */
+    PHRASE_TEMPLATE_APPLY;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

@@ -360,6 +360,12 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | PUT | `/api/v1/tenant/phrase/{id}` | 全量更新 |
 | PUT | `/api/v1/tenant/phrase/{id}/enabled?enabled=false` | 启停 |
 | DELETE | `/api/v1/tenant/phrase/{id}` | 软删 |
+| GET | `/api/v1/tenant/phrase/templates` | 通用模板预览（四场景各一条，不落库） |
+| POST | `/api/v1/tenant/phrase/templates/apply` | 一键套用模板 |
+
+**通用模板**：四个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则只有一条：**该场景一条未删记录都没有才创建**——已有记录（哪怕停用、哪怕被改过）一律跳过，所以它不会覆盖你自己写的文案，重复点也不会造重复数据。返回 `{"created":3,"skippedScenes":["FALLBACK"]}`。
+
+模板只解决"从零开始不知道写什么"，不解决"新租户自动拥有话术"：开通租户时不会自动插数据，需要管理员点一次（或调一次 `apply`）。
 
 场景枚举四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）。其中**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余三个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会自动把它们拼进答案，开放接口这一版也没有暴露。
 

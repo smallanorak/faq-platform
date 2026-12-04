@@ -14,6 +14,7 @@ import org.springframework.jdbc.support.KeyHolder;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -67,6 +68,10 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     private static final String SQL_COUNT_ENABLED = "SELECT COUNT(1) FROM tenant_phrase "
             + "WHERE tenant_id = ? AND scene = ? AND enabled = 1 AND deleted = 0 AND id <> ?";
 
+    /** 该场景是否已有记录（不论启停），套用模板时判断是否跳过。 */
+    private static final String SQL_COUNT_SCENE = "SELECT COUNT(1) FROM tenant_phrase "
+            + "WHERE tenant_id = ? AND scene = ? AND deleted = 0";
+
     private static final String SQL_FALLBACK = "SELECT content FROM tenant_phrase "
             + "WHERE tenant_id = ? AND scene = 'FALLBACK' AND enabled = 1 AND deleted = 0 "
             + "ORDER BY sort_no, id LIMIT 1";
@@ -75,6 +80,25 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     private final ApplicationEventPublisher eventPublisher;
     private final long cacheTtlMs;
     private final Map<Long, CacheEntry> fallbackCache = new ConcurrentHashMap<>();
+
+    /**
+     * 通用话术模板：给"不想从零想文案"的租户一个能直接改的起点。
+     * <p>刻意不绑定任何行业与话术风格，也不写死联系方式——那类内容各租户差别太大，
+     * 提示里留了可以自己补的位置。</p>
+     */
+    private static final List<PhraseTemplate> DEFAULT_TEMPLATES = List.of(
+            new PhraseTemplate(SCENE_GREETING, "通用开场白",
+                    "你好，我是智能客服。请直接描述你遇到的问题，我会帮你查找答案。", 10),
+            new PhraseTemplate(SCENE_FALLBACK, "通用兜底",
+                    "抱歉，这个问题我暂时没有找到答案。你可以换个说法再问一次，或联系人工客服。", 20),
+            new PhraseTemplate(SCENE_TRANSFER_HUMAN, "通用转人工提示",
+                    "正在为你转接人工客服，请稍候。如当前不在服务时间，请留言，我们会尽快回复。", 30),
+            new PhraseTemplate(SCENE_CLOSING, "通用结束语",
+                    "感谢你的咨询。如果问题还没解决，随时可以再问我。", 40));
+
+    public static List<PhraseTemplate> defaultTemplates() {
+        return DEFAULT_TEMPLATES;
+    }
 
     public TenantPhraseService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
         this(jdbcTemplate, eventPublisher, DEFAULT_CACHE_TTL_MS);
@@ -183,6 +207,33 @@ public class TenantPhraseService implements FallbackPhraseResolver {
         fallbackCache.remove(tenantId);
     }
 
+    /**
+     * 一键套用通用模板：只补「该场景一条未删记录都没有」的场景。
+     * <p>已有记录（哪怕停用、哪怕内容被改过）一律跳过，绝不覆盖租户自己的文案，
+     * 因此重复点是幂等的。创建出来的都是启用状态——场景本来就是空的，不会撞唯一启用。</p>
+     */
+    public ApplyResult applyTemplates(long tenantId, String operator) {
+        List<PhraseTemplate> created = new ArrayList<>();
+        List<String> skipped = new ArrayList<>();
+        for (PhraseTemplate template : DEFAULT_TEMPLATES) {
+            if (sceneUsed(tenantId, template.scene())) {
+                skipped.add(template.scene());
+                continue;
+            }
+            create(tenantId, new PhraseCommand(template.scene(), template.title(), template.content(),
+                    template.sortNo(), Boolean.TRUE, "由通用模板创建，可直接修改"), operator);
+            created.add(template);
+        }
+        audit(tenantId, AuditAction.PHRASE_TEMPLATE_APPLY, "phrase:templates",
+                "created=" + created.size() + ",skipped=" + skipped, operator);
+        return new ApplyResult(created.size(), skipped);
+    }
+
+    private boolean sceneUsed(long tenantId, String scene) {
+        Long count = jdbcTemplate.queryForObject(SQL_COUNT_SCENE, Long.class, tenantId, scene);
+        return count != null && count > 0;
+    }
+
     private void ensureNoOtherEnabled(long tenantId, String scene, Long excludeId) {
         Long count = jdbcTemplate.queryForObject(SQL_COUNT_ENABLED, Long.class,
                 tenantId, scene, excludeId == null ? -1L : excludeId);
@@ -227,7 +278,11 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     }
 
     private void audit(long tenantId, AuditAction action, long id, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "phrase:" + id, detail,
+        audit(tenantId, action, "phrase:" + id, detail, operator);
+    }
+
+    private void audit(long tenantId, AuditAction action, String target, String detail, String operator) {
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), target, detail,
                 operator == null ? "admin" : operator));
     }
 
@@ -249,6 +304,14 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     /** 管理台列表视图。 */
     public record PhraseView(long id, String scene, String title, String content, int sortNo,
                              boolean enabled, String remark, LocalDateTime createdAt, LocalDateTime updatedAt) {
+    }
+
+    /** 通用模板条目：不落库，套用时才会变成真实记录。 */
+    public record PhraseTemplate(String scene, String title, String content, int sortNo) {
+    }
+
+    /** 套用结果：created 为新建条数，skippedScenes 为已有记录而跳过的场景。 */
+    public record ApplyResult(int created, List<String> skippedScenes) {
     }
 
     private record CacheEntry(String text, long expireAt) {
