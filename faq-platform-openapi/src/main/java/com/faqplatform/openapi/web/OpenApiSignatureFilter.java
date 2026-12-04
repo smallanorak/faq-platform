@@ -115,7 +115,8 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        boolean firstUse = nonceStore.tryConsume("faq:nonce:" + appId.trim() + ":" + nonce.trim(), properties.nonceTtl());
+        // 命名空间由 NonceStore 负责（RedisNonceStore 加 faq:nonce: 前缀），这里只给业务维度
+        boolean firstUse = nonceStore.tryConsume(appId.trim() + ":" + nonce.trim(), properties.nonceTtl());
         if (!firstUse) {
             writeError(response, ErrorCode.AUTH_NONCE_REPLAY, ErrorCode.AUTH_NONCE_REPLAY.message());
             return;
