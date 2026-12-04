@@ -24,3 +24,6 @@ logs/
 
 # 运行期产物
 docker/*.env
+
+# 数据库备份产物（backup.ps1 生成）
+backups/
