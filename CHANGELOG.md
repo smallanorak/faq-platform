@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### Added
+
+- JaCoCo 0.8.12 接入构建：各模块出覆盖率报告，server 模块聚合出全仓真实口径（行 82.4% / 分支 67.0%），`verify` 阶段按行 55% / 分支 45% 设门禁，只拦回退。
+- 三个「零测试」关键类补测：`TenantContextFilter`（7 例）、`JdbcTenantRegistry`（7 例）、`TenantAdminService`（8 例）。
+- `MemorySearchPlugin` 补测 11 例，模块行覆盖 54.2% → 89.7%。
+
 ### Fixed
 
 - `/demo.html` 未受 `faq.admin-ui.enabled` 控制：关掉管理台后它仍返回 200，且内置演示凭据可直接签名调接口。现在两者一起收口。
@@ -15,7 +21,7 @@
 ### Planned
 
 - WebHook 投递的原子占用（`PENDING → SENDING`），支持多副本水平扩展
-- JaCoCo 覆盖率门槛（当前先保证 CI 可复现，再谈阈值）
+- `core.spi` 与 `tenant.isolation` 的覆盖率补齐（当前 18% / 25%，是全仓最低点）
 - 检索插件层面接入 Elasticsearch / 向量库
 
 ## [0.1.0] - 2026-12-04

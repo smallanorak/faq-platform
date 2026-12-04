@@ -107,6 +107,30 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <!--
+              在 server 聚合全仓覆盖率：server 的集成测试会调用 faq / openapi / tenant 的类，
+              只有把各模块 exec + classes 合起来，覆盖率数字才不是被系统性低估的那份。
+            -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>report-aggregate</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>report-aggregate</goal>
+                        </goals>
+                    </execution>
+                    <!-- 本模块只放启动/装配代码，不参与覆盖率门禁；聚合报告仍包含它的数据 -->
+                    <execution>
+                        <id>check</id>
+                        <configuration>
+                            <skip>true</skip>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>
