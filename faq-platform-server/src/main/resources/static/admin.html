@@ -294,12 +294,14 @@
 <div id="app-view" hidden>
   <div class="topbar">
     <div class="brand">FAQ <span>Platform</span></div>
-    <div class="tabs">
-      <button class="tab" data-tab="faq">FAQ 管理</button>
-      <button class="tab" data-tab="stat">统计</button>
-      <button class="tab" data-tab="audit">审计</button>
-      <button class="tab" data-tab="webhook">WebHook</button>
-      <button class="tab" data-tab="app">接入凭据</button>
+    <div class="tabs" role="tablist" aria-label="功能页签">
+      <button class="tab" role="tab" id="tabbtn-faq" data-tab="faq" aria-selected="true" aria-controls="tab-faq">FAQ 管理</button>
+      <button class="tab" role="tab" id="tabbtn-stat" data-tab="stat" aria-selected="false" aria-controls="tab-stat">统计</button>
+      <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
+      <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
+      <button class="tab" role="tab" id="tabbtn-app" data-tab="app" aria-selected="false" aria-controls="tab-app">接入凭据</button>
+      <button class="tab" role="tab" id="tabbtn-token" data-tab="token" aria-selected="false" aria-controls="tab-token">管理令牌</button>
+      <button class="tab" role="tab" id="tabbtn-usage" data-tab="usage" aria-selected="false" aria-controls="tab-usage">租户用量</button>
     </div>
     <div class="spacer"></div>
     <div class="who" id="who"></div>
@@ -308,7 +310,7 @@
 
   <main>
     <!-- FAQ -->
-    <section id="tab-faq" class="card" hidden>
+    <section id="tab-faq" class="card" role="tabpanel" aria-labelledby="tabbtn-faq" hidden>
       <div class="toolbar">
         <select id="faq-status">
           <option value="">全部状态</option>
@@ -341,7 +343,7 @@
         <div class="loading">加载中…</div>
       </div>
       <div class="pager">
-        <span id="faq-pageinfo" class="muted"></span>
+        <span id="faq-pageinfo" class="muted" aria-live="polite"></span>
         <div class="right">
           <button class="btn sm" id="btn-prev">上一页</button>
           <button class="btn sm" id="btn-next">下一页</button>
@@ -350,7 +352,7 @@
     </section>
 
     <!-- 统计 -->
-    <section id="tab-stat" class="card" hidden>
+    <section id="tab-stat" class="card" role="tabpanel" aria-labelledby="tabbtn-stat" hidden>
       <div class="toolbar">
         <select id="stat-days">
           <option value="7">近 7 天</option>
@@ -376,7 +378,7 @@
     </section>
 
     <!-- 审计 -->
-    <section id="tab-audit" class="card" hidden>
+    <section id="tab-audit" class="card" role="tabpanel" aria-labelledby="tabbtn-audit" hidden>
       <div class="toolbar">
         <input id="audit-tenant" placeholder="租户 ID（空=全部）" style="width:150px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
         <select id="audit-action">
@@ -395,7 +397,7 @@
         <div class="loading">加载中…</div>
       </div>
       <div class="pager">
-        <span id="audit-pageinfo" class="muted"></span>
+        <span id="audit-pageinfo" class="muted" aria-live="polite"></span>
         <div class="right">
           <button class="btn sm" id="btn-audit-prev">上一页</button>
           <button class="btn sm" id="btn-audit-next">下一页</button>
@@ -404,7 +406,7 @@
     </section>
 
     <!-- WebHook -->
-    <section id="tab-webhook" class="card" hidden>
+    <section id="tab-webhook" class="card" role="tabpanel" aria-labelledby="tabbtn-webhook" hidden>
       <div class="toolbar">
         <span class="muted">事件先落库、再由定时任务投递；签名密钥 AES-256-GCM 加密，列表只回掩码</span>
         <div class="right">
@@ -418,7 +420,7 @@
     </section>
 
     <!-- 凭据 -->
-    <section id="tab-app" class="card" hidden>
+    <section id="tab-app" class="card" role="tabpanel" aria-labelledby="tabbtn-app" hidden>
       <div class="toolbar">
         <span class="muted">凭据来源 DB 表示平台端签发，CONFIG 表示配置文件兜底，密钥一律掩码</span>
         <div class="right">
@@ -427,6 +429,38 @@
         </div>
       </div>
       <div id="app-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 管理令牌 -->
+    <section id="tab-token" class="card" role="tabpanel" aria-labelledby="tabbtn-token" hidden>
+      <div class="toolbar">
+        <span class="muted">令牌只存 SHA-256 摘要，明文仅在签发/轮换时显示一次；变更最多一个缓存 TTL（默认 60 秒）内全实例生效</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-token">刷新</button>
+          <button class="btn primary" id="btn-new-token">签发令牌</button>
+        </div>
+      </div>
+      <div id="token-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 租户用量 -->
+    <section id="tab-usage" class="card" role="tabpanel" aria-labelledby="tabbtn-usage" hidden>
+      <div class="toolbar">
+        <select id="usage-days">
+          <option value="1">今天</option>
+          <option value="7" selected>最近 7 天</option>
+          <option value="30">最近 30 天</option>
+        </select>
+        <span class="muted">调用量、命中率与 FAQ 存量均按租户聚合；数据来自调用明细，含今天</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-usage">刷新</button>
+        </div>
+      </div>
+      <div id="usage-body">
         <div class="loading">加载中…</div>
       </div>
     </section>
@@ -453,10 +487,68 @@
   function toast(msg, type) {
     var host = $('#toast-host');
     var node = make('div', 'toast' + (type ? ' ' + type : ''), msg);
+    // 纯视觉提示对读屏用户等于不存在：错误用 alert，其余用 status
+    node.setAttribute('role', type === 'err' ? 'alert' : 'status');
+    node.setAttribute('aria-live', type === 'err' ? 'assertive' : 'polite');
     host.appendChild(node);
     setTimeout(function () {
       if (node.parentNode) node.parentNode.removeChild(node);
     }, type === 'err' ? 6000 : 3000);
+  }
+
+  var dialogSeq = 0;
+
+  /**
+   * 给模态加无障碍语义与键盘行为（安全评审会查的几项都在这里）：
+   * role=dialog + aria-modal + aria-labelledby、Esc 关闭、Tab 在框内循环、关闭后焦点回到触发元素。
+   *
+   * @returns {Function} 释放函数，关闭时必须调用
+   */
+  function bindDialog(mask, modal, titleEl, onClose, initialSelector) {
+    var id = 'dlg-title-' + (++dialogSeq);
+    titleEl.id = id;
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', id);
+
+    var previous = document.activeElement;
+    function focusables() {
+      var nodes = modal.querySelectorAll('a[href],button:not([disabled]),textarea:not([disabled]),'
+        + 'input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])');
+      return Array.prototype.filter.call(nodes, function (el) { return el.offsetParent !== null; });
+    }
+
+    setTimeout(function () {
+      var target = initialSelector ? modal.querySelector(initialSelector) : null;
+      if (!target) target = focusables()[0];
+      if (target) target.focus();
+    }, 0);
+
+    function onKey(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      var list = focusables();
+      if (!list.length) return;
+      var first = list[0];
+      var last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener('keydown', onKey, true);
+
+    return function release() {
+      document.removeEventListener('keydown', onKey, true);
+      if (previous && typeof previous.focus === 'function') previous.focus();
+    };
   }
 
   /** 自定义确认框，返回 Promise<boolean> */
@@ -465,7 +557,8 @@
       var mask = make('div', 'mask');
       var modal = make('div', 'modal sm');
       var head = make('div', 'modal-head');
-      head.appendChild(make('h2', null, title));
+      var titleEl = make('h2', null, title);
+      head.appendChild(titleEl);
       var body = make('div', 'modal-body');
       body.appendChild(make('div', null, msg));
       var foot = make('div', 'modal-foot');
@@ -476,8 +569,11 @@
       mask.appendChild(modal);
       $('#modal-host').appendChild(mask);
 
+      // 初始焦点落在「取消」：回车不会误触发删除这类不可逆操作
+      var release = bindDialog(mask, modal, titleEl, function () { close(false); });
       function close(result) {
-        $('#modal-host').removeChild(mask);
+        release();
+        if (mask.parentNode) mask.parentNode.removeChild(mask);
         resolve(result);
       }
       cancel.onclick = function () { close(false); };
@@ -486,14 +582,16 @@
     });
   }
 
-  /** 通用模态，返回 { mask, body, close } */
+  /** 通用模态，返回 { mask, body, foot, close } */
   function openModal(title, opts) {
     opts = opts || {};
     var mask = make('div', 'mask');
     var modal = make('div', 'modal' + (opts.size ? ' ' + opts.size : ''));
     var head = make('div', 'modal-head');
-    head.appendChild(make('h2', null, title));
+    var titleEl = make('h2', null, title);
+    head.appendChild(titleEl);
     var x = make('button', 'x', '×');
+    x.setAttribute('aria-label', '关闭对话框');
     head.appendChild(x);
     var body = make('div', 'modal-body');
     var foot = opts.noFoot ? null : make('div', 'modal-foot');
@@ -502,7 +600,10 @@
     mask.appendChild(modal);
     $('#modal-host').appendChild(mask);
 
+    // 打开即聚焦第一个输入控件，键盘用户不用先 Tab 一圈才找得到要填的地方
+    var release = bindDialog(mask, modal, titleEl, function () { close(); }, 'input,textarea,select');
     function close() {
+      release();
       if (mask.parentNode) mask.parentNode.removeChild(mask);
     }
     x.onclick = close;
@@ -525,7 +626,7 @@
   var AUDIT_ACTIONS = ['FAQ_CREATE', 'FAQ_CREATE_PUBLISHED', 'FAQ_UPDATE', 'FAQ_PUBLISH', 'FAQ_OFFLINE',
     'FAQ_SUBMIT', 'FAQ_REJECT', 'FAQ_ROLLBACK', 'FAQ_DELETE', 'FAQ_IMPORT', 'FAQ_BATCH_STATUS',
     'FAQ_BATCH_TAG', 'FAQ_TAG_UPDATE', 'CATEGORY_CREATE', 'CATEGORY_UPDATE', 'CATEGORY_DELETE',
-    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE'];
+    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE', 'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE'];
 
   // ============ 全局状态 ============
   var S = {
@@ -595,6 +696,8 @@
     $('#btn-new-faq').hidden = !S.adminToken;
     document.querySelector('[data-tab="webhook"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
+    document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
+    document.querySelector('[data-tab="usage"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
     $('#audit-tenant').disabled = !S.platformToken;
     $('#audit-tenant').placeholder = S.platformToken ? '租户 ID（空=全部）' : '仅平台令牌可跨租户';
@@ -638,15 +741,21 @@
   function switchTab(name) {
     S.tab = name;
     Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) {
-      b.classList.toggle('active', b.getAttribute('data-tab') === name);
+      var active = b.getAttribute('data-tab') === name;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     $('#tab-faq').hidden = name !== 'faq';
     $('#tab-stat').hidden = name !== 'stat';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-app').hidden = name !== 'app';
+    $('#tab-token').hidden = name !== 'token';
+    $('#tab-usage').hidden = name !== 'usage';
     if (name === 'webhook') loadWebhooks();
     if (name === 'app') loadApps();
+    if (name === 'token') loadTokens();
+    if (name === 'usage') loadUsage();
     if (name === 'stat') loadStat();
     if (name === 'audit') loadAudit(1);
   }
@@ -658,6 +767,8 @@
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
+      if (name === 'token' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
+      if (name === 'usage' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'audit' && !S.adminToken && !S.platformToken) { toast('未填任何令牌', 'err'); return; }
       switchTab(name);
     };
@@ -731,7 +842,9 @@
   async function loadFaq() {
     var box = $('#faq-body');
     clear(box);
-    box.appendChild(make('div', 'loading', '加载中…'));
+    var loading = make('div', 'loading', '加载中…');
+    loading.setAttribute('role', 'status');
+    box.appendChild(loading);
     try {
       var q = '?page=' + S.faq.page + '&size=' + S.faq.size;
       if (S.faq.status) q += '&status=' + encodeURIComponent(S.faq.status);
@@ -739,6 +852,13 @@
       if (S.faq.categoryId) q += '&categoryId=' + encodeURIComponent(S.faq.categoryId);
       if (S.faq.tag) q += '&tag=' + encodeURIComponent(S.faq.tag);
       var data = await api('/api/v1/tenant/faq' + q);
+      // 后端对越界页码返回空 records + 原样 page（HTTP 200），前端得自己回退；
+      // 否则批量下线把当前页清空后会停在「第 3 / 2 页」配一张空表格。
+      var totalPage = Math.max(1, Math.ceil((data.total || 0) / S.faq.size));
+      if (S.faq.page > totalPage) {
+        S.faq.page = totalPage;
+        return loadFaq();
+      }
       S.faq.total = data.total;
       S.faq.rows = data.records || [];
       pruneSelection();
@@ -1807,6 +1927,269 @@
   $('#btn-refresh-webhook').onclick = loadWebhooks;
   $('#btn-new-webhook').onclick = function () { openWebhookEditor(null); };
 
+  // ============ 管理令牌 ============
+  async function loadTokens() {
+    var box = $('#token-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var list = await api('/api/v1/platform/token');
+      renderTokens(list || []);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderTokens(list) {
+    var box = $('#token-body');
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有令牌，点右上角签发'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['ID', '名称', '租户', '角色', '状态', '备注', '创建时间', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    list.forEach(function (t) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono muted', t.id));
+      tr.appendChild(make('td', 'mono', t.name));
+      tr.appendChild(make('td', null, t.tenantId === null || t.tenantId === undefined ? '—' : t.tenantId));
+      var tdRole = make('td');
+      tdRole.appendChild(make('span', 'badge', t.role === 'READONLY' ? '只读' : '管理'));
+      tr.appendChild(tdRole);
+      var tdOn = make('td');
+      tdOn.appendChild(make('span', 'badge ' + (t.enabled ? 'SUCCESS' : 'FAILED'),
+        t.enabled ? '启用' : '停用'));
+      tr.appendChild(tdOn);
+      var tdRemark = make('td', 'detail', t.remark || '—');
+      if (t.remark) tdRemark.title = t.remark;
+      tr.appendChild(tdRemark);
+      tr.appendChild(make('td', 'muted', fmtTime(t.createdAt)));
+
+      var tdAct = make('td');
+      var btnRotate = make('button', 'btn sm', '轮换');
+      btnRotate.onclick = function () { rotateToken(t); };
+      var btnToggle = make('button', 'btn sm', t.enabled ? '停用' : '启用');
+      btnToggle.style.marginLeft = '6px';
+      btnToggle.onclick = function () { toggleToken(t); };
+      var btnDel = make('button', 'btn sm', '吊销');
+      btnDel.style.marginLeft = '6px';
+      btnDel.onclick = function () { deleteToken(t); };
+      tdAct.appendChild(btnRotate);
+      tdAct.appendChild(btnToggle);
+      tdAct.appendChild(btnDel);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  /** 令牌明文只在这里出现一次，措辞与接入凭据的「只显示一次」保持同一套心智。 */
+  function showTokenOnce(name, token) {
+    var m = openModal('令牌已签发', { size: 'sm' });
+    m.body.appendChild(make('div', null, '令牌 ' + name + ' 的明文如下：'));
+    var box = make('div', 'secret-box');
+    box.appendChild(make('code', null, token));
+    var copy = make('button', 'btn sm', '复制');
+    copy.onclick = function () {
+      navigator.clipboard.writeText(token).then(function () {
+        toast('已复制', 'ok');
+      }, function () {
+        toast('复制失败，请手动选中', 'err');
+      });
+    };
+    box.appendChild(copy);
+    m.body.appendChild(box);
+    var warn = make('div', 'tip', '这只显示这一次。服务端只存 SHA-256 摘要，丢失只能重新签发或轮换。');
+    warn.style.color = '#b45309';
+    m.body.appendChild(warn);
+
+    var done = make('button', 'btn primary', '我已妥善保存');
+    m.foot.appendChild(done);
+    done.onclick = m.close;
+  }
+
+  function openCreateToken() {
+    var m = openModal('签发管理令牌', { size: 'sm' });
+    var body = m.body;
+
+    var nameWrap = make('div', 'field');
+    nameWrap.appendChild(make('label', null, '令牌名'));
+    var inName = make('input');
+    inName.placeholder = 'cs-readonly';
+    nameWrap.appendChild(inName);
+    nameWrap.appendChild(make('div', 'tip', '字母、数字、点、下划线、中划线，2-64 位；会写进审计的操作人'));
+    body.appendChild(nameWrap);
+
+    var tenantWrap = make('div', 'field');
+    tenantWrap.appendChild(make('label', null, '租户 ID'));
+    var inTenant = make('input');
+    inTenant.type = 'number';
+    inTenant.value = '1';
+    tenantWrap.appendChild(inTenant);
+    tenantWrap.appendChild(make('div', 'tip', '令牌只能访问该租户的数据，必填'));
+    body.appendChild(tenantWrap);
+
+    var roleWrap = make('div', 'field');
+    roleWrap.appendChild(make('label', null, '角色'));
+    var selRole = document.createElement('select');
+    [['TENANT_ADMIN', '管理（可读写）'], ['READONLY', '只读（仅 GET，适合给客户看数据）']]
+      .forEach(function (p) {
+        var o = document.createElement('option');
+        o.value = p[0];
+        o.textContent = p[1];
+        selRole.appendChild(o);
+      });
+    roleWrap.appendChild(selRole);
+    body.appendChild(roleWrap);
+
+    var remarkWrap = make('div', 'field');
+    remarkWrap.appendChild(make('label', null, '备注（可选）'));
+    var inRemark = make('input');
+    inRemark.placeholder = '发给客服组，2027-01 到期';
+    remarkWrap.appendChild(inRemark);
+    body.appendChild(remarkWrap);
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '签发');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var name = inName.value.trim();
+      var tenantId = Number(inTenant.value);
+      if (!name) { toast('令牌名不能为空', 'err'); return; }
+      if (!tenantId) { toast('租户 ID 必须是数字', 'err'); return; }
+      ok.disabled = true;
+      try {
+        var issued = await api('/api/v1/platform/token', {
+          method: 'POST',
+          body: { name: name, tenantId: tenantId, role: selRole.value, remark: inRemark.value.trim() || null }
+        });
+        m.close();
+        showTokenOnce(issued.name, issued.token);
+        loadTokens();
+      } catch (e) {
+        toast(e.message, 'err');
+        ok.disabled = false;
+      }
+    };
+  }
+
+  async function rotateToken(row) {
+    var answer = await confirmBox('轮换令牌',
+      '轮换后 ' + row.name + ' 的旧令牌立即失效（其它实例最多延迟一个缓存 TTL）。使用方需要换新令牌。', '确认轮换');
+    if (!answer) return;
+    try {
+      var issued = await api('/api/v1/platform/token/' + row.id + '/rotate', { method: 'POST', body: {} });
+      showTokenOnce(issued.name, issued.token);
+      loadTokens();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function toggleToken(row) {
+    var target = row.enabled ? '停用' : '启用';
+    var answer = await confirmBox(target + '令牌',
+      target + ' ' + row.name + ' 后，用该令牌的请求会被拒绝（最多延迟一个缓存 TTL）。');
+    if (!answer) return;
+    try {
+      await api('/api/v1/platform/token/' + row.id, { method: 'PUT', body: { enabled: !row.enabled } });
+      toast(target + '成功', 'ok');
+      loadTokens();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function deleteToken(row) {
+    var answer = await confirmBox('吊销令牌',
+      '吊销 ' + row.name + ' 后该令牌立即不可用，历史审计仍按名字保留。', '吊销');
+    if (!answer) return;
+    try {
+      await api('/api/v1/platform/token/' + row.id, { method: 'DELETE' });
+      toast('已吊销', 'ok');
+      loadTokens();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  // ============ 租户用量 ============
+  async function loadUsage() {
+    var box = $('#usage-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    var days = Number($('#usage-days').value) || 7;
+    try {
+      renderUsage(box, await api('/api/v1/platform/usage?days=' + days));
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderUsage(box, report) {
+    clear(box);
+    var list = (report && report.tenants) || [];
+    var totalCalls = 0;
+    var totalFaq = 0;
+    list.forEach(function (t) {
+      totalCalls += t.total || 0;
+      totalFaq += t.faqCount || 0;
+    });
+
+    var kpis = make('div', 'kpis');
+    [['租户数', list.length], ['窗口调用量', totalCalls], ['FAQ 总量', totalFaq]].forEach(function (pair) {
+      var k = make('div', 'kpi');
+      k.appendChild(make('div', 'v', pair[1]));
+      k.appendChild(make('div', 'k', pair[0]));
+      kpis.appendChild(k);
+    });
+    box.appendChild(kpis);
+
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有租户'));
+      return;
+    }
+
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['租户', '编码', '状态', 'FAQ', '调用量', 'FAQ 命中', '兜底', '被拦截', '命中率', '平均耗时']
+      .forEach(function (h) { trh.appendChild(make('th', null, h)); });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+    var tbody = make('tbody');
+    list.forEach(function (t) {
+      var tr = make('tr');
+      tr.appendChild(make('td', null, t.name + ' #' + t.tenantId));
+      tr.appendChild(make('td', 'mono', t.code));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + (t.status === 'ENABLED' ? 'SUCCESS' : 'FAILED'),
+        t.status === 'ENABLED' ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      [t.faqCount, t.total, t.faqHits, t.fallbacks, t.rejected].forEach(function (v) {
+        tr.appendChild(make('td', 'mono', v));
+      });
+      tr.appendChild(make('td', null, t.total > 0 ? pct(t.hitRate) : '—'));
+      tr.appendChild(make('td', null, t.total > 0 ? t.avgCostMs.toFixed(0) + ' ms' : '—'));
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
   async function loadApps() {
     var box = $('#app-body');
     clear(box);
@@ -2203,6 +2586,10 @@
   };
   $('#btn-refresh-app').onclick = function () { loadApps(); };
   $('#btn-new-app').onclick = openCreateApp;
+  $('#btn-refresh-token').onclick = loadTokens;
+  $('#btn-new-token').onclick = openCreateToken;
+  $('#btn-refresh-usage').onclick = loadUsage;
+  $('#usage-days').onchange = loadUsage;
 
   // ============ 启动：恢复会话 ============
   S.adminToken = readToken('faq.admin');
