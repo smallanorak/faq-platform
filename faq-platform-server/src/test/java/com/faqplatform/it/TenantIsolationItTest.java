@@ -32,7 +32,8 @@ class TenantIsolationItTest extends MySqlItBase {
     /** 业务租户表：读取必须带 tenant_id。tenant 是平台表，不在此列。 */
     private static final List<String> TENANT_TABLES = List.of(
             "tenant_app", "faq_category", "faq_item", "faq_synonym", "faq_version",
-            "qa_call_log", "faq_feedback", "qa_stat_daily", "tenant_webhook", "webhook_delivery", "audit_log");
+            "qa_call_log", "faq_feedback", "qa_stat_daily", "tenant_webhook", "webhook_delivery",
+            "audit_log", "tenant_phrase");
 
     /**
      * 显式白名单：每条都要写清为什么允许跨租户。白名单超过 5 条说明隔离在退化。
@@ -69,6 +70,7 @@ class TenantIsolationItTest extends MySqlItBase {
         assertOk(get("/api/v1/tenant/stat/overview?days=7", ADMIN_TOKEN));
         assertOk(get("/api/v1/tenant/audit?page=1&size=10", ADMIN_TOKEN));
         assertOk(get("/api/v1/tenant/webhook", ADMIN_TOKEN));
+        assertOk(get("/api/v1/tenant/phrase", ADMIN_TOKEN));
         assertOk(get("/api/v1/tenant/feedback/todo", ADMIN_TOKEN));
         assertOk(get("/api/v1/platform/tenant", PLATFORM_TOKEN));
 
