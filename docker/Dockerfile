@@ -2,6 +2,10 @@
 FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /build
 
+# 镜像里的 Maven 没有镜像源配置，直接走中央仓库在国内会逐个依赖超时。
+# 这份 settings 把 central 指向阿里云，随构建上下文一起进镜像。
+COPY docker/maven-settings.xml /root/.m2/settings.xml
+
 # 先复制 POM，利用镜像层缓存加速依赖下载
 COPY pom.xml .
 COPY faq-platform-core/pom.xml faq-platform-core/

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  容器内构建用的 Maven 设置：把 central 指向阿里云公共仓库。
+  宿主机上一般已有这类镜像配置，但镜像里的 Maven 是干净的，
+  不带上这份设置就会逐个依赖等 repo.maven.apache.org（国内常见 4s+ 握手），
+  一次完整构建可能拖到半小时以上。
+-->
+<settings xmlns="http://maven.apache.org/SETTINGS/1.2.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.2.0 https://maven.apache.org/xsd/settings-1.2.0.xsd">
+    <mirrors>
+        <mirror>
+            <id>aliyun-public</id>
+            <name>Aliyun Public</name>
+            <url>https://maven.aliyun.com/repository/public</url>
+            <mirrorOf>central</mirrorOf>
+        </mirror>
+        <mirror>
+            <id>aliyun-spring</id>
+            <name>Aliyun Spring</name>
+            <url>https://maven.aliyun.com/repository/spring</url>
+            <mirrorOf>spring-milestones,spring-snapshots,spring-releases</mirrorOf>
+        </mirror>
+    </mirrors>
+</settings>
