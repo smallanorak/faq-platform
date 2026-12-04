@@ -58,16 +58,20 @@ springdoc:
   default-produces-media-type: application/json
 
 faq:
+  # 构建版本：默认留空，由 spring-boot-maven-plugin 生成的 META-INF/build-info.properties 提供；
+  # 容器里需要打灰度标签时用 FAQ_BUILD_VERSION 覆盖
+  build-version: ${FAQ_BUILD_VERSION:}
   # 管理台页面开关：false 时 /admin.html 返回 404（页面仍在 jar 里，只是不对外）
   admin-ui:
     enabled: ${FAQ_ADMIN_UI_ENABLED:true}
   pipeline:
-    default-top-k: 5
-    default-threshold: 0.55
+    # 以下五项是召回效果的主要旋钮，私有化现场必须能不改包调整
+    default-top-k: ${FAQ_PIPELINE_TOP_K:5}
+    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.55}
     # 开启 rerank 时召回池放大倍数：先按 topK*recallFactor 召回，重排后再截断回 topK
-    recall-factor: 3
-    timeout-ms: 3000
-    max-question-length: 500
+    recall-factor: ${FAQ_PIPELINE_RECALL_FACTOR:3}
+    timeout-ms: ${FAQ_PIPELINE_TIMEOUT_MS:3000}
+    max-question-length: ${FAQ_PIPELINE_MAX_QUESTION:500}
     steps:
       filter: true
       rerank: false
@@ -76,10 +80,14 @@ faq:
     memory:
       enabled: true
       # 召回分数下限：低于该值的候选直接丢弃，避免把无关问题透给调用方
-      min-score: 0.2
+      min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}
   filter:
     sensitive:
-      enabled: true
+      enabled: ${FAQ_SENSITIVE_ENABLED:true}
+      # 词表两种来源，文件优先：words-file 指向 UTF-8 文本（每行一词，空行与 # 注释忽略），
+      # 运行期按 mtime 热加载，改词不用重启；未配置文件时用内联 words。
+      # 也可以用 FAQ_FILTER_SENSITIVE_WORDS=a,b,c 整体覆盖内联列表（Spring 的逗号分隔转换）。
+      words-file: ${FAQ_SENSITIVE_WORDS_FILE:}
       words:
         - "敏感词示例"
   tenant:
@@ -94,6 +102,8 @@ faq:
     enabled: true
     token-header: X-Admin-Token
     reject-tenant-header: true
+    # 令牌表（admin_token）的本地缓存时长：平台端增删改的生效延迟，多实例部署时就是最长不一致窗口
+    token-cache-ttl: ${FAQ_ADMIN_TOKEN_CACHE_TTL:60s}
     tokens:
       # name 会写进审计 operator，便于区分「谁改的」；role=READONLY 时非 GET 请求一律 403
       - name: local-admin
@@ -106,8 +116,10 @@ faq:
       - name: local-platform
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
   openapi:
-    timestamp-tolerance-seconds: 300
-    nonce-ttl: 5m
+    # 签名时间戳容差（秒）：跨时区或时钟漂移大的客户现场需要放宽
+    timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}
+    # nonce 去重窗口：必须 >= 时间戳容差，否则窗口外的重放会漏过
+    nonce-ttl: ${FAQ_OPENAPI_NONCE_TTL:5m}
     # 凭据加密主密钥（64 位十六进制 = 32 字节）：配置后平台端可签发/轮换凭据，tenant_app 存密文；
     # 未配置时只能使用下面 apps 里的配置凭据（本地开发场景）
     secret-key: ${FAQ_APP_SECRET_KEY:}
@@ -128,7 +140,7 @@ faq:
     aggregation:
       # 日聚合：每 5 分钟重算「今天 + 最近 backfill-days 天」，覆盖晚到与补录的数据；聚合幂等，多实例同时跑无副作用
       enabled: ${FAQ_STAT_AGGREGATION:true}
-      today-interval: PT5M
+      today-interval: ${FAQ_STAT_TODAY_INTERVAL:PT5M}
       backfill-days: ${FAQ_STAT_BACKFILL_DAYS:2}
   cluster:
     # 多实例协同（索引失效广播）：单实例保持 false

@@ -19,6 +19,6 @@ public class FilterAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public SensitiveWordFilterPlugin sensitiveWordFilterPlugin(SensitiveWordProperties properties) {
-        return new SensitiveWordFilterPlugin(properties.words());
+        return new SensitiveWordFilterPlugin(properties.words(), properties.wordsFile());
     }
 }
