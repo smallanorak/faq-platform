@@ -1,6 +1,7 @@
 package com.faqplatform.core.pipeline;
 
 import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.spi.EmbeddingPlugin;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
@@ -22,6 +23,7 @@ public class PluginRegistry {
     private final List<RerankPlugin> rerankPlugins;
     private final List<LlmPlugin> llmPlugins;
     private final List<FilterPlugin> filterPlugins;
+    private final List<EmbeddingPlugin> embeddingPlugins;
 
     public PluginRegistry(List<FaqPlugin> plugins) {
         this.plugins = List.copyOf(plugins);
@@ -30,6 +32,7 @@ public class PluginRegistry {
         this.rerankPlugins = sorted(plugins, RerankPlugin.class, byOrder);
         this.llmPlugins = sorted(plugins, LlmPlugin.class, byOrder);
         this.filterPlugins = sorted(plugins, FilterPlugin.class, byOrder);
+        this.embeddingPlugins = sorted(plugins, EmbeddingPlugin.class, byOrder);
     }
 
     private static <T extends FaqPlugin> List<T> sorted(List<FaqPlugin> source, Class<T> type,
@@ -64,6 +67,14 @@ public class PluginRegistry {
 
     public List<FilterPlugin> filters() {
         return filterPlugins.stream().filter(FaqPlugin::enabled).toList();
+    }
+
+    /**
+     * 向量化插件。当前 Pipeline 不消费它——存在只是为了「已装配 / 未装配」可被能力矩阵如实披露，
+     * 避免接口躺在仓库里却没人知道它到底接没接上。
+     */
+    public Optional<EmbeddingPlugin> embedding() {
+        return embeddingPlugins.stream().filter(FaqPlugin::enabled).findFirst();
     }
 
     public List<FaqPlugin> all() {

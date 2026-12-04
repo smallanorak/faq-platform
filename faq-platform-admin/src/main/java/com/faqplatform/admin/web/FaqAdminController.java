@@ -92,12 +92,14 @@ public class FaqAdminController {
                 parseTagMode(request.mode()), operator()));
     }
 
-    @Operation(summary = "查询单条 FAQ（含同义词）")
+    @Operation(summary = "查询单条 FAQ（含同义词与最近提交/发布人）")
     @GetMapping("/{id}")
-    public ApiResponse<FaqDoc> get(@PathVariable Long id) {
+    public ApiResponse<FaqDetail> get(@PathVariable Long id) {
         Long tenantId = TenantContext.requireTenantId();
         FaqDoc doc = faqService.require(tenantId, id);
-        return ApiResponse.ok(doc.withSynonyms(faqService.synonymsOf(tenantId, id)));
+        return ApiResponse.ok(FaqDetail.of(
+                doc.withSynonyms(faqService.synonymsOf(tenantId, id)),
+                faqService.statusActors(tenantId, id)));
     }
 
     @Operation(summary = "新增 FAQ", description = "publish=true 时直接发布并生成首个版本快照")

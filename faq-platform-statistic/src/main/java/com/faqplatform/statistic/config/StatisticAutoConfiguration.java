@@ -2,6 +2,7 @@ package com.faqplatform.statistic.config;
 
 import com.faqplatform.statistic.AuditLogQuery;
 import com.faqplatform.statistic.AuditLogRecorder;
+import com.faqplatform.statistic.CallLogQuery;
 import com.faqplatform.statistic.FeedbackTodoQuery;
 import com.faqplatform.statistic.PlatformUsageQuery;
 import com.faqplatform.statistic.QaCallLogRecorder;
@@ -99,6 +100,13 @@ public class StatisticAutoConfiguration {
     @ConditionalOnMissingBean
     public PlatformUsageQuery platformUsageQuery(JdbcTemplate jdbcTemplate) {
         return new PlatformUsageQuery(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    public CallLogQuery callLogQuery(JdbcTemplate jdbcTemplate) {
+        return new CallLogQuery(jdbcTemplate);
     }
 
     @Bean

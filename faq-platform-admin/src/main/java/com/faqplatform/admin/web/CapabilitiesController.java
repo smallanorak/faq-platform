@@ -52,6 +52,7 @@ public class CapabilitiesController {
                 steps.filter() && !pluginRegistry.filters().isEmpty(),
                 steps.rerank() && pluginRegistry.rerank().isPresent(),
                 steps.generate() && pluginRegistry.llm().isPresent(),
+                pluginRegistry.embedding().isPresent(),
                 true,
                 plugins,
                 steps,
@@ -89,13 +90,14 @@ public class CapabilitiesController {
      * @param filters    是否启用内容过滤且已装配过滤器
      * @param rerank     是否启用重排且已装配重排插件
      * @param generate   是否允许大模型生成且已装配 LLM 插件
+     * @param embedding  是否装配了向量化插件；当前仓库无实现，恒为 false，接入后自动变 true
      * @param statistics 是否提供统计与审计（server 装配固定为 true）
      * @param plugins    已装配插件清单，后缀 (disabled) 表示当前被关闭
      * @param steps      Pipeline 步骤开关原样透出
      * @param buildVersion 构建版本，未注入时为 dev
      */
     public record Capabilities(boolean recall, boolean filters, boolean rerank, boolean generate,
-                               boolean statistics, List<String> plugins,
+                               boolean embedding, boolean statistics, List<String> plugins,
                                PipelineProperties.Steps steps, String buildVersion) {
     }
 }

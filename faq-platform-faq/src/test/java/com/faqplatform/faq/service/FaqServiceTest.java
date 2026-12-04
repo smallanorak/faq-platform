@@ -21,6 +21,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -369,5 +371,55 @@ class FaqServiceTest {
 
     private FaqCommand tagCommand(String question, List<String> tags) {
         return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, null, tags, List.of(), 0, true);
+    }
+
+    @Test
+    void transitionRecordsSubmitterAndPublisher() {
+        Long id = faqService.create(1L, command("留痕问题", "答案", false), "alice");
+
+        faqService.transition(1L, id, FaqDoc.Status.PENDING, "alice");
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, "bob");
+
+        FaqService.StatusActors actors = faqService.statusActors(1L, id);
+        assertEquals("alice", actors.submittedBy());
+        assertEquals("bob", actors.publishedBy(), "提交人与发布人不是同一个人时必须能看出来");
+        assertNotNull(actors.submittedAt());
+        assertNotNull(actors.publishedAt());
+    }
+
+    @Test
+    void createPublishedRecordsPublisher() {
+        Long id = faqService.create(1L, command("建即发布", "答案", true), "carol");
+
+        FaqService.StatusActors actors = faqService.statusActors(1L, id);
+
+        assertEquals("carol", actors.publishedBy(), "建即发布也要留发布人，否则详情里会出现「已发布但没人发布过」");
+        assertNull(actors.submittedBy());
+        assertNotNull(actors.publishedAt());
+    }
+
+    @Test
+    void rejectKeepsSubmitter() {
+        Long id = faqService.create(1L, command("被驳回的", "答案", false), null);
+        faqService.transition(1L, id, FaqDoc.Status.PENDING, "dave");
+        faqService.transition(1L, id, FaqDoc.Status.DRAFT, "erin");
+
+        FaqService.StatusActors actors = faqService.statusActors(1L, id);
+
+        assertEquals("dave", actors.submittedBy(), "驳回回草稿不该抹掉「谁提交过」");
+        assertNull(actors.publishedBy(), "从未发布过，发布人保持空");
+    }
+
+    @Test
+    void rollbackRecordsPublisher() {
+        Long id = faqService.create(1L, command("回滚留痕", "v1", true), "carol");
+        faqService.update(1L, id, command("回滚留痕", "v2", false), "carol");
+        faqService.transition(1L, id, FaqDoc.Status.OFFLINE, "carol");
+        faqService.transition(1L, id, FaqDoc.Status.PUBLISHED, "carol");
+
+        faqService.rollback(1L, id, 1, "frank");
+
+        assertEquals("frank", faqService.statusActors(1L, id).publishedBy(),
+                "回滚也是一次发布，发布人必须被改写");
     }
 }

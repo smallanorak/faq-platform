@@ -87,7 +87,7 @@ cd docker
 docker compose -f docker-compose-lite.yml up -d --build
 ```
 
-首次启动会执行 Flyway 建表（v1→v10）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ；**不含任何应用凭据**——开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
+首次启动会执行 Flyway 建表（v1→v15）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ；**不含任何应用凭据**——开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
 
 ### 2. 本地 Maven
 
@@ -120,12 +120,12 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 
 ## 接口文档（Swagger UI）
 
-服务起来后打开 `http://localhost:8080/swagger-ui.html`，52 个接口按租户侧 / 平台侧 / 开放接口三部分排列，共 10 个业务分组，右上角下拉切换：
+服务起来后打开 `http://localhost:8080/swagger-ui.html`，55 条路径 / 69 个操作按租户侧 / 平台侧 / 开放接口三个下拉分组排列，组内共 17 个业务标签：
 
 | 分组 | 路径前缀 | 鉴权 | 说明 |
 |---|---|---|---|
-| `租户-*`（6 组） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、WebHook，39 条 |
-| `平台-*`（3 组） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、跨租户审计检索，11 条 |
+| `admin-租户管理`（9 个标签） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、常用语、WebHook、排障，47 条 |
+| `platform-平台治理`（7 个标签） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、令牌管理、跨租户审计/用量/排障/内容查看，20 条 |
 | `openapi-外部接入` | `/openapi/**` | 四个签名头 | 给第三方系统的问答与反馈，2 条 |
 
 用法：点右上角 **Authorize**，按分组填对应令牌（本地默认 `local-admin-token` / `local-platform-token`），之后该组所有接口自动带上请求头；页面刷新不丢。每个请求会显示服务端耗时。
@@ -297,6 +297,10 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 状态机：`DRAFT → PENDING/PUBLISHED`、`PENDING → PUBLISHED/DRAFT`、`PUBLISHED → OFFLINE`、`OFFLINE → PENDING/PUBLISHED`；其余流转返回 `409 FAQ409S`。
 
+**流转留痕**：`submit` 写 `submitted_by`（令牌 `name`，与审计 `operator` 同口径）与 `submitted_at`，`publish` 写 `published_by` 与 `published_at`；`GET /faq/{id}` 把这四个字段一并返回（V15 加的列），管理台编辑弹窗直接显示「提交人 … | 发布人 …」。
+
+> 这里叫「审核四态」，实际是一道**发布闸门**，不是双人复核：状态机不校验提交人与发布人是否不同，同一个 `TENANT_ADMIN` 令牌可以把 `DRAFT → PENDING → PUBLISHED` 一口气走完，留痕里两个名字会是同一个。要真做双人复核，得先有「人」这一层实体与角色（现在库里只有令牌），勉强拼一个判断条件只会得到一个能被同一个令牌绕过的假闸门——所以只把「谁提交、谁发布」如实记下来，让同一个人全程操作这件事在界面上看得见。
+
 **幂等**：目标状态与当前状态相同时直接返回成功（HTTP 200），不写版本、不发变更事件、不重复审计。前端重复点击「发布」不会产生 v2/v3 空快照。
 
 **批量语义**：批量的每个 id 各走一次独立的 `FaqService` 调用，拥有各自的事务、审计与索引事件——第 3 条因状态机不合法失败时，前 2 条已经真实生效，不会整体回滚。响应是部分成功语义：`{"total":6,"succeeded":5,"failed":[{"id":9,"message":"不允许从 DRAFT 流转到 OFFLINE"}]}`，HTTP 仍是 200。`ids` 会去重保序，空数组、非法状态、单标签含英文逗号（与分隔符冲突）均返回 400。
@@ -316,7 +320,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/统计 + 已装配插件 + 步骤开关 + 构建版本 |
+| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`——`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
 | GET | `/api/v1/tenant/category` | 分类扁平列表 |
 | GET | `/api/v1/tenant/category/tree` | 分类树 |
 | POST/PUT | `/api/v1/tenant/category`、`/api/v1/tenant/category/{id}` | 新增/修改（防自挂与循环，body `{"parentId":null,"name":"账号","sortNo":0}`，写操作记审计） |
@@ -328,6 +332,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 | GET | `/api/v1/tenant/feedback/todo?days=7&limit=20` | 反馈待办：未命中问题 + 负反馈明细 |
 | POST | `/api/v1/tenant/feedback/draft` | 一键转草稿，body `{"question":"…"}` |
 | GET | `/api/v1/tenant/audit?page=1&size=20&action=FAQ_PUBLISH` | 审计日志；`action` 取值见下方「审计动作」，非法值 400 |
+| GET | `/api/v1/tenant/call-log/{traceId}` | 按 traceId 反查一条调用明细：提问原文、来源、最高分、命中的 FAQ、耗时、反馈结论；只查得到本租户的记录，跨租户返回 404。`traceId` 长度 1–64，空或超长 400 |
 | GET | `/api/v1/tenant/webhook` | WebHook 订阅列表；`secret` 只回掩码（前 4 + `****` + 后 4，按解密后的明文算），明文只在创建/轮换时由调用方自己持有 |
 | POST | `/api/v1/tenant/webhook` | 新建订阅，body `{"url":"https://example.com/hook","secret":"<16–128 位>","events":"faq.published,feedback","enabled":true,"remark":"…"}`；`url` 只收 http/https 且 ≤500 字符，`events` 出现未知值 400 |
 | PUT/DELETE | `/api/v1/tenant/webhook/{id}` | 修改 / 软删订阅；`PUT` 是部分更新，未传的字段保持原值，传 `secret` 即轮换 |
@@ -356,9 +361,11 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 > `PUT /faq/{id}` 是**全量覆盖**：未传的 `tags` / `synonyms` 会被清空，只改答案时请把原有字段一并带上。
 
-**审计动作**（30 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
+**审计动作**（31 个，由 `AuditAction` 枚举驱动，写与查共用同一份定义）：
 
-`FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`、`PHRASE_CREATE`、`PHRASE_UPDATE`、`PHRASE_DELETE`
+`FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`TOKEN_CREATE`、`TOKEN_UPDATE`、`TOKEN_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`、`PHRASE_CREATE`、`PHRASE_UPDATE`、`PHRASE_DELETE`、`PHRASE_TEMPLATE_APPLY`、`PLATFORM_VIEW_FAQ`
+
+`PLATFORM_VIEW_FAQ` 只在平台端调 `/api/v1/platform/tenant/{tenantId}/faq` 时写入——平台能看租户内容这件事本身要留痕，否则「只读」就成了一条没人知道的旁路。
 
 ### WebHook 回调
 
@@ -467,6 +474,32 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | --- | --- | --- |
 | GET | `/api/v1/platform/audit?tenantId=1&action=FAQ_PUBLISH&operator=local-admin&from=2026-12-01&to=2026-12-03&page=1&size=20` | 全部租户的审计流水。`tenantId` 省略即全部租户（租户侧同名接口缺租户号时返回空页，不会越权）；`action` 必须是枚举值，非法 400；`operator` 子串匹配；`from`/`to` 是日期闭区间（`to` 含当天 23:59:59），起止颠倒 400；平台级操作（开通租户、签发凭据）的 `tenantId` 为 `null` |
 
+**跨租户排障（按 traceId 反查）**
+
+客户报障时手里只有一串 traceId（前端提示文案或浏览器控制台里那个）。聚合数字回答不了「这一次到底发生了什么」，所以给了按 traceId 取单条明细的通道：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/platform/call-log/{traceId}` | 跨租户取一条调用明细，响应带 `tenantId`：`question`（提问原文）、`source`、`topScore`、`hitFaqId`/`hitFaqQuestion`、`costMs`、`createdAt`，以及该次调用**最新一条**反馈的 `useful`/`remark`。查不到 404 |
+
+> 这条通道能看到租户的提问原文，是平台侧最敏感的只读能力，靠平台令牌保管与网络边界控制。租户侧对应接口 `GET /api/v1/tenant/call-log/{traceId}` 有租户隔离，越界 404。
+
+**平台只读查看租户内容**
+
+平台运营以前只能看到「这个租户有 8 条 FAQ」这类数字，内容本身看不到，排查「客户说某条答案不对」时只能让对方截图。现在可以只读查看，但只给了看：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/platform/tenant/{tenantId}/faq?page=1&size=20&status=PUBLISHED&keyword=密码` | 该租户的 FAQ 分页，参数与租户侧列表一致；不需要该租户的任何令牌 |
+| GET | `/api/v1/platform/tenant/{tenantId}/faq/{id}` | 单条详情，含 `submittedBy/submittedAt/publishedBy/publishedAt` 留痕 |
+
+三条边界是明确的：
+
+1. **只读**。这两个接口所在 Controller 没有任何写方法，平台不能替客户改内容——那是一条不该存在的权限。
+2. **不是 impersonation**。不签发临时租户令牌、不把请求伪装成租户操作，只在响应里带上 `tenantId`；审计 `operator` 仍是平台令牌的 `name`。
+3. **留痕**。每次查询都写一条 `PLATFORM_VIEW_FAQ` 审计（列表记 `faq:*` 与查询条件，详情记 `faq:{id}`），事后能查出谁在什么时候看了哪个租户的什么。
+
+
 ```bash
 curl -X POST http://localhost:8080/api/v1/platform/app \
   -H "X-Platform-Token: local-platform-token" -H "Content-Type: application/json" \
@@ -489,7 +522,7 @@ curl http://localhost:8080/api/v1/platform/tenant -H "X-Platform-Token: local-pl
 
 ## 接口契约
 
-OpenAPI 3 文档由 Controller 自动扫描生成，9 个 Controller 全部带中文 `@Tag`、39 个方法带 `@Operation(summary)`，接入方看 Swagger 即可，不必对着代码猜。三种鉴权怎么填见上文「接口文档（Swagger UI）」。
+OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带中文 `@Tag`、69 个方法全部带 `@Operation(summary)`，接入方看 Swagger 即可，不必对着代码猜。三种鉴权怎么填见上文「接口文档（Swagger UI）」。
 
 - Swagger UI：`http://localhost:8080/swagger-ui.html`
 - 分组 JSON：`/v3/api-docs/admin-租户管理`、`/v3/api-docs/platform-平台治理`、`/v3/api-docs/openapi-外部接入`
@@ -785,7 +818,7 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 ## Roadmap
 
-1. 平台端：租户开通/启停/配额/缓存失效、接入凭据签发与轮换、跨租户审计检索、跨租户用量已完成；管理台「租户管理」「接入凭据」「审计」「租户用量」四个页签已覆盖，不必再 curl。待做全局插件管理、套餐与计费
+1. 平台端：租户开通/启停/配额/缓存失效、接入凭据签发与轮换、跨租户审计检索、跨租户用量、跨租户 traceId 排障、只读查看租户 FAQ 内容已完成；管理台「租户管理」「接入凭据」「审计」「租户用量」四个页签已覆盖，不必再 curl。待做全局插件管理、套餐与计费
 2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类接口、状态/关键词/分类/标签组合筛选、导入批量查重、标签体系与批量审核、趋势与 Top 榜已完成
 3. 接入：DB 化应用凭据（AES-GCM 加密 + 在线轮换）、按应用独立 QPS 配额、凭据过期时间、WebHook 回调、开放接口幂等键（ask + feedback）、WebHook 失败记录一键重投、主密钥双密钥灰度轮换已完成；Redis nonce 与限流、索引失效广播已完成
 4. 插件：es-search、ollama/qwen、bge-embedding、rerank，Standard / RAG 两套 compose

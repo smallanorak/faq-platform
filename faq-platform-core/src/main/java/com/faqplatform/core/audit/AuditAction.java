@@ -54,7 +54,9 @@ public enum AuditAction {
     /** 租户删除场景话术 */
     PHRASE_DELETE,
     /** 一键套用通用话术模板（汇总一条，逐条创建另记 PHRASE_CREATE） */
-    PHRASE_TEMPLATE_APPLY;
+    PHRASE_TEMPLATE_APPLY,
+    /** 平台端以只读方式查看某个租户的 FAQ 内容（列表或详情），用于排障与内容审计 */
+    PLATFORM_VIEW_FAQ;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

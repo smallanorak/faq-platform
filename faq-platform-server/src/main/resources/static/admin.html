@@ -396,6 +396,13 @@
           <button class="btn" id="btn-refresh-stat">刷新</button>
         </div>
       </div>
+      <div class="toolbar" style="margin-top:-6px">
+        <input id="trace-input" placeholder="按 traceId 查一条：用户报障时给的那串数字"
+               style="flex:1;min-width:240px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <button class="btn" id="btn-trace-lookup">查这条</button>
+        <span class="muted">返回当次提问原文、来源、命中 FAQ、耗时与反馈结论</span>
+      </div>
+      <div id="trace-result"></div>
       <div id="stat-body">
         <div class="loading">加载中…</div>
       </div>
@@ -517,6 +524,13 @@
           <button class="btn" id="btn-refresh-usage">刷新</button>
         </div>
       </div>
+      <div class="toolbar" style="margin-top:-6px">
+        <input id="ptrace-input" placeholder="按 traceId 跨租户查（客户报障用，只有平台令牌可见）"
+               style="flex:1;min-width:240px;padding:6px 10px;border:1px solid var(--line);border-radius:6px">
+        <button class="btn" id="btn-ptrace-lookup">查这条</button>
+        <span class="muted">不限定租户，结果里带 tenantId；这是能读到提问原文的通道</span>
+      </div>
+      <div id="ptrace-result"></div>
       <div id="usage-body">
         <div class="loading">加载中…</div>
       </div>
@@ -1308,6 +1322,15 @@
       body.appendChild(cw);
     }
 
+    // 四态流转留痕：谁提交、谁发布。同一个人全程操作时这里会显示同一名字，
+    // 那本身就是信息——说明没有第二人复核。
+    if (doc && (doc.submittedBy || doc.publishedBy)) {
+      var parts = [];
+      if (doc.submittedBy) parts.push('提交人 ' + doc.submittedBy + ' · ' + fmtTime(doc.submittedAt));
+      if (doc.publishedBy) parts.push('发布人 ' + doc.publishedBy + ' · ' + fmtTime(doc.publishedAt));
+      body.appendChild(make('div', 'tip', parts.join('　|　')));
+    }
+
     var cancel = make('button', 'btn', '取消');
     var save = make('button', 'btn primary', '保存');
     m.foot.appendChild(cancel); m.foot.appendChild(save);
@@ -1553,7 +1576,11 @@
       tr.appendChild(make('td', 'muted', t.expireAt ? fmtTime(t.expireAt) : '永久'));
 
       var tdAct = make('td');
+      var bView = make('button', 'btn sm', '看 FAQ');
+      bView.title = '以只读方式查看该租户的 FAQ 内容；每次查询都会写一条 PLATFORM_VIEW_FAQ 审计';
+      bView.onclick = function () { openTenantFaqViewer(t); };
       var bQuota = make('button', 'btn sm', '改配额');
+      bQuota.style.marginLeft = '6px';
       bQuota.onclick = function () { openQuotaEditor(t); };
       var bToggle = make('button', 'btn sm', t.status === 'ENABLED' ? '停用' : '启用');
       bToggle.style.marginLeft = '6px';
@@ -1562,6 +1589,7 @@
       bInv.style.marginLeft = '6px';
       bInv.title = '只失效当前实例；其他实例要等 TTL（默认 60 秒）';
       bInv.onclick = function () { invalidateTenant(t); };
+      tdAct.appendChild(bView);
       tdAct.appendChild(bQuota);
       tdAct.appendChild(bToggle);
       tdAct.appendChild(bInv);
@@ -1570,6 +1598,91 @@
     });
     table.appendChild(tbody);
     box.appendChild(table);
+  }
+
+  /**
+   * 平台端只读查看某租户的 FAQ 内容。
+   * 只调 GET，弹窗里没有任何写入按钮——平台替客户改内容是一条不该存在的权限。
+   */
+  async function openTenantFaqViewer(t) {
+    var m = openModal('只读查看 · ' + (t.name || t.code), { size: 'lg', noFoot: true });
+    var body = m.body;
+
+    body.appendChild(make('div', 'tip',
+      '只读视图：平台端只能看，不能改。每次查询都会写一条 PLATFORM_VIEW_FAQ 审计，可追溯到操作人。'));
+
+    var bar = make('div', 'toolbar');
+    var inKw = make('input');
+    inKw.placeholder = '关键词（同时匹配问题与答案）';
+    inKw.style.flex = '1';
+    inKw.style.padding = '6px 10px';
+    inKw.style.border = '1px solid var(--line)';
+    inKw.style.borderRadius = '6px';
+    var btn = make('button', 'btn', '查询');
+    bar.appendChild(inKw);
+    bar.appendChild(btn);
+    body.appendChild(bar);
+
+    var countTip = make('div', 'tip', '');
+    body.appendChild(countTip);
+
+    var listBox = make('div');
+    listBox.style.maxHeight = '52vh';
+    listBox.style.overflow = 'auto';
+    body.appendChild(listBox);
+
+    var STATUS_LABEL = { DRAFT: '草稿', PENDING: '待审', PUBLISHED: '已发布', OFFLINE: '已下线' };
+
+    async function run() {
+      clear(listBox);
+      listBox.appendChild(make('div', 'loading', '加载中…'));
+      var kw = (inKw.value || '').trim();
+      var q = '?page=1&size=50' + (kw ? '&keyword=' + encodeURIComponent(kw) : '');
+      try {
+        var pageData = await api('/api/v1/platform/tenant/' + t.id + '/faq' + q);
+        clear(listBox);
+        var rows = (pageData && pageData.records) || [];
+        countTip.textContent = '共 ' + ((pageData && pageData.total) || 0) + ' 条' +
+          (rows.length < ((pageData && pageData.total) || 0) ? '，显示前 ' + rows.length + ' 条' : '');
+        if (!rows.length) {
+          listBox.appendChild(make('div', 'empty', kw ? '没有匹配的 FAQ' : '该租户还没有 FAQ'));
+          return;
+        }
+        rows.forEach(function (d) {
+          var item = make('div');
+          item.style.borderBottom = '1px solid var(--line)';
+          item.style.padding = '8px 0';
+
+          var head = make('div');
+          head.style.display = 'flex';
+          head.style.alignItems = 'center';
+          head.style.gap = '8px';
+          head.appendChild(make('span', 'mono muted', '#' + d.id));
+          var qEl = make('span', null, d.question);
+          qEl.style.fontWeight = '600';
+          head.appendChild(qEl);
+          head.appendChild(make('span', 'badge ' + (d.status || ''),
+            STATUS_LABEL[d.status] || d.status));
+          item.appendChild(head);
+
+          var ans = make('div', 'muted', d.answer);
+          ans.style.whiteSpace = 'pre-wrap';
+          ans.style.marginTop = '4px';
+          ans.style.fontSize = '13px';
+          ans.style.maxHeight = '96px';
+          ans.style.overflow = 'hidden';
+          item.appendChild(ans);
+          listBox.appendChild(item);
+        });
+      } catch (e) {
+        clear(listBox);
+        listBox.appendChild(make('div', 'empty', '加载失败：' + e.message));
+      }
+    }
+
+    btn.onclick = run;
+    inKw.onkeydown = function (e) { if (e.key === 'Enter') run(); };
+    run();
   }
 
   function tenantField(body, labelText, input, tip) {
@@ -1811,6 +1924,68 @@
     }
   }
 
+  // ============ 按 traceId 查调用明细（排障） ============
+  var TRACE_SOURCE_LABEL = { FAQ: '命中 FAQ', GENERATED: '生成', FALLBACK: '兜底', REJECTED: '被拦截' };
+
+  function renderCallLog(box, d, showTenant) {
+    clear(box);
+    if (!d) return;
+
+    function line(label, value) {
+      var row = make('div');
+      row.style.display = 'flex';
+      row.style.gap = '10px';
+      row.style.marginBottom = '6px';
+      row.style.fontSize = '13px';
+      var k = make('span', 'muted', label);
+      k.style.flex = '0 0 72px';
+      row.appendChild(k);
+      var v = make('span', null, (value === null || value === undefined || value === '') ? '—' : String(value));
+      v.style.flex = '1';
+      v.style.wordBreak = 'break-all';
+      row.appendChild(v);
+      return row;
+    }
+
+    var card = make('div', 'card');
+    card.style.padding = '12px 14px';
+    card.style.marginBottom = '12px';
+
+    var head = make('div', null, 'traceId ' + d.traceId);
+    head.style.fontWeight = '600';
+    head.style.marginBottom = '8px';
+    card.appendChild(head);
+
+    if (showTenant) card.appendChild(line('租户', d.tenantId));
+    card.appendChild(line('应用', d.appId));
+    card.appendChild(line('提问', d.question));
+    card.appendChild(line('来源', (TRACE_SOURCE_LABEL[d.source] || d.source) +
+      ' · 耗时 ' + d.costMs + 'ms · ' + fmtTime(d.createdAt)));
+    card.appendChild(line('召回', '最高分 ' + (d.topScore || 0) +
+      (d.hitFaqId ? (' · 命中 #' + d.hitFaqId + ' ' + (d.hitFaqQuestion || '')) : ' · 未命中')));
+    card.appendChild(line('反馈', (d.useful === null || d.useful === undefined)
+      ? '未反馈'
+      : ((d.useful ? '有用' : '没用') + (d.remark ? ' · ' + d.remark : ''))));
+
+    box.appendChild(card);
+  }
+
+  async function lookupTrace(inputId, boxId, path, showTenant) {
+    var input = $('#' + inputId);
+    var box = $('#' + boxId);
+    var traceId = (input.value || '').trim();
+    if (!traceId) { toast('先填 traceId', 'err'); return; }
+    clear(box);
+    box.appendChild(make('div', 'loading', '查询中…'));
+    try {
+      var d = await api(path + encodeURIComponent(traceId));
+      renderCallLog(box, d, showTenant);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '没有查到：' + e.message));
+    }
+  }
+
   function renderStat(box, points, top) {
     clear(box);
     var sum = { total: 0, faqHits: 0, fallbacks: 0, rejected: 0, costMs: 0, negative: 0 };
@@ -1951,6 +2126,13 @@
   $('#stat-days').onchange = function () { S.stat.days = Number(this.value) || 7; loadStat(); };
   $('#stat-source').onchange = function () { S.stat.source = this.value; loadStat(); };
   $('#btn-refresh-stat').onclick = loadStat;
+
+  $('#btn-trace-lookup').onclick = function () {
+    lookupTrace('trace-input', 'trace-result', '/api/v1/tenant/call-log/', false);
+  };
+  $('#trace-input').onkeydown = function (e) {
+    if (e.key === 'Enter') $('#btn-trace-lookup').click();
+  };
   $('#btn-refresh-audit').onclick = function () { loadAudit(1); };
   $('#btn-reset-audit').onclick = function () {
     $('#audit-tenant').value = '';
@@ -3189,6 +3371,13 @@
   $('#btn-refresh-token').onclick = loadTokens;
   $('#btn-new-token').onclick = openCreateToken;
   $('#btn-refresh-usage').onclick = loadUsage;
+
+  $('#btn-ptrace-lookup').onclick = function () {
+    lookupTrace('ptrace-input', 'ptrace-result', '/api/v1/platform/call-log/', true);
+  };
+  $('#ptrace-input').onkeydown = function (e) {
+    if (e.key === 'Enter') $('#btn-ptrace-lookup').click();
+  };
   $('#usage-days').onchange = loadUsage;
   $('#btn-refresh-todo').onclick = loadTodo;
   $('#todo-days').onchange = function () {

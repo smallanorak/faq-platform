@@ -26,8 +26,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -54,8 +56,9 @@ public class FaqService {
             "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status";
 
     private static final String SQL_INSERT = "INSERT INTO faq_item "
-            + "(tenant_id, question, question_hash, answer, answer_type, category_id, tags, weight, status) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "(tenant_id, question, question_hash, answer, answer_type, category_id, tags, weight, status, "
+            + "published_by, published_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /** 注意：不含 status，编辑内容不得改变发布状态。 */
     private static final String SQL_UPDATE = "UPDATE faq_item SET question = ?, question_hash = ?, answer = ?, "
@@ -65,8 +68,21 @@ public class FaqService {
     private static final String SQL_UPDATE_STATUS = "UPDATE faq_item SET status = ? "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
+    /** 提交审核顺带记下操作人；驳回回草稿不改提交人，保留「谁提交过」。 */
+    private static final String SQL_SUBMIT_STATUS = "UPDATE faq_item SET status = ?, "
+            + "submitted_by = ?, submitted_at = CURRENT_TIMESTAMP(3) "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    private static final String SQL_PUBLISH_STATUS = "UPDATE faq_item SET status = ?, "
+            + "published_by = ?, published_at = CURRENT_TIMESTAMP(3) "
+            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
+    private static final String SQL_STATUS_ACTORS = "SELECT submitted_by, submitted_at, published_by, published_at "
+            + "FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
+
     private static final String SQL_UPDATE_PUBLISHED = "UPDATE faq_item SET question = ?, question_hash = ?, "
-            + "answer = ?, answer_type = ?, category_id = ?, tags = ?, weight = ?, status = 'PUBLISHED' "
+            + "answer = ?, answer_type = ?, category_id = ?, tags = ?, weight = ?, status = 'PUBLISHED', "
+            + "published_by = ?, published_at = CURRENT_TIMESTAMP(3) "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     /** 软删时改写 question_hash，释放唯一索引占用，允许同租户后续复用同一问题。 */
@@ -137,7 +153,7 @@ public class FaqService {
             throw new BizException(ErrorCode.FAQ_CONFLICT);
         }
         FaqDoc.Status status = command.publish() ? FaqDoc.Status.PUBLISHED : FaqDoc.Status.DRAFT;
-        Long faqId = insert(command, tenantId, hash, status);
+        Long faqId = insert(command, tenantId, hash, status, operator);
         saveSynonyms(tenantId, faqId, command.synonyms());
         if (command.publish()) {
             FaqDoc created = withSynonyms(tenantId, find(tenantId, faqId).orElseThrow());
@@ -196,7 +212,11 @@ public class FaqService {
             return;
         }
         FaqStatusMachine.check(doc.status(), target);
-        int updated = jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
+        int updated = switch (target) {
+            case PENDING -> jdbcTemplate.update(SQL_SUBMIT_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
+            case PUBLISHED -> jdbcTemplate.update(SQL_PUBLISH_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
+            default -> jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
+        };
         if (updated == 0) {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
@@ -228,7 +248,7 @@ public class FaqService {
             updated = jdbcTemplate.update(SQL_UPDATE_PUBLISHED,
                     target.question().trim(), hash, target.answer(), target.answerType().name(),
                     target.categoryId(), String.join(",", target.tags()), target.weight(),
-                    tenantId, faqId);
+                    operatorOf(operator), tenantId, faqId);
         } catch (DuplicateKeyException ex) {
             throw new BizException(ErrorCode.FAQ_CONFLICT, "回滚后的标准问题与现有条目重复");
         }
@@ -288,6 +308,26 @@ public class FaqService {
 
     public FaqDoc require(Long tenantId, Long faqId) {
         return find(tenantId, faqId).orElseThrow(() -> new BizException(ErrorCode.FAQ_NOT_FOUND));
+    }
+
+    /**
+     * 「谁提交、谁发布」——只回最近一次，历史流转在 {@code faq_version} 与 {@code audit_log}。
+     * <p>四态机本身不限制「提交人 = 审核人」：没有账号体系之前，同一个人把 DRAFT 推到 PUBLISHED
+     * 是允许的。这里能回答的是「是不是同一人」，不负责拦截。</p>
+     */
+    public StatusActors statusActors(Long tenantId, Long faqId) {
+        return jdbcTemplate.query(SQL_STATUS_ACTORS, rs -> {
+            if (!rs.next()) {
+                throw new BizException(ErrorCode.FAQ_NOT_FOUND);
+            }
+            Timestamp submittedAt = rs.getTimestamp("submitted_at");
+            Timestamp publishedAt = rs.getTimestamp("published_at");
+            return new StatusActors(
+                    rs.getString("submitted_by"),
+                    submittedAt == null ? null : submittedAt.toInstant(),
+                    rs.getString("published_by"),
+                    publishedAt == null ? null : publishedAt.toInstant());
+        }, tenantId, faqId);
     }
 
     public long countByTenant(Long tenantId) {
@@ -479,8 +519,9 @@ public class FaqService {
                 .toList();
     }
 
-    private Long insert(FaqCommand command, Long tenantId, String hash, FaqDoc.Status status) {
+    private Long insert(FaqCommand command, Long tenantId, String hash, FaqDoc.Status status, String operator) {
         KeyHolder keyHolder = new GeneratedKeyHolder();
+        boolean published = status == FaqDoc.Status.PUBLISHED;
         try {
             jdbcTemplate.update(connection -> {
                 PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
@@ -497,6 +538,14 @@ public class FaqService {
                 ps.setString(7, String.join(",", command.tags()));
                 ps.setInt(8, command.weight());
                 ps.setString(9, status.name());
+                // 建即发布：直接记下发布人和时间，否则详情里会出现「已发布但没人发布过」
+                if (published) {
+                    ps.setString(10, operatorOf(operator));
+                    ps.setTimestamp(11, new Timestamp(System.currentTimeMillis()));
+                } else {
+                    ps.setNull(10, Types.VARCHAR);
+                    ps.setNull(11, Types.TIMESTAMP);
+                }
                 return ps;
             }, keyHolder);
         } catch (DuplicateKeyException ex) {
@@ -581,7 +630,12 @@ public class FaqService {
 
     private void audit(Long tenantId, AuditAction action, Long faqId, String detail, String operator) {
         eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "faq:" + faqId, detail,
-                operator == null ? "admin" : operator));
+                operatorOf(operator)));
+    }
+
+    /** operator 允许为空（内部调用、脚本导入），落库与审计统一记成 admin，避免出现 NULL 与空串两种"没人"。 */
+    private String operatorOf(String operator) {
+        return operator == null || operator.isBlank() ? "admin" : operator;
     }
 
     /** 审计详情统一格式：只记录问题摘要，避免把整段答案写进日志。 */
@@ -629,6 +683,15 @@ public class FaqService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 不可用", ex);
         }
+    }
+
+    /**
+     * @param submittedBy 最近一次提交审核的人（管理令牌 name）
+     * @param submittedAt 提交时间
+     * @param publishedBy 最近一次发布的人
+     * @param publishedAt 发布时间
+     */
+    public record StatusActors(String submittedBy, Instant submittedAt, String publishedBy, Instant publishedAt) {
     }
 
     /**

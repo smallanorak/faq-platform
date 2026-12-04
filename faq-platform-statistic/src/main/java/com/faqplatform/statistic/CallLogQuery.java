@@ -1,0 +1,96 @@
+package com.faqplatform.statistic;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 按 traceId 反查一条问答调用明细——排障入口。
+ *
+ * <p>统计类查询都是聚合口径（日/趋势/Top/用量），拿到用户给的 traceId 之后无处可查。
+ * 这里补上最后一段：给定 traceId，返回当时问了什么、命中哪条 FAQ、耗时多少、有没有被点"没用"。</p>
+ *
+ * <p>同一 traceId 可能有不止一条（幂等回放、重试都会各落一行），取最近一条；
+ * 要完整链路请按 {@code created_at} 升序再查（当前接口只回一条，够排障用）。</p>
+ */
+public class CallLogQuery {
+
+    /**
+     * 用子查询取反馈，不用 JOIN：一个 traceId 可能有多条反馈（不同 Idempotency-Key），
+     * JOIN 会把主记录放大成多行，再取第一条就变成了"挑一行"而不是"取一条"。
+     */
+    private static final String COLUMNS = "SELECT l.trace_id, l.tenant_id, l.app_id, l.question, l.source, "
+            + "l.top_score, l.hit_faq_id, f.question AS hit_question, l.cost_ms, l.created_at, "
+            + "(SELECT fb.useful FROM faq_feedback fb WHERE fb.tenant_id = l.tenant_id AND fb.trace_id = l.trace_id "
+            + " ORDER BY fb.id DESC LIMIT 1) AS useful, "
+            + "(SELECT fb.remark FROM faq_feedback fb WHERE fb.tenant_id = l.tenant_id AND fb.trace_id = l.trace_id "
+            + " ORDER BY fb.id DESC LIMIT 1) AS remark "
+            + "FROM qa_call_log l LEFT JOIN faq_item f ON f.id = l.hit_faq_id AND f.tenant_id = l.tenant_id ";
+
+    /** 租户侧：必须带 tenantId，跨租户查到别人的 trace 一律查不到。 */
+    private static final String SQL_BY_TENANT = COLUMNS
+            + "WHERE l.tenant_id = ? AND l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
+
+    /** 平台侧：不限定租户——客户报障时给的就是一个 traceId，运营并不知道它属于谁。 */
+    private static final String SQL_ANY_TENANT = COLUMNS
+            + "WHERE l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
+
+    private final JdbcTemplate jdbcTemplate;
+
+    public CallLogQuery(JdbcTemplate jdbcTemplate) {
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    public Optional<CallLogDetail> findByTraceId(Long tenantId, String traceId) {
+        return first(jdbcTemplate.query(SQL_BY_TENANT, CallLogQuery::map, tenantId, traceId));
+    }
+
+    public Optional<CallLogDetail> findByTraceId(String traceId) {
+        return first(jdbcTemplate.query(SQL_ANY_TENANT, CallLogQuery::map, traceId));
+    }
+
+    private static Optional<CallLogDetail> first(List<CallLogDetail> rows) {
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.get(0));
+    }
+
+    private static CallLogDetail map(java.sql.ResultSet rs, int rowNum) throws java.sql.SQLException {
+        Timestamp createdAt = rs.getTimestamp("created_at");
+        return new CallLogDetail(
+                rs.getString("trace_id"),
+                rs.getLong("tenant_id"),
+                rs.getString("app_id"),
+                rs.getString("question"),
+                rs.getString("source"),
+                rs.getDouble("top_score"),
+                // 用 getObject(..., Class) 而不是 getLong + wasNull：后者一旦中间再取别的列就会失效
+                rs.getObject("hit_faq_id", Long.class),
+                rs.getString("hit_question"),
+                rs.getInt("cost_ms"),
+                createdAt == null ? null : createdAt.toInstant(),
+                rs.getObject("useful", Boolean.class),
+                rs.getString("remark"));
+    }
+
+    /**
+     * @param traceId       链路 ID（雪花，18–19 位十进制字符串）
+     * @param tenantId      所属租户；平台侧查询时也返回，方便定位
+     * @param appId         调用方应用标识
+     * @param question      提问原文；被安全策略拦截时是 {@code [已拦截] 长度=N}
+     * @param source        FAQ / GENERATED / FALLBACK / REJECTED
+     * @param topScore      最高召回分
+     * @param hitFaqId      命中的 FAQ ID，未命中为 null
+     * @param hitFaqQuestion 命中 FAQ 的标准问题（左连 faq_item，已删除的 FAQ 也能取到）
+     * @param costMs        服务端耗时
+     * @param createdAt     落库时间
+     * @param useful        反馈结论：true 有用 / false 没用 / null 未反馈
+     * @param remark        反馈备注
+     */
+    public record CallLogDetail(
+            String traceId, Long tenantId, String appId, String question, String source,
+            double topScore, Long hitFaqId, String hitFaqQuestion, int costMs, Instant createdAt,
+            Boolean useful, String remark) {
+    }
+}
