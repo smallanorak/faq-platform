@@ -179,8 +179,13 @@ public class OpenApiAutoConfiguration {
             }
             SecretCipher previous = SecretCipher.fromHex(previousKey).orElse(null);
             if (previous != null) {
-                log.info("已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
-                cipher = cipher.withPrevious(previous);
+                SecretCipher chained = cipher.withPrevious(previous);
+                if (chained.hasPrevious()) {
+                    log.info("已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
+                    cipher = chained;
+                } else {
+                    log.warn("faq.openapi.secret-key-previous 与 secret-key 相同，已忽略：没有可灰度的旧密文");
+                }
             }
             return cipher;
         } catch (IllegalArgumentException ex) {

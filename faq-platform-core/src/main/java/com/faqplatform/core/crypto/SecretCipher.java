@@ -4,6 +4,7 @@ import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
@@ -17,8 +18,11 @@ import java.util.Optional;
  * <p>密文格式：{@code v1:base64(iv(12B) || ciphertext || tag(16B))}。前缀是版本位，
  * 之后换算法或换 IV 长度时可以按前缀分流，不必做数据迁移。</p>
  *
- * <p>主密钥来自环境变量 {@code FAQ_APP_SECRET_KEY}，要求 64 位十六进制（32 字节）。
- * 未配置时 {@link #fromHex(String)} 返回 empty，此时库内密文字段一律不可用。</p>
+ * <p>主密钥由 {@code faq.openapi.secret-key}（默认绑定环境变量 {@code FAQ_APP_SECRET_KEY}）提供，
+ * 要求 64 位十六进制（32 字节）。未配置时 {@link #fromHex(String)} 返回 empty，此时库内密文字段一律不可用。</p>
+ *
+ * <p>轮换灰度：{@link #withPrevious(SecretCipher)} 可链上一把旧密钥，解密先试当前密钥、失败才回落，
+ * 加密永远用当前密钥。旧密钥只该来自 {@code faq.openapi.secret-key-previous}，收尾后摘掉即可。</p>
  */
 public final class SecretCipher {
 
@@ -70,13 +74,18 @@ public final class SecretCipher {
 
     /**
      * 链上上一把主密钥：解不开的密文再用旧密钥试一次，用于主密钥轮换的灰度期。
-     * 传 null 或同一把密钥返回自身。
+     * 传 null、传自身、或传同一把密钥时返回自身——把新旧配置填成同一个值是常见误操作，
+     * 此时没有可灰度的旧密文，链上去只会让日志谎报"已启用灰度"。
      */
     public SecretCipher withPrevious(SecretCipher old) {
-        if (old == null || old == this) {
+        if (old == null || old == this || sameKey(old)) {
             return this;
         }
         return new SecretCipher(this.key, old);
+    }
+
+    private boolean sameKey(SecretCipher other) {
+        return MessageDigest.isEqual(this.key.getEncoded(), other.key.getEncoded());
     }
 
     public boolean hasPrevious() {

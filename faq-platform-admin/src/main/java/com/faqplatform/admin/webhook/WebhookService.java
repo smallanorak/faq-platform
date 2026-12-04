@@ -43,9 +43,13 @@ import java.util.Set;
  * 再由 {@link WebhookDeliveryJob} 按 {@code next_retry_at} 扫描发送。
  * 这样业务回滚不会产生幽灵投递，HTTP 失败也不会丢事件，重试只是改这一行的尝试次数。</p>
  *
- * <p>签名密钥与接入凭据共用一把主密钥（{@code FAQ_APP_SECRET_KEY}），AES-256-GCM 加密入库；
- * GET 只回掩码，明文只在创建/轮换时由调用方自己持有。主密钥未配置时退化为明文存储并告警，
- * 保证本地开发不必先配密钥也能用。</p>
+ * <p>签名密钥与接入凭据共用一把主密钥（{@code faq.openapi.secret-key}，默认绑定
+ * {@code FAQ_APP_SECRET_KEY}），AES-256-GCM 加密入库；主密钥轮换期可再配
+ * {@code faq.openapi.secret-key-previous} 做灰度解密。GET 只回掩码，明文只在创建/轮换时
+ * 由调用方自己持有。主密钥未配置时退化为明文存储并告警，保证本地开发不必先配密钥也能用。</p>
+ *
+ * <p>失败记录除自动退避外，还可由 {@link #retry} 手工重置为 PENDING 立即重排——它只改记录状态，
+ * 不在这里发 HTTP，避免把管理端请求线程绑在下游超时上。</p>
  */
 public class WebhookService {
 

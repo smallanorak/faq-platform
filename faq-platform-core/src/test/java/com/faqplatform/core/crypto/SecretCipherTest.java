@@ -111,6 +111,18 @@ class SecretCipherTest {
     }
 
     @Test
+    void previousEqualToCurrentKeyIsIgnored() {
+        SecretCipher sameKey = SecretCipher.fromHex(KEY_HEX).orElseThrow();
+        String body = cipher.encrypt("same-key");
+
+        SecretCipher chained = cipher.withPrevious(sameKey);
+
+        assertFalse(chained.hasPrevious(), "新旧配置填成同一把密钥时不该谎报已启用灰度");
+        assertEquals("same-key", chained.decrypt(body), "忽略同钥后仍应正常解密");
+        assertTrue(chained.decryptsWithCurrentKey(body));
+    }
+
+    @Test
     void bothKeysFailingStillReportsError() {
         SecretCipher oldKey = SecretCipher.fromHex(
                 "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100").orElseThrow();

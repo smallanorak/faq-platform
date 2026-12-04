@@ -50,8 +50,13 @@ public class WebhookAutoConfiguration {
             }
             SecretCipher previous = SecretCipher.fromHex(previousKey).orElse(null);
             if (previous != null) {
-                log.info("WebHook 已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
-                primary = primary.withPrevious(previous);
+                SecretCipher chained = primary.withPrevious(previous);
+                if (chained.hasPrevious()) {
+                    log.info("WebHook 已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
+                    primary = chained;
+                } else {
+                    log.warn("faq.openapi.secret-key-previous 与 secret-key 相同，已忽略：WebHook 没有可灰度的旧密文");
+                }
             }
             return primary;
         } catch (IllegalArgumentException ex) {

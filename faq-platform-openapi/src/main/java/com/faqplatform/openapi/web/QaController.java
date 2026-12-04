@@ -34,6 +34,9 @@ import java.util.regex.Pattern;
 
 /**
  * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
+ *
+ * <p>{@code /qa/ask} 与 {@code /qa/feedback} 都支持 {@code Idempotency-Key}，键空间按
+ * {@code appId:endpoint:key} 隔离：同一串键在提问与反馈之间互不占位。</p>
  */
 @Tag(name = "开放接口", description = "签名鉴权的问答与反馈")
 @SecurityRequirement(name = "app-signature")
