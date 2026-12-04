@@ -15,11 +15,19 @@ target/
 .project
 .classpath
 
-# OS / 日志
+# OS / 日志 / 运行产物
 .DS_Store
 Thumbs.db
 *.log
 *.err
+*.out
+*.pid
+*.hprof
+hs_err_pid*
+*.tmp
+*.bak
+*.orig
+*.rej
 logs/
 
 # 运行期产物

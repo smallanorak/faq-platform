@@ -36,6 +36,7 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 3. **Flyway 只新增**：已合并的 `V*.sql` 不再修改，改表一律新增版本号。历史迁移是线上库的事实记录。
 4. **不引入外部 CDN**：`admin.html` 与 `demo.html` 必须零外部依赖，离线可用。
 5. **不破坏开放接口契约**：`/openapi/v1/**` 的签名串、请求/响应字段变更属于破坏性变更，需要新版本路径或向后兼容的过渡期。
+6. **不提交运行产物**：`*.log` / `*.err` / `*.out` / `*.hprof` / `backups/` / `target/` 已在 `.gitignore` 覆盖，请勿用 `git add -f` 绕过。本地调试日志与错误输出留在工作区，不进仓库。
 
 ## 代码风格
 
