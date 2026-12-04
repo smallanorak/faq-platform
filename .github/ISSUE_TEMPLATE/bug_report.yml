@@ -1,0 +1,58 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先搜索已有 issue。安全漏洞不要在这里提，走 [SECURITY.md](../blob/main/SECURITY.md) 的私密渠道。
+  - type: textarea
+    id: actual
+    attributes:
+      label: 现象
+      description: 实际发生了什么？期望是什么？
+      placeholder: 调 /openapi/v1/qa/ask 返回 500，日志里是 ...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 越具体越好，最好能贴出命令或请求体
+      placeholder: |
+        1. docker compose -f docker-compose-lite.yml up -d
+        2. 执行 scripts/qa-demo.ps1
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: 运行方式
+      options:
+        - Docker Compose（docker-compose-lite.yml）
+        - 本地 Maven / java -jar
+        - Kubernetes（deploy/k8s）
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: tag、commit 或 /actuator/info 返回的 buildVersion
+      placeholder: v0.1.0 / bf6ef78
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: 环境
+      description: 操作系统、JDK、MySQL 版本，以及与默认值不同的配置项（不要贴密钥）
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 相关堆栈或控制台输出，注意脱敏
+      render: shell

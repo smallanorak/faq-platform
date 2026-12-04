@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全漏洞
+    url: https://github.com/smallanorak/faq-platform/security/advisories/new
+    about: 请通过私密渠道报告，不要开公开 issue
+  - name: 使用与接入问题
+    url: https://github.com/smallanorak/faq-platform/blob/main/docs/接入指南-外部系统.md
+    about: 签名、幂等、WebHook 的接入细节先看这里

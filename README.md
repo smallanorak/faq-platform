@@ -7,6 +7,16 @@
 
 不是又一个智能客服页面，而是给 SAP、ERP、OA、工控、运维系统统一供给问答能力的底座：租户强隔离、SPI 全链路可插拔、Lite 模式零外部依赖即可跑。
 
+## 60 秒看到效果
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
+```
+
+脚本按需构建、启动服务并打开 `http://localhost:8080/demo.html`。页面上输入问题就能走完整链路——签名、限流、召回、组装答案、提交反馈——不用 Postman，也不用手算 HMAC。签名在浏览器里用 WebCrypto 完成，仅用于本地演示。
+
+![demo](docs/assets/demo.gif)
+
 ## 差异化
 
 | 维度 | 常见开源方案 | FAQ Platform |
@@ -93,6 +103,14 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -Rebuild # 先�
 ```
 
 脚本会优先读取 `JAVA_HOME` / `MAVEN_HOME`，可用 `-Port 18080` 改端口。
+
+### 4. 一键起 demo 站
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
+```
+
+在 `start-local.ps1` 的基础上加了「等就绪 + 打开演示页」，适合对外演示或录屏。已有服务占用端口时直接复用，不会重复启动。
 
 ## 接口文档（Swagger UI）
 

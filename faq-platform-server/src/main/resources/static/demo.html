@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FAQ Platform · 在线体验</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --line:#e5e7eb; --text:#111827;
+    --muted:#6b7280; --brand:#2563eb; --brand-soft:#eff4ff;
+    --ok:#059669; --warn:#b45309; --radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--text);
+    font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  header{
+    background:#fff; border-bottom:1px solid var(--line); padding:14px 24px;
+    display:flex; align-items:center; gap:12px; position:sticky; top:0; z-index:5;
+  }
+  header h1{font-size:16px; margin:0; font-weight:600; letter-spacing:.2px}
+  header .sub{color:var(--muted); font-size:13px}
+  .pill{
+    margin-left:auto; display:inline-flex; align-items:center; gap:6px;
+    font-size:12px; padding:4px 10px; border-radius:999px;
+    background:#f3f4f6; color:var(--muted);
+  }
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:#9ca3af}
+  .pill.up .dot{background:var(--ok)} .pill.up{background:#ecfdf5;color:#047857}
+  .pill.down .dot{background:#dc2626} .pill.down{background:#fef2f2;color:#b91c1c}
+
+  main{
+    max-width:1120px; margin:0 auto; padding:24px;
+    display:grid; grid-template-columns:minmax(0,420px) minmax(0,1fr); gap:20px;
+    align-items:start;
+  }
+  @media (max-width:860px){ main{grid-template-columns:1fr} }
+
+  .panel{background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); padding:20px}
+  .panel h2{font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:0 0 12px}
+
+  textarea{
+    width:100%; min-height:104px; resize:vertical; padding:12px 14px;
+    border:1px solid var(--line); border-radius:10px; font:inherit; color:inherit;
+    outline:none; transition:border-color .15s, box-shadow .15s;
+  }
+  textarea:focus{border-color:var(--brand); box-shadow:0 0 0 3px var(--brand-soft)}
+
+  .chips{display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 16px}
+  .chip{
+    font-size:13px; padding:6px 11px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--line); background:#fff; color:#374151;
+  }
+  .chip:hover{border-color:var(--brand); color:var(--brand); background:var(--brand-soft)}
+
+  .row{display:flex; align-items:center; gap:12px}
+  button.primary{
+    padding:10px 20px; border-radius:10px; border:1px solid var(--brand);
+    background:var(--brand); color:#fff; font:inherit; font-weight:600; cursor:pointer;
+  }
+  button.primary:disabled{opacity:.55; cursor:not-allowed}
+  .hint{color:var(--muted); font-size:12px}
+
+  .answer{font-size:15px; line-height:1.7; white-space:pre-wrap; margin:0}
+  .meta{display:flex; flex-wrap:wrap; gap:8px; margin:14px 0 0; font-size:12px; color:var(--muted)}
+  .tag{background:#f3f4f6; border-radius:6px; padding:2px 8px}
+  .tag.src{background:var(--brand-soft); color:#1d4ed8; font-weight:600}
+
+  table{width:100%; border-collapse:collapse; margin-top:16px; font-size:13px}
+  th,td{text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{color:var(--muted); font-weight:500; font-size:12px}
+
+  .feedback{margin-top:18px; padding-top:16px; border-top:1px dashed var(--line)}
+  .feedback button{
+    font:inherit; font-size:13px; padding:6px 14px; border-radius:8px;
+    border:1px solid var(--line); background:#fff; cursor:pointer; margin-right:8px;
+  }
+  .feedback button:hover{border-color:var(--brand)}
+  .feedback button:disabled{opacity:.5; cursor:default}
+
+  .empty{color:var(--muted); font-size:14px; padding:32px 0; text-align:center}
+  .error{color:#b91c1c; background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:10px 12px; font-size:13px}
+
+  details.adv{max-width:1120px; margin:0 auto 32px; padding:0 24px}
+  details.adv summary{cursor:pointer; color:var(--muted); font-size:13px}
+  details.adv .inner{background:#fff; border:1px solid var(--line); border-radius:var(--radius); padding:16px; margin-top:10px}
+  details.adv label{display:block; font-size:12px; color:var(--muted); margin-bottom:4px}
+  details.adv input{
+    width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px;
+    font:inherit; font-size:13px; margin-bottom:10px;
+  }
+  footer{max-width:1120px; margin:0 auto; padding:0 24px 40px; color:var(--muted); font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>FAQ Platform</h1>
+  <span class="sub">在线体验 · 多租户 FAQ 智能问答中台</span>
+  <span class="pill" id="health"><span class="dot"></span><span id="healthText">检测中…</span></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>提问</h2>
+    <textarea id="question" placeholder="例如：如何申请账号？">怎么开通账号</textarea>
+    <div class="chips" id="chips">
+      <span class="chip">怎么开通账号</span>
+      <span class="chip">如何重置密码</span>
+      <span class="chip">发票怎么开</span>
+      <span class="chip">支持哪些浏览器</span>
+    </div>
+    <div class="row">
+      <button class="primary" id="askBtn">提问</button>
+      <span class="hint">Enter 发送 · Shift+Enter 换行</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>回答</h2>
+    <div id="result"><div class="empty">还没有提问。点上面的「提问」看一次真实链路：签名 → 限流 → 召回 → 组装答案。</div></div>
+  </section>
+</main>
+
+<details class="adv">
+  <summary>接入参数（默认使用本地 demo 应用凭据）</summary>
+  <div class="inner">
+    <label>App ID</label>
+    <input id="appId" value="demo-app" />
+    <label>App Secret</label>
+    <input id="secret" value="demo-secret-please-change" />
+    <label>Top K</label>
+    <input id="topK" type="number" min="1" max="10" value="3" />
+    <div class="hint">
+      页面在浏览器里用 WebCrypto 做 HMAC-SHA256 签名，签名串为
+      <code>appId\nmethod\npath\ntimestamp\nnonce\nbody</code>。生产接入请把签名放到服务端，别把 secret 放进前端。
+    </div>
+  </div>
+</details>
+
+<footer>
+  这是本地演示页：/demo.html 与开放接口同源，不需要额外配置 CORS。真实接入见 docs/接入指南-外部系统.md。
+</footer>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const state = { appId: 'demo-app', secret: 'demo-secret-please-change', topK: 3, last: null };
+
+  function syncConfig() {
+    state.appId = $('appId').value.trim() || 'demo-app';
+    state.secret = $('secret').value.trim();
+    state.topK = Math.max(1, Math.min(10, parseInt($('topK').value || '3', 10)));
+  }
+
+  function hex(buf) {
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function hmacHex(secret, content) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      'raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    return hex(await crypto.subtle.sign('HMAC', key, enc.encode(content)));
+  }
+
+  // body 只序列化一次：签名与发送必须用完全相同的字节，否则服务端复算签名会不一致
+  async function signedPost(path, payload, extraHeaders) {
+    syncConfig();
+    if (!window.crypto || !crypto.subtle) {
+      throw new Error('当前页面不是安全上下文（需要 https 或 localhost），WebCrypto 不可用，无法签名。');
+    }
+    const body = JSON.stringify(payload);
+    const ts = Date.now();
+    const nonce = crypto.randomUUID().replace(/-/g, '');
+    const content = [state.appId, 'POST', path, ts, nonce, body].join('\n');
+    const signature = await hmacHex(state.secret, content);
+    const res = await fetch(path, {
+      method: 'POST',
+      headers: Object.assign({
+        'Content-Type': 'application/json',
+        'X-App-Id': state.appId,
+        'X-Timestamp': String(ts),
+        'X-Nonce': nonce,
+        'X-Signature': signature
+      }, extraHeaders || {}),
+      body
+    });
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); } catch (e) { json = { code: 'HTTP_' + res.status, message: text }; }
+    return { status: res.status, json: json, headers: res.headers };
+  }
+
+  async function ask() {
+    const btn = $('askBtn');
+    const q = $('question').value.trim();
+    if (!q) { $('question').focus(); return; }
+    btn.disabled = true;
+    $('result').innerHTML = '<div class="empty">正在检索…</div>';
+    try {
+      const r = await signedPost('/openapi/v1/qa/ask', { question: q, topK: state.topK });
+      render(r);
+    } catch (e) {
+      $('result').innerHTML = '<div class="error">' + escapeHtml(e.message) + '</div>';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function render(r) {
+    const body = r.json || {};
+    if (r.status !== 200 || body.code !== 'OK') {
+      $('result').innerHTML =
+        '<div class="error">HTTP ' + r.status + ' · ' + escapeHtml(body.code || '') +
+        '<br>' + escapeHtml(body.message || '请求失败') + '</div>';
+      return;
+    }
+    const d = body.data || {};
+    state.last = d;
+    const hits = d.hits || [];
+    const rows = hits.map((h) => (
+      '<tr><td>' + escapeHtml(h.question) + '</td>' +
+      '<td>' + (h.score == null ? '-' : Number(h.score).toFixed(2)) + '</td>' +
+      '<td>' + escapeHtml(h.matchedBy || '-') + '</td></tr>'
+    )).join('');
+
+    $('result').innerHTML =
+      '<div class="meta">' +
+        '<span class="tag src">' + escapeHtml(d.source || 'UNKNOWN') + '</span>' +
+        '<span class="tag">' + (d.costMs == null ? '-' : d.costMs) + ' ms</span>' +
+        '<span class="tag">trace ' + escapeHtml(d.traceId || '-') + '</span>' +
+      '</div>' +
+      '<p class="answer">' + escapeHtml(d.answer || '（空答案）') + '</p>' +
+      (hits.length
+        ? '<table><thead><tr><th>命中问题</th><th>分数</th><th>匹配方式</th></tr></thead><tbody>' + rows + '</tbody></table>'
+        : '') +
+      '<div class="feedback">' +
+        '<span class="hint">这次回答有用吗？</span><br><br>' +
+        '<button data-useful="true">有用</button>' +
+        '<button data-useful="false">没用</button>' +
+        '<span class="hint" id="fbMsg" style="margin-left:8px"></span>' +
+      '</div>';
+
+    $('result').querySelectorAll('.feedback button').forEach((b) => {
+      b.addEventListener('click', () => sendFeedback(b, b.dataset.useful === 'true'));
+    });
+  }
+
+  async function sendFeedback(btn, useful) {
+    const d = state.last;
+    if (!d) return;
+    const all = $('result').querySelectorAll('.feedback button');
+    all.forEach((b) => (b.disabled = true));
+    try {
+      const key = 'demo-' + (d.traceId || Date.now()) + '-' + (useful ? 'up' : 'down');
+      const r = await signedPost(
+        '/openapi/v1/qa/feedback',
+        { traceId: d.traceId, faqId: d.hits && d.hits[0] ? d.hits[0].faqId : null, useful: useful },
+        { 'Idempotency-Key': key });
+      const ok = r.status === 200 && (r.json.code === 'OK');
+      const replayed = r.headers.get('Idempotent-Replay') === 'true';
+      $('fbMsg').textContent = ok
+        ? (replayed ? '已记录（重复提交，命中幂等回放）' : '已记录，感谢反馈')
+        : ('提交失败：' + (r.json.message || r.status));
+      if (ok) btn.style.borderColor = '#059669';
+    } catch (e) {
+      $('fbMsg').textContent = '提交失败：' + e.message;
+    }
+  }
+
+  function health() {
+    const pill = $('health');
+    const text = $('healthText');
+    fetch('/actuator/health/readiness', { cache: 'no-store' })
+      .then((r) => r.json().then((j) => ({ ok: r.ok, status: j.status })))
+      .then(({ ok, status }) => {
+        pill.className = 'pill ' + (ok ? 'up' : 'down');
+        text.textContent = ok ? ('服务就绪 · ' + status) : ('未就绪 · ' + status);
+      })
+      .catch(() => { pill.className = 'pill down'; text.textContent = '服务不可达'; });
+  }
+
+  $('askBtn').addEventListener('click', ask);
+  $('question').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+  });
+  $('chips').addEventListener('click', (e) => {
+    if (!e.target.classList.contains('chip')) return;
+    $('question').value = e.target.textContent;
+    $('question').focus();
+  });
+
+  health();
+  setInterval(health, 30000);
+})();
+</script>
+</body>
+</html>
