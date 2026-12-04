@@ -9,6 +9,8 @@
 *.md text eol=lf
 *.html text eol=lf
 *.sh text eol=lf
+# Dockerfile 里的 `\` 续行必须 LF，CRLF 会让 apt-get 命令解析失败
+Dockerfile text eol=lf
 *.json text eol=lf
 *.ps1 text eol=crlf
 *.bat text eol=crlf

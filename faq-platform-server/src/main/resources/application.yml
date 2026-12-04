@@ -134,15 +134,26 @@ faq:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}
 
-# 运维端点：health 用于探活；metrics 暴露 JVM / Hikari / 自定义线程池指标
+# 运维端点：health 用于探活；metrics / prometheus 供 Prometheus 抓取
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info,metrics,prometheus
   endpoint:
     health:
       show-details: when-authorized
+      # K8s 探针分组：/actuator/health/liveness 与 /actuator/health/readiness
+      probes:
+        enabled: true
+  metrics:
+    tags:
+      # 所有指标统一打应用名，多服务共用一套 Prometheus 时便于区分
+      application: faq-platform
+  prometheus:
+    metrics:
+      export:
+        enabled: true
   health:
     redis:
       # 单实例 Lite 没装 Redis 时不希望健康检查变 DOWN；集群部署请打开

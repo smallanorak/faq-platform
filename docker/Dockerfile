@@ -22,11 +22,27 @@ RUN mvn -B -q -pl faq-platform-server -am clean package -DskipTests
 # 运行阶段：仅保留 JRE
 FROM eclipse-temurin:17-jre
 WORKDIR /app
+
+# 非 root 运行：容器逃逸后的影响面从"整机"缩到"一个无家目录的系统用户"。
+# curl 只服务 HEALTHCHECK；装完立刻清 apt 索引，避免把包缓存打进镜像。
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 faq \
+    && useradd --system --uid 10001 --gid faq --no-create-home --shell /usr/sbin/nologin faq
+
 ENV TZ=Asia/Shanghai \
     JAVA_OPTS="-Xms256m -Xmx512m"
 COPY --from=build /build/faq-platform-server/target/faq-platform-server.jar /app/app.jar
 # 分发镜像时一并带上许可文本（Apache-2.0 第 4(a) 条要求随分发提供 LICENSE）
 COPY --from=build /build/LICENSE /app/LICENSE
 COPY --from=build /build/NOTICE /app/NOTICE
+RUN chown -R faq:faq /app
+
+USER 10001:10001
 EXPOSE 8080
+# 只探端口与进程存活；K8s 用 /actuator/health/readiness 区分"能接流量"与"还活着"
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/actuator/health || exit 1
+
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
