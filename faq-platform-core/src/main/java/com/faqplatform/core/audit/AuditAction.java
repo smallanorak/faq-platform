@@ -40,7 +40,13 @@ public enum AuditAction {
     /** 租户删除 WebHook 订阅 */
     WEBHOOK_DELETE,
     /** 手工重投一条失败的投递记录 */
-    WEBHOOK_RETRY;
+    WEBHOOK_RETRY,
+    /** 平台端签发管理端令牌 */
+    TOKEN_CREATE,
+    /** 平台端修改 / 启停 / 轮换管理端令牌 */
+    TOKEN_UPDATE,
+    /** 平台端吊销管理端令牌 */
+    TOKEN_DELETE;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

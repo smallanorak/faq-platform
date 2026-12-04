@@ -37,13 +37,21 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     private static final String TRACE_KEY = "traceId";
 
     private final AdminProperties adminProperties;
+    private final AdminTokenResolver tokenResolver;
     private final TenantProperties tenantProperties;
     private final TenantGuard tenantGuard;
     private final ObjectMapper objectMapper;
 
+    /** 只用配置文件里的令牌（没有数据源时的形态，也为已有测试保留）。 */
     public AdminAuthFilter(AdminProperties adminProperties, TenantProperties tenantProperties,
                            TenantGuard tenantGuard, ObjectMapper objectMapper) {
+        this(adminProperties, adminProperties::find, tenantProperties, tenantGuard, objectMapper);
+    }
+
+    public AdminAuthFilter(AdminProperties adminProperties, AdminTokenResolver tokenResolver,
+                           TenantProperties tenantProperties, TenantGuard tenantGuard, ObjectMapper objectMapper) {
         this.adminProperties = adminProperties;
+        this.tokenResolver = tokenResolver;
         this.tenantProperties = tenantProperties;
         this.tenantGuard = tenantGuard;
         this.objectMapper = objectMapper;
@@ -70,7 +78,7 @@ public class AdminAuthFilter extends OncePerRequestFilter {
         MDC.put(TRACE_KEY, traceId);
         TenantContext.set(new TenantInfo(null, null, traceId, resolveLocale(request)));
         try {
-            AdminProperties.AdminToken token = adminProperties.find(request.getHeader(adminProperties.tokenHeader()))
+            AdminProperties.AdminToken token = tokenResolver.find(request.getHeader(adminProperties.tokenHeader()))
                     .orElse(null);
             if (token == null) {
                 writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少或无效的管理端令牌");

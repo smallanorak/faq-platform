@@ -5,9 +5,11 @@ import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.tenant.isolation.RowIsolationStrategy;
 import com.faqplatform.tenant.isolation.TenantIsolationStrategy;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
+import com.faqplatform.tenant.service.AdminTokenService;
 import com.faqplatform.tenant.service.TenantAdminService;
 import com.faqplatform.tenant.web.AdminAuthFilter;
 import com.faqplatform.tenant.web.AdminProperties;
+import com.faqplatform.tenant.web.AdminTokenStore;
 import com.faqplatform.tenant.web.PlatformAuthFilter;
 import com.faqplatform.tenant.web.PlatformProperties;
 import com.faqplatform.tenant.web.TenantContextFilter;
@@ -22,6 +24,7 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -62,6 +65,28 @@ public class TenantAutoConfiguration {
         return new TenantAdminService(new JdbcTemplate(dataSource), registry.getIfAvailable());
     }
 
+    /**
+     * 管理端令牌的表化来源：表可用时以表为准，表不可用回落 yml（见 AdminTokenStore 注释）。
+     * 启动完成后自动把配置里的令牌补进表，作为种子与「误删锁死」的恢复入口。
+     */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public AdminTokenStore adminTokenStore(DataSource dataSource, AdminProperties adminProperties,
+                                           @Value("${faq.admin.token-cache-ttl:60s}") Duration cacheTtl) {
+        return new AdminTokenStore(new JdbcTemplate(dataSource), adminProperties, cacheTtl);
+    }
+
+    @Bean
+    @ConditionalOnBean(AdminTokenStore.class)
+    @ConditionalOnMissingBean
+    public AdminTokenService adminTokenService(DataSource dataSource, AdminTokenStore store,
+                                               ObjectProvider<TenantGuard> tenantGuard,
+                                               ApplicationEventPublisher eventPublisher) {
+        return new AdminTokenService(new JdbcTemplate(dataSource), store,
+                tenantGuard.getIfAvailable(), eventPublisher);
+    }
+
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
     public FilterRegistrationBean<Filter> tenantContextFilter(TenantProperties properties) {
@@ -90,10 +115,16 @@ public class TenantAutoConfiguration {
     public FilterRegistrationBean<Filter> adminAuthFilter(AdminProperties adminProperties,
                                                           TenantProperties tenantProperties,
                                                           ObjectMapper objectMapper,
-                                                          ObjectProvider<TenantGuard> tenantGuard) {
+                                                          ObjectProvider<TenantGuard> tenantGuard,
+                                                          ObjectProvider<AdminTokenStore> tokenStore) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
-        registration.setFilter(new AdminAuthFilter(adminProperties, tenantProperties,
-                tenantGuard.getIfAvailable(), objectMapper));
+        AdminTokenStore store = tokenStore.getIfAvailable();
+        // 没有数据源时退回「只认配置文件」的形态，保证 Lite 单机也能跑
+        AdminAuthFilter filter = store == null
+                ? new AdminAuthFilter(adminProperties, tenantProperties, tenantGuard.getIfAvailable(), objectMapper)
+                : new AdminAuthFilter(adminProperties, store, tenantProperties,
+                        tenantGuard.getIfAvailable(), objectMapper);
+        registration.setFilter(filter);
         registration.addUrlPatterns("/api/*");
         registration.setName("adminAuthFilter");
         registration.setOrder(5);
