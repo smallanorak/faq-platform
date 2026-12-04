@@ -93,7 +93,7 @@ public class QaController {
             response.setHeader(REPLAY_HEADER, "false");
             return ApiResponse.ok(answer(info, request));
         }
-        String key = idempotencyKey(info, idempotencyKey);
+        String key = idempotencyKey(info, idempotencyKey, "ask");
         if (!idempotencyStore.tryLock(key, idempotencyTtl)) {
             return idempotencyStore.result(key)
                     .map(json -> replay(json, response))
@@ -114,23 +114,53 @@ public class QaController {
 
     @Operation(summary = "反馈（有用/无用 + 备注）",
             description = "traceId 传 ask 响应里的 traceId，负反馈进入租户的待优化列表；签名规则同问答接口，"
-                    + "签名串第二段为 POST、第三段为 /openapi/v1/qa/feedback。该接口不支持 Idempotency-Key，"
-                    + "重复提交会重复计数。")
+                    + "签名串第二段为 POST、第三段为 /openapi/v1/qa/feedback。"
+                    + "可选 Idempotency-Key：同键重复提交只记一次反馈，避免用户连点把负反馈放大。")
     @Parameters({
             @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
             @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
             @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
-            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名")
+            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名"),
+            @Parameter(name = "Idempotency-Key", in = ParameterIn.HEADER, required = false,
+                    description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同键只记一次反馈，与 ask 的键空间相互独立")
     })
     @PostMapping("/qa/feedback")
-    public ApiResponse<Void> feedback(@Valid @RequestBody FeedbackRequest request) {
+    public ApiResponse<Void> feedback(@Valid @RequestBody FeedbackRequest request,
+                                      @RequestHeader(value = "Idempotency-Key", required = false)
+                                      String idempotencyKey,
+                                      HttpServletResponse response) {
         TenantInfo info = requireTenant();
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            response.setHeader(REPLAY_HEADER, "false");
+            publishFeedback(info, request);
+            return ApiResponse.<Void>ok(null);
+        }
+        String key = idempotencyKey(info, idempotencyKey, "feedback");
+        if (!idempotencyStore.tryLock(key, idempotencyTtl)) {
+            if (idempotencyStore.result(key).isPresent()) {
+                response.setHeader(REPLAY_HEADER, "true");
+                return ApiResponse.<Void>ok(null);
+            }
+            throw new BizException(ErrorCode.IDEMPOTENT_IN_PROGRESS);
+        }
+        try {
+            publishFeedback(info, request);
+        } catch (RuntimeException ex) {
+            idempotencyStore.release(key);
+            throw ex;
+        }
+        // 反馈没有返回体，占位值只用于区分"已完成"与"处理中"
+        idempotencyStore.complete(key, "OK", idempotencyTtl);
+        response.setHeader(REPLAY_HEADER, "false");
+        return ApiResponse.<Void>ok(null);
+    }
+
+    private void publishFeedback(TenantInfo info, FeedbackRequest request) {
         String traceId = request.traceId() == null || request.traceId().isBlank()
                 ? info.traceId() : request.traceId();
         Long faqId = request.faqId();
         eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId, faqId,
                 Boolean.TRUE.equals(request.useful()), request.remark()));
-        return ApiResponse.<Void>ok(null);
     }
 
     private AnswerResult answer(TenantInfo info, AskRequest request) {
@@ -141,14 +171,14 @@ public class QaController {
         return result;
     }
 
-    /** 幂等键按应用隔离：同一串 key 在两个应用下互不影响。 */
-    private String idempotencyKey(TenantInfo info, String rawKey) {
+    /** 幂等键按「应用 + 端点」隔离：同一串 key 在两个应用、或 ask 与 feedback 之间互不影响。 */
+    private String idempotencyKey(TenantInfo info, String rawKey, String endpoint) {
         if (!IDEMPOTENCY_KEY.matcher(rawKey).matches()) {
             throw new BizException(ErrorCode.PARAM_INVALID,
                     "Idempotency-Key 只能由 1–64 位字母、数字、点、下划线、冒号、短横线组成");
         }
         String appId = info.appId() == null ? "unknown" : info.appId();
-        return appId + ":" + rawKey;
+        return appId + ":" + endpoint + ":" + rawKey;
     }
 
     private ApiResponse<AnswerResult> replay(String json, HttpServletResponse response) {

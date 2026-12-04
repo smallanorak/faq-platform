@@ -141,8 +141,9 @@ public class OpenApiAutoConfiguration {
     @ConditionalOnMissingBean
     public AppCredentialStore appCredentialStore(DataSource dataSource, OpenApiProperties properties,
                                                  @Value("${faq.openapi.secret-key:}") String secretKey,
+                                                 @Value("${faq.openapi.secret-key-previous:}") String previousKey,
                                                  @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
-        SecretCipher cipher = resolveCipher(secretKey);
+        SecretCipher cipher = resolveCipher(secretKey, previousKey);
         return new AppCredentialStore(new JdbcTemplate(dataSource), properties, cipher, cacheTtl.toMillis());
     }
 
@@ -156,26 +157,34 @@ public class OpenApiAutoConfiguration {
                                                      AppCredentialStore store,
                                                      ObjectProvider<TenantGuard> tenantGuard,
                                                      ApplicationEventPublisher eventPublisher,
-                                                     @Value("${faq.openapi.secret-key:}") String secretKey) {
-        return new AppCredentialService(new JdbcTemplate(dataSource), properties, resolveCipher(secretKey),
+                                                     @Value("${faq.openapi.secret-key:}") String secretKey,
+                                                     @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+        return new AppCredentialService(new JdbcTemplate(dataSource), properties,
+                resolveCipher(secretKey, previousKey),
                 tenantGuard.getIfAvailable(), store, eventPublisher);
     }
 
     /**
      * 主密钥解析：未配置返回 null（表内密文一律不可用，但仍可用配置凭据）；
      * 配置了但格式不对直接抛异常——把"密钥写错"暴露在启动阶段，而不是等到第一个接入方验签失败。
+     * 配了 {@code secret-key-previous} 时链上旧密钥，只用于解密旧密文（轮换灰度期）。
      */
-    private SecretCipher resolveCipher(String secretKey) {
+    private SecretCipher resolveCipher(String secretKey, String previousKey) {
         try {
             SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
             if (cipher == null) {
                 log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），"
                         + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");
+                return null;
+            }
+            SecretCipher previous = SecretCipher.fromHex(previousKey).orElse(null);
+            if (previous != null) {
+                log.info("已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
+                cipher = cipher.withPrevious(previous);
             }
             return cipher;
         } catch (IllegalArgumentException ex) {
-            throw new IllegalStateException(ex.getMessage()
-                    + "；生成方式：openssl rand -hex 32", ex);
+            throw new IllegalStateException(ex.getMessage(), ex);
         }
     }
 

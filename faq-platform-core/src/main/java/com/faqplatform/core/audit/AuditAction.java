@@ -38,7 +38,9 @@ public enum AuditAction {
     /** 租户修改 / 启停 WebHook 订阅 */
     WEBHOOK_UPDATE,
     /** 租户删除 WebHook 订阅 */
-    WEBHOOK_DELETE;
+    WEBHOOK_DELETE,
+    /** 手工重投一条失败的投递记录 */
+    WEBHOOK_RETRY;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

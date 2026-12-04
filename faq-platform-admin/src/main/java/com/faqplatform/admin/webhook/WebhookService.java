@@ -208,6 +208,36 @@ public class WebhookService {
     }
 
     /**
+     * 手工重投一条未成功的投递记录：重置为 PENDING、清空尝试次数与退避时间，下一轮扫描就发出。
+     *
+     * <p>不在这里直接发 HTTP：重投是运维动作，不该让管理端请求线程卡在下游超时上；
+     * 记录 ID 与 {@code X-FAQ-Delivery} 保持不变，对方仍可按它做幂等。</p>
+     */
+    public DeliveryView retry(Long tenantId, Long webhookId, Long deliveryId, String operator) {
+        require(tenantId, webhookId);
+        List<DeliveryView> rows = jdbcTemplate.query("SELECT id, event_type, status, attempts, response_code, "
+                + "last_error, created_at, delivered_at FROM webhook_delivery "
+                + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?", DELIVERY_MAPPER,
+                tenantId, webhookId, deliveryId);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "投递记录不存在");
+        }
+        DeliveryView current = rows.get(0);
+        if ("SUCCESS".equals(current.status())) {
+            throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "该记录已投递成功，无需重投");
+        }
+        // 与入队同样的「提前 1 秒」处理：MySQL TIMESTAMP 秒级精度会四舍五入，写当前时刻可能被舍到下一秒
+        jdbcTemplate.update("UPDATE webhook_delivery SET status = 'PENDING', attempts = 0, "
+                        + "response_code = NULL, last_error = NULL, next_retry_at = ? "
+                        + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?",
+                Timestamp.from(Instant.now().minusSeconds(1)), tenantId, webhookId, deliveryId);
+        audit(tenantId, "WEBHOOK_RETRY", webhookId, "delivery=" + deliveryId, operator);
+        log.info("[tenant={}] 手工重投 WebHook delivery={}（原状态 {}）", tenantId, deliveryId, current.status());
+        return new DeliveryView(deliveryId, current.eventType(), "PENDING", 0, null, null,
+                current.createdAt(), null);
+    }
+
+    /**
      * 立即投递一条测试事件，不入库（不占重试配额），返回对方响应码与耗时。
      */
     public TestResult test(Long tenantId, Long webhookId) {

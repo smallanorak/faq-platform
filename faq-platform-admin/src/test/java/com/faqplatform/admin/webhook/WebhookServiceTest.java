@@ -25,6 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -225,5 +226,49 @@ class WebhookServiceTest {
     private int countDeliveries() {
         Integer n = jdbc.queryForObject("SELECT COUNT(1) FROM webhook_delivery", Integer.class);
         return n == null ? 0 : n;
+    }
+
+    @Test
+    void manualRetryResetsFailedRecordInPlace() {
+        WebhookService strict = new WebhookService(jdbc, new ObjectMapper(), event -> { }, 1, 2, cipher());
+        Long hookId = strict.create(1L, "http://127.0.0.1:1/hook", "0123456789abcdef", "*", true, null, "admin");
+        strict.publish(1L, "faq.published", Map.of("faqId", 5L));
+        strict.deliverDue();
+
+        Map<String, Object> failed = jdbc.queryForMap(
+                "SELECT id, status FROM webhook_delivery WHERE webhook_id = ?", hookId);
+        assertEquals("FAILED", failed.get("status"));
+        Long deliveryId = ((Number) failed.get("id")).longValue();
+
+        WebhookService.DeliveryView view = strict.retry(1L, hookId, deliveryId, "admin");
+        assertEquals("PENDING", view.status());
+        assertEquals(0, view.attempts());
+        assertEquals(deliveryId, view.id(), "重投必须复用同一条记录，X-FAQ-Delivery 才能保持稳定");
+
+        Map<String, Object> row = jdbc.queryForMap("SELECT status, attempts, last_error, response_code "
+                + "FROM webhook_delivery WHERE id = ?", deliveryId);
+        assertEquals("PENDING", row.get("status"));
+        assertEquals(0, ((Number) row.get("attempts")).intValue());
+        assertNull(row.get("last_error"), "重投后要清掉上一次的失败原因");
+        assertNull(row.get("response_code"));
+    }
+
+    @Test
+    void retryRejectsSuccessfulAndForeignRecords() {
+        Long hookId = service.create(1L, url(), "0123456789abcdef", "*", true, null, "admin");
+        service.publish(1L, "faq.published", Map.of("faqId", 5L));
+        service.deliverDue();
+        Long deliveryId = jdbc.queryForObject(
+                "SELECT id FROM webhook_delivery WHERE webhook_id = ?", Long.class, hookId);
+
+        assertEquals("FAQ409S", assertThrows(com.faqplatform.core.exception.BizException.class,
+                () -> service.retry(1L, hookId, deliveryId, "admin")).errorCode().code(),
+                "已成功的记录不该重投");
+        assertEquals("NOTFOUND404", assertThrows(com.faqplatform.core.exception.BizException.class,
+                () -> service.retry(2L, hookId, deliveryId, "admin")).errorCode().code(),
+                "跨租户不可重投");
+        assertEquals("NOTFOUND404", assertThrows(com.faqplatform.core.exception.BizException.class,
+                () -> service.retry(1L, hookId, 999_999L, "admin")).errorCode().code(),
+                "记录必须属于该订阅");
     }
 }

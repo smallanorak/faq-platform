@@ -1691,7 +1691,7 @@
     }
   }
 
-  function renderDeliveries(box, rows) {
+  function renderDeliveries(box, rows, hookId, reload) {
     clear(box);
     if (!rows.length) {
       box.appendChild(make('div', 'empty', '还没有投递记录'));
@@ -1700,7 +1700,7 @@
     var table = make('table');
     var thead = make('thead');
     var trh = make('tr');
-    ['ID', '事件', '状态', '尝试', '响应码', '失败原因', '入队时间', '成功时间'].forEach(function (h) {
+    ['ID', '事件', '状态', '尝试', '响应码', '失败原因', '入队时间', '成功时间', '操作'].forEach(function (h) {
       trh.appendChild(make('th', null, h));
     });
     thead.appendChild(trh);
@@ -1722,6 +1722,26 @@
       tr.appendChild(tdErr);
       tr.appendChild(make('td', 'muted', fmtTime(r.createdAt)));
       tr.appendChild(make('td', 'muted', fmtTime(r.deliveredAt)));
+      var tdAct = make('td');
+      if (r.status === 'SUCCESS') {
+        tdAct.appendChild(make('span', 'muted', '—'));
+      } else {
+        var retryBtn = make('button', 'btn sm', r.status === 'FAILED' ? '重投' : '立即重试');
+        retryBtn.title = '重置为待投递，最多 15 秒后发出；记录 ID 与 X-FAQ-Delivery 不变';
+        retryBtn.onclick = async function () {
+          retryBtn.disabled = true;
+          try {
+            await api('/api/v1/tenant/webhook/' + hookId + '/deliveries/' + r.id + '/retry', { method: 'POST' });
+            toast('已重新入队，最多 15 秒后投递', 'ok');
+            if (reload) reload();
+          } catch (e) {
+            toast(e.message, 'err');
+            retryBtn.disabled = false;
+          }
+        };
+        tdAct.appendChild(retryBtn);
+      }
+      tr.appendChild(tdAct);
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -1767,7 +1787,7 @@
         var q = '/api/v1/tenant/webhook/' + row.id + '/deliveries?page=' + page + '&size=10';
         if (sel.value) q += '&status=' + sel.value;
         var data = await api(q);
-        renderDeliveries(box, data.records || []);
+        renderDeliveries(box, data.records || [], row.id, function () { load(page); });
         var total = data.total || 0;
         pages = Math.max(1, Math.ceil(total / 10));
         pageInfo.textContent = '共 ' + total + ' 条 · 第 ' + page + '/' + pages + ' 页';

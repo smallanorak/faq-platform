@@ -3,6 +3,7 @@ package com.faqplatform.openapi.web;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.event.FeedbackEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.AnswerResult;
@@ -85,7 +86,7 @@ class QaControllerTest {
 
     @Test
     void keyStillInProgressReturnsConflict() {
-        assertThat(store.tryLock("demo-app:order-1001", TTL)).isTrue();
+        assertThat(store.tryLock("demo-app:ask:order-1001", TTL)).isTrue();
 
         assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null),
                 "order-1001", response))
@@ -113,6 +114,41 @@ class QaControllerTest {
                 "order-1002", response))
                 .isInstanceOf(BizException.class);
         // 占位已释放，同一个键可以重新抢到
-        assertThat(store.tryLock("demo-app:order-1002", TTL)).isTrue();
+        assertThat(store.tryLock("demo-app:ask:order-1002", TTL)).isTrue();
+    }
+
+    @Test
+    void feedbackKeyPublishesOnlyOnce() {
+        var request = new FeedbackRequest("trace-1", 1L, false, "答案是旧的");
+        controller.feedback(request, "fb-1", response);
+        var secondResponse = new MockHttpServletResponse();
+        controller.feedback(request, "fb-1", secondResponse);
+
+        verify(publisher, times(1)).publishEvent(any(FeedbackEvent.class));
+        assertThat(response.getHeader("Idempotent-Replay")).isEqualTo("false");
+        assertThat(secondResponse.getHeader("Idempotent-Replay")).isEqualTo("true");
+        // 回放仍返回成功，调用方不需要区分首次与重试
+        assertThat(secondResponse.getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    void feedbackWithoutKeyPublishesEveryTime() {
+        var request = new FeedbackRequest("trace-1", 1L, true, null);
+        controller.feedback(request, null, new MockHttpServletResponse());
+        controller.feedback(request, null, new MockHttpServletResponse());
+
+        verify(publisher, times(2)).publishEvent(any(FeedbackEvent.class));
+    }
+
+    @Test
+    void askAndFeedbackUseSeparateKeySpaces() {
+        controller.ask(new AskRequest("怎么重置密码", 3, null), "shared-key", response);
+        var feedbackResponse = new MockHttpServletResponse();
+        controller.feedback(new FeedbackRequest("trace-1", 1L, true, null), "shared-key", feedbackResponse);
+
+        // 同一个字面量键：ask 的结果不能把 feedback 挡成"已处理"
+        verify(pipeline, times(1)).answer(any());
+        verify(publisher, times(1)).publishEvent(any(FeedbackEvent.class));
+        assertThat(feedbackResponse.getHeader("Idempotent-Replay")).isEqualTo("false");
     }
 }

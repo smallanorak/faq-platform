@@ -32,20 +32,30 @@ public class WebhookAutoConfiguration {
                                          ApplicationEventPublisher eventPublisher,
                                          @Value("${faq.webhook.max-attempts:5}") int maxAttempts,
                                          @Value("${faq.webhook.timeout-seconds:5}") int timeoutSeconds,
-                                         @Value("${faq.openapi.secret-key:}") String secretKey) {
-        SecretCipher cipher = resolveCipher(secretKey);
+                                         @Value("${faq.openapi.secret-key:}") String secretKey,
+                                         @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+        SecretCipher cipher = resolveCipher(secretKey, previousKey);
         if (cipher == null) {
             log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），WebHook 签名密钥将以明文入库");
         }
         return new WebhookService(jdbcTemplate, objectMapper, eventPublisher, maxAttempts, timeoutSeconds, cipher);
     }
 
-    /** 主密钥解析：未配置返回 null；配置了但格式不对直接启动失败。 */
-    private SecretCipher resolveCipher(String secretKey) {
+    /** 主密钥解析：未配置返回 null；配置了但格式不对直接启动失败。旧密钥只在解密时兜底。 */
+    private SecretCipher resolveCipher(String secretKey, String previousKey) {
         try {
-            return SecretCipher.fromHex(secretKey).orElse(null);
+            SecretCipher primary = SecretCipher.fromHex(secretKey).orElse(null);
+            if (primary == null) {
+                return null;
+            }
+            SecretCipher previous = SecretCipher.fromHex(previousKey).orElse(null);
+            if (previous != null) {
+                log.info("WebHook 已启用上一把主密钥（灰度解密）：新写入用当前密钥，旧密文回落旧密钥解");
+                primary = primary.withPrevious(previous);
+            }
+            return primary;
         } catch (IllegalArgumentException ex) {
-            throw new IllegalStateException(ex.getMessage() + "；生成方式：openssl rand -hex 32", ex);
+            throw new IllegalStateException(ex.getMessage(), ex);
         }
     }
 

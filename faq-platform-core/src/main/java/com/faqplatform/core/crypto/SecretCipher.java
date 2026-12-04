@@ -37,8 +37,15 @@ public final class SecretCipher {
 
     private final SecretKeySpec key;
 
-    private SecretCipher(SecretKeySpec key) {
+    /**
+     * 上一把主密钥：只在轮换灰度期使用，解密失败时回落再试一次；加密永远用当前密钥。
+     * 灰度收尾（库内密文都用新密钥重写）后把它从配置里摘掉即可。
+     */
+    private final SecretCipher previous;
+
+    private SecretCipher(SecretKeySpec key, SecretCipher previous) {
         this.key = key;
+        this.previous = previous;
     }
 
     /**
@@ -51,13 +58,29 @@ public final class SecretCipher {
         }
         String normalized = hex.trim();
         if (normalized.length() != KEY_BYTES * 2 || !normalized.matches("[0-9a-fA-F]+")) {
-            throw new IllegalArgumentException("FAQ_APP_SECRET_KEY 必须是 64 位十六进制字符（32 字节）");
+            throw new IllegalArgumentException("主密钥必须是 64 位十六进制字符（32 字节），"
+                    + "生成方式：openssl rand -hex 32");
         }
         byte[] raw = new byte[KEY_BYTES];
         for (int i = 0; i < KEY_BYTES; i++) {
             raw[i] = (byte) Integer.parseInt(normalized.substring(i * 2, i * 2 + 2), 16);
         }
-        return Optional.of(new SecretCipher(new SecretKeySpec(raw, "AES")));
+        return Optional.of(new SecretCipher(new SecretKeySpec(raw, "AES"), null));
+    }
+
+    /**
+     * 链上上一把主密钥：解不开的密文再用旧密钥试一次，用于主密钥轮换的灰度期。
+     * 传 null 或同一把密钥返回自身。
+     */
+    public SecretCipher withPrevious(SecretCipher old) {
+        if (old == null || old == this) {
+            return this;
+        }
+        return new SecretCipher(this.key, old);
+    }
+
+    public boolean hasPrevious() {
+        return previous != null;
     }
 
     /** 加密并返回带版本前缀的密文。 */
@@ -80,8 +103,34 @@ public final class SecretCipher {
         }
     }
 
-    /** 解密；格式不符或 tag 校验失败时抛 {@link IllegalArgumentException}，调用方据此判定该行不可用。 */
+    /** 解密；当前密钥解不开时回落上一把主密钥（灰度期）。都失败才抛 {@link IllegalArgumentException}。 */
     public String decrypt(String stored) {
+        try {
+            return doDecrypt(stored);
+        } catch (IllegalArgumentException currentKeyFailure) {
+            if (previous == null) {
+                throw currentKeyFailure;
+            }
+            try {
+                return previous.doDecrypt(stored);
+            } catch (IllegalArgumentException ignored) {
+                // 两把都解不开：报当前密钥的错，避免把"旧密钥也没解出来"当成用户操作问题
+                throw currentKeyFailure;
+            }
+        }
+    }
+
+    /** 只用当前密钥解（不回落），用于判断某条密文是否已经被新密钥重写。 */
+    public boolean decryptsWithCurrentKey(String stored) {
+        try {
+            doDecrypt(stored);
+            return true;
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+    }
+
+    private String doDecrypt(String stored) {
         if (stored == null || !stored.startsWith(PREFIX)) {
             throw new IllegalArgumentException("不是 v1 格式的密文");
         }

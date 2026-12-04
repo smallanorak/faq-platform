@@ -82,4 +82,44 @@ class SecretCipherTest {
         assertThrows(IllegalArgumentException.class,
                 () -> SecretCipher.fromHex("zz" + "0".repeat(62)), "非十六进制字符必须拒绝");
     }
+
+    @Test
+    void previousKeyDecryptsCipherWrittenBeforeRotation() {
+        SecretCipher oldKey = SecretCipher.fromHex(
+                "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100").orElseThrow();
+        String writtenWithOldKey = oldKey.encrypt("rotated-secret");
+
+        SecretCipher rotated = cipher.withPrevious(oldKey);
+
+        assertEquals("rotated-secret", rotated.decrypt(writtenWithOldKey), "灰度期必须能读旧密文");
+        assertFalse(cipher.decryptsWithCurrentKey(writtenWithOldKey), "旧密文还没被新密钥重写");
+        assertTrue(rotated.hasPrevious());
+    }
+
+    @Test
+    void encryptionAlwaysUsesCurrentKey() {
+        SecretCipher oldKey = SecretCipher.fromHex(
+                "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100").orElseThrow();
+        SecretCipher rotated = cipher.withPrevious(oldKey);
+
+        String fresh = rotated.encrypt("new-secret");
+
+        assertEquals("new-secret", cipher.decrypt(fresh), "新密文必须能被当前密钥单独解开");
+        assertTrue(cipher.decryptsWithCurrentKey(fresh));
+        assertThrows(IllegalArgumentException.class, () -> oldKey.decrypt(fresh),
+                "新密文不该再用旧密钥能解，否则灰度永远收不了尾");
+    }
+
+    @Test
+    void bothKeysFailingStillReportsError() {
+        SecretCipher oldKey = SecretCipher.fromHex(
+                "ffeeddccbbaa99887766554433221100ffeeddccbbaa99887766554433221100").orElseThrow();
+        SecretCipher stranger = SecretCipher.fromHex(
+                "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff").orElseThrow();
+        String writtenByStranger = stranger.encrypt("unknown");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> cipher.withPrevious(oldKey).decrypt(writtenByStranger),
+                "两把密钥都解不开时必须报错，不能返回乱码");
+    }
 }
