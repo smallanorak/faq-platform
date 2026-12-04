@@ -12,7 +12,10 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.List;
+import java.util.Properties;
 
 /**
  * 能力矩阵：调用方在接入前先问一句「这个实例现在能做什么」，避免按文档猜。
@@ -29,10 +32,10 @@ public class CapabilitiesController {
     private final String buildVersion;
 
     public CapabilitiesController(PluginRegistry pluginRegistry, PipelineProperties pipelineProperties,
-                                  @Value("${faq.build-version:dev}") String buildVersion) {
+                                  @Value("${faq.build-version:}") String buildVersion) {
         this.pluginRegistry = pluginRegistry;
         this.pipelineProperties = pipelineProperties;
-        this.buildVersion = buildVersion;
+        this.buildVersion = resolveVersion(buildVersion);
     }
 
     @Operation(summary = "实例能力矩阵")
@@ -53,6 +56,32 @@ public class CapabilitiesController {
                 plugins,
                 steps,
                 buildVersion));
+    }
+
+    /**
+     * 版本来源优先级：显式配置（容器打标签 / 灰度标识） &gt; 构建期 build-info &gt; dev。
+     *
+     * <p>{@code META-INF/build-info.properties} 由 spring-boot-maven-plugin 的 build-info 目标生成，
+     * 只在 package 之后存在；IDE 里直接跑 main 时仍是 dev，这是预期行为。带时间戳是为了区分
+     * "同一版本号但重新构建过"的两个包——私有化现场最常见的争议就是「你换过包没有」。
+     */
+    private static String resolveVersion(String configured) {
+        if (configured != null && !configured.isBlank()) {
+            return configured.trim();
+        }
+        try (InputStream in = CapabilitiesController.class.getResourceAsStream("/META-INF/build-info.properties")) {
+            if (in == null) {
+                return "dev";
+            }
+            Properties props = new Properties();
+            props.load(in);
+            String version = props.getProperty("build.version", "dev");
+            String time = props.getProperty("build.time", "");
+            // build.time 是 ISO-8601（2026-12-04T08:12:33.123Z），截到分钟便于人工比对
+            return time.length() >= 16 ? version + "@" + time.substring(0, 16) : version;
+        } catch (IOException ex) {
+            return "dev";
+        }
     }
 
     /**

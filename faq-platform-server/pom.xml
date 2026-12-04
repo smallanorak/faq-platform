@@ -106,6 +106,19 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <!--
+                      生成 META-INF/build-info.properties（build.version / build.time）。
+                      CapabilitiesController 读它回答「这是哪个版本」；没有它时只能回落到 dev，
+                      私有化现场排障时无法确认客户跑的是哪个构建。
+                    -->
+                    <execution>
+                        <id>build-info</id>
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <!--
               在 server 聚合全仓覆盖率：server 的集成测试会调用 faq / openapi / tenant 的类，
