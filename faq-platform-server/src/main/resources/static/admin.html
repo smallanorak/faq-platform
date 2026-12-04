@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FAQ Platform 管理台</title>
+<!-- 空 data URI：避免浏览器请求不存在的 /favicon.ico 而在控制台留下 404 -->
+<link rel="icon" href="data:,">
 <style>
   :root {
     --bg: #f5f6f8;
@@ -54,23 +56,27 @@
 
   /* ---------- 布局 ---------- */
   .topbar {
-    height: 56px;
+    /* min-height 而非 height：页签有 10 个，窄屏换行后顶栏要能撑高，否则文字溢出被裁 */
+    min-height: 56px;
+    box-sizing: border-box;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
     display: flex;
     align-items: center;
     gap: 20px;
-    padding: 0 20px;
+    padding: 8px 20px;
     position: sticky;
     top: 0;
     z-index: 20;
   }
   .brand { font-weight: 600; font-size: 15px; white-space: nowrap; }
   .brand span { color: var(--primary); }
-  .tabs { display: flex; gap: 4px; }
+  .tabs { display: flex; gap: 4px; flex-wrap: wrap; }
   .tab {
     border: 0; background: transparent; padding: 8px 14px;
     border-radius: 6px; color: var(--muted);
+    /* 不换行：否则窄屏会把「未命中待办」压成两行文字 */
+    white-space: nowrap;
   }
   .tab:hover { background: #f1f5f9; }
   .tab.active { background: #eef2ff; color: var(--primary); font-weight: 500; }
@@ -301,6 +307,7 @@
       <button class="tab" role="tab" id="tabbtn-todo" data-tab="todo" aria-selected="false" aria-controls="tab-todo">未命中待办</button>
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
+      <button class="tab" role="tab" id="tabbtn-tenant" data-tab="tenant" aria-selected="false" aria-controls="tab-tenant">租户管理</button>
       <button class="tab" role="tab" id="tabbtn-app" data-tab="app" aria-selected="false" aria-controls="tab-app">接入凭据</button>
       <button class="tab" role="tab" id="tabbtn-token" data-tab="token" aria-selected="false" aria-controls="tab-token">管理令牌</button>
       <button class="tab" role="tab" id="tabbtn-usage" data-tab="usage" aria-selected="false" aria-controls="tab-usage">租户用量</button>
@@ -451,6 +458,20 @@
         </div>
       </div>
       <div id="webhook-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 租户管理 -->
+    <section id="tab-tenant" class="card" role="tabpanel" aria-labelledby="tabbtn-tenant" hidden>
+      <div class="toolbar">
+        <span class="muted">开通、配额、启停；改完配额会失效本实例缓存，多实例下其他节点等 TTL 过期</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-tenant">刷新</button>
+          <button class="btn primary" id="btn-new-tenant">开通租户</button>
+        </div>
+      </div>
+      <div id="tenant-body">
         <div class="loading">加载中…</div>
       </div>
     </section>
@@ -662,7 +683,9 @@
   var AUDIT_ACTIONS = ['FAQ_CREATE', 'FAQ_CREATE_PUBLISHED', 'FAQ_UPDATE', 'FAQ_PUBLISH', 'FAQ_OFFLINE',
     'FAQ_SUBMIT', 'FAQ_REJECT', 'FAQ_ROLLBACK', 'FAQ_DELETE', 'FAQ_IMPORT', 'FAQ_BATCH_STATUS',
     'FAQ_BATCH_TAG', 'FAQ_TAG_UPDATE', 'CATEGORY_CREATE', 'CATEGORY_UPDATE', 'CATEGORY_DELETE',
-    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE', 'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE',
+    'APP_CREATE', 'APP_UPDATE', 'APP_DELETE',
+    'WEBHOOK_CREATE', 'WEBHOOK_UPDATE', 'WEBHOOK_DELETE', 'WEBHOOK_RETRY',
+    'TOKEN_CREATE', 'TOKEN_UPDATE', 'TOKEN_DELETE',
     'PHRASE_CREATE', 'PHRASE_UPDATE', 'PHRASE_DELETE', 'PHRASE_TEMPLATE_APPLY'];
 
   // ============ 全局状态 ============
@@ -676,6 +699,7 @@
     todo: { days: 7 },
     audit: { page: 1, size: 20, total: 0, rows: [] },
     webhook: { rows: [] },
+    tenant: { rows: [] },
     phrase: { rows: [] },
     cats: [],
     catMap: {}
@@ -734,6 +758,7 @@
     // 没有某类令牌就藏掉对应入口
     $('#btn-new-faq').hidden = !S.adminToken;
     document.querySelector('[data-tab="webhook"]').hidden = !S.adminToken;
+    document.querySelector('[data-tab="tenant"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="phrase"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
@@ -792,10 +817,12 @@
     $('#tab-todo').hidden = name !== 'todo';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
+    $('#tab-tenant').hidden = name !== 'tenant';
     $('#tab-app').hidden = name !== 'app';
     $('#tab-token').hidden = name !== 'token';
     $('#tab-usage').hidden = name !== 'usage';
     if (name === 'webhook') loadWebhooks();
+    if (name === 'tenant') loadTenants();
     if (name === 'phrase') loadPhrases();
     if (name === 'app') loadApps();
     if (name === 'token') loadTokens();
@@ -812,6 +839,7 @@
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'todo' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'tenant' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'token' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
@@ -1470,6 +1498,184 @@
   }
 
   // ============ 凭据 ============
+  // ============ 平台端：租户管理 ============
+  async function loadTenants() {
+    var box = $('#tenant-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var list = await api('/api/v1/platform/tenant');
+      S.tenant.rows = list || [];
+      renderTenants(box, S.tenant.rows);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderTenants(box, list) {
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有租户，点右上角开通'));
+      return;
+    }
+    var enabled = list.filter(function (t) { return t.status === 'ENABLED'; }).length;
+    var kpis = make('div', 'kpis');
+    [['租户总数', list.length], ['启用中', enabled], ['已停用', list.length - enabled]].forEach(function (pair) {
+      var k = make('div', 'kpi');
+      k.appendChild(make('div', 'v', pair[1]));
+      k.appendChild(make('div', 'k', pair[0]));
+      kpis.appendChild(k);
+    });
+    box.appendChild(kpis);
+
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['ID', '编码', '名称', '状态', 'FAQ 配额', 'QPS 配额', '到期', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+
+    var tbody = make('tbody');
+    list.forEach(function (t) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono muted', t.id));
+      tr.appendChild(make('td', 'mono', t.code));
+      tr.appendChild(make('td', null, t.name || '—'));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + (t.status === 'ENABLED' ? 'SUCCESS' : 'FAILED'),
+        t.status === 'ENABLED' ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'mono', t.maxFaq));
+      tr.appendChild(make('td', 'mono', t.maxQps));
+      tr.appendChild(make('td', 'muted', t.expireAt ? fmtTime(t.expireAt) : '永久'));
+
+      var tdAct = make('td');
+      var bQuota = make('button', 'btn sm', '改配额');
+      bQuota.onclick = function () { openQuotaEditor(t); };
+      var bToggle = make('button', 'btn sm', t.status === 'ENABLED' ? '停用' : '启用');
+      bToggle.style.marginLeft = '6px';
+      bToggle.onclick = function () { toggleTenant(t); };
+      var bInv = make('button', 'btn sm', '失效缓存');
+      bInv.style.marginLeft = '6px';
+      bInv.title = '只失效当前实例；其他实例要等 TTL（默认 60 秒）';
+      bInv.onclick = function () { invalidateTenant(t); };
+      tdAct.appendChild(bQuota);
+      tdAct.appendChild(bToggle);
+      tdAct.appendChild(bInv);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function tenantField(body, labelText, input, tip) {
+    var wrap = make('div', 'field');
+    wrap.appendChild(make('label', null, labelText));
+    wrap.appendChild(input);
+    if (tip) wrap.appendChild(make('div', 'tip', tip));
+    body.appendChild(wrap);
+    return input;
+  }
+
+  function openCreateTenant() {
+    var m = openModal('开通租户', { size: 'sm' });
+    var inCode = tenantField(m.body, '租户编码', make('input'), '全局唯一，创建后不可改；建议小写字母加中划线');
+    inCode.placeholder = 'acme';
+    var inName = tenantField(m.body, '租户名称', make('input'), '展示用中文名');
+    inName.placeholder = 'ACME 集团';
+    var inFaq = tenantField(m.body, 'FAQ 条数上限', make('input'), '超出后新增 FAQ 会被拒绝');
+    inFaq.type = 'number'; inFaq.min = '1'; inFaq.value = '1000';
+    var inQps = tenantField(m.body, 'QPS 上限', make('input'), '租户内所有应用共享');
+    inQps.type = 'number'; inQps.min = '1'; inQps.value = '20';
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '开通');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var code = inCode.value.trim();
+      var name = inName.value.trim();
+      if (!code) { toast('租户编码不能为空', 'err'); return; }
+      if (!name) { toast('租户名称不能为空', 'err'); return; }
+      var maxFaq = Number(inFaq.value);
+      var maxQps = Number(inQps.value);
+      if (!(maxFaq >= 1) || !(maxQps >= 1)) { toast('配额必须是大于 0 的整数', 'err'); return; }
+      ok.disabled = true;
+      try {
+        var created = await api('/api/v1/platform/tenant', {
+          method: 'POST', body: { code: code, name: name, maxFaq: maxFaq, maxQps: maxQps }
+        });
+        m.close();
+        toast('已开通租户「' + created.name + '」（ID ' + created.id + '）');
+        loadTenants();
+      } catch (e) {
+        ok.disabled = false;
+        toast(e.message, 'err');
+      }
+    };
+  }
+
+  function openQuotaEditor(t) {
+    var m = openModal('调整配额 · ' + (t.name || t.code), { size: 'sm' });
+    var inFaq = tenantField(m.body, 'FAQ 条数上限', make('input'),
+      '当前 ' + t.maxFaq + '；只影响新增，不会删除已有 FAQ');
+    inFaq.type = 'number'; inFaq.min = '1'; inFaq.value = t.maxFaq;
+    var inQps = tenantField(m.body, 'QPS 上限', make('input'),
+      '当前 ' + t.maxQps + '；保存后立即失效本实例缓存');
+    inQps.type = 'number'; inQps.min = '1'; inQps.value = t.maxQps;
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', '保存');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var maxFaq = Number(inFaq.value);
+      var maxQps = Number(inQps.value);
+      if (!(maxFaq >= 1) || !(maxQps >= 1)) { toast('配额必须是大于 0 的整数', 'err'); return; }
+      ok.disabled = true;
+      try {
+        await api('/api/v1/platform/tenant/' + t.id + '/quota', {
+          method: 'PUT', body: { maxFaq: maxFaq, maxQps: maxQps }
+        });
+        m.close();
+        toast('配额已更新');
+        loadTenants();
+      } catch (e) {
+        ok.disabled = false;
+        toast(e.message, 'err');
+      }
+    };
+  }
+
+  async function toggleTenant(t) {
+    var next = t.status !== 'ENABLED';
+    var verb = next ? '启用' : '停用';
+    var hint = next ? '' : '\n停用后该租户的签名请求会被直接拒绝。';
+    if (!confirm('确认' + verb + '租户「' + (t.name || t.code) + '」？' + hint)) return;
+    try {
+      await api('/api/v1/platform/tenant/' + t.id + '/status?enabled=' + next, { method: 'PUT' });
+      toast('已' + verb);
+      loadTenants();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  async function invalidateTenant(t) {
+    try {
+      await api('/api/v1/platform/tenant/' + t.id + '/invalidate', { method: 'POST', body: {} });
+      toast('已失效本实例缓存；其他实例在 TTL 内仍是旧值');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
   // ============ 未命中待办 ============
   async function loadTodo() {
     var box = $('#todo-body');
@@ -1513,8 +1719,19 @@
       var tbody = make('tbody');
       missed.forEach(function (m) {
         var tr = make('tr');
-        var tdQ = make('td', null, m.question);
+        var tdQ = make('td');
+        tdQ.appendChild(document.createTextNode(m.question));
         tdQ.title = m.question;
+        // 标点/空白/语气词不同的写法已经归到一组，这里把差异摊开，运营才知道要不要一起改
+        var others = (m.variants || []).filter(function (v) { return v !== m.question; });
+        if (others.length) {
+          var sub = make('div', 'muted', '同组另有 ' + others.length + ' 种写法：'
+            + others.slice(0, 2).join(' / ') + (others.length > 2 ? ' 等' : ''));
+          sub.style.fontSize = '12px';
+          sub.style.marginTop = '2px';
+          sub.title = others.join('\n');
+          tdQ.appendChild(sub);
+        }
         tr.appendChild(tdQ);
         tr.appendChild(make('td', 'mono', m.count));
         tr.appendChild(make('td', 'muted', fmtTime(m.lastAt)));
@@ -2553,7 +2770,8 @@
     var tbody = make('tbody');
     list.forEach(function (t) {
       var tr = make('tr');
-      tr.appendChild(make('td', null, t.name + ' #' + t.tenantId));
+      // 不拼 tenantId：它是 19 位雪花，超出 JS 安全整数，展示出来是舍入后的错号
+      tr.appendChild(make('td', null, t.name));
       tr.appendChild(make('td', 'mono', t.code));
       var tdStatus = make('td');
       tdStatus.appendChild(make('span', 'badge ' + (t.status === 'ENABLED' ? 'SUCCESS' : 'FAILED'),
@@ -2965,6 +3183,8 @@
     if (S.faq.page < totalPage) { S.faq.page++; loadFaq(); }
   };
   $('#btn-refresh-app').onclick = function () { loadApps(); };
+  $('#btn-refresh-tenant').onclick = loadTenants;
+  $('#btn-new-tenant').onclick = openCreateTenant;
   $('#btn-new-app').onclick = openCreateApp;
   $('#btn-refresh-token').onclick = loadTokens;
   $('#btn-new-token').onclick = openCreateToken;

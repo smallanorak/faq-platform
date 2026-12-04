@@ -1,82 +1,134 @@
-# Java 接入示例
+# Java 接入客户端
 
-一个跑通「签名 → 提问 → 反馈」的最小工程。**零依赖、无需 Maven**：只用 JDK 自带的 `HttpClient` 和 `javax.crypto`，JDK 17 可以直接单文件运行。
+一个可以直接放进项目里用的客户端，不是演示脚本。**零依赖**：只用 JDK 自带的 `HttpClient` 与 `javax.crypto`，JDK 17 编译即可。
 
-## 前置条件
+包含：连接复用、请求超时、按错误类型退避重试、`Idempotency-Key` 封装、错误码枚举化。
 
-1. 服务已启动（`http://localhost:8080`，`/actuator/health` 返回 `UP`）。
-2. 有一个可用的接入凭据。仓库默认配置里的演示凭据是：
+## 文件
 
-| 项 | 值 |
+| 文件 | 作用 |
 | --- | --- |
-| appId | `demo-app` |
-| appSecret | `demo-secret-please-change`（可用环境变量 `FAQ_DEMO_APP_SECRET` 覆盖） |
-| tenantId | `1` |
-
-生产环境请用平台端签发凭据（`POST /api/v1/platform/app`），拿签发结果里的 `appSecret` 跑本例。
+| `FaqClient.java` | 客户端本体：签名、发送、重试、幂等、错误封装 |
+| `Example.java` | 调用示例：提问 → 反馈 → 幂等复放 |
+| `run.cmd` | Windows 一键编译 + 运行 |
 
 ## 运行
 
-```bash
-cd examples/java-signature
-
-# 用默认凭据问一句
-java Example.java "怎么重置密码"
-
-# 指定地址与凭据（Linux / macOS）
-FAQ_BASE_URL=http://192.168.1.20:8080 \
-FAQ_APP_ID=demo-app \
-FAQ_APP_SECRET=你的密钥 \
-java Example.java "忘记密码了怎么办"
-
-# PowerShell
-$env:FAQ_BASE_URL="http://192.168.1.20:8080"
-$env:FAQ_APP_SECRET="你的密钥"
-java Example.java "忘记密码了怎么办"
+```bat
+:: Windows
+run.cmd "怎么重置密码"
 ```
 
-预期输出：
+```bash
+# Linux / macOS
+javac -encoding UTF-8 -d out FaqClient.java Example.java
+java -cp out Example "怎么重置密码"
+```
+
+**为什么不能再用 `java Example.java` 了**：JDK 的单文件源码启动模式只编译指定的那一个文件，不会连带编译同目录的 `FaqClient.java`，会报 `找不到符号 FaqClient`；`--source-path` 在单文件模式下也不被接受。多文件就必须走 `javac`。
+
+**`-encoding UTF-8` 不能省**：Windows 上 `javac` 默认按 GBK 读源文件，源码里有中文注释就会直接报「编码 GBK 的不可映射字符」。这不是代码问题，是平台默认编码问题。
+
+环境变量：
+
+| 变量 | 默认值 |
+| --- | --- |
+| `FAQ_BASE_URL` | `http://localhost:8080` |
+| `FAQ_APP_ID` | `demo-app` |
+| `FAQ_APP_SECRET` | `demo-secret-please-change` |
+
+实测输出：
 
 ```
 问     : 怎么重置密码
-来源   : FAQ   (FAQ=命中 / GENERATED=生成 / FALLBACK=兜底 / REJECTED=拦截)
-答案   : 在登录页点击「忘记密码」，输入注册邮箱，系统会发送重置链接…
-traceId: 387224405640503296
-反馈   : 已提交（useful=true），负反馈会出现在管理台「未命中待办」
+来源   : FALLBACK   (FAQ=命中 / GENERATED=生成 / FALLBACK=兜底 / REJECTED=拦截)
+答案   : 这个问题我暂时没有答案，已为你转接人工客服。
+耗时   : 2 ms
+traceId: 387229397216923648
+反馈   : 已提交（useful=true）
+幂等   : key=example-2087736054 → 两次返回同一 traceId，重复请求被服务端吸收
 ```
 
-`来源` 是 `FALLBACK` 说明没命中——这正好是「未命中待办」页签要处理的那类问题，可以把这个问法转成 FAQ 草稿。
+## 客户端行为
+
+```java
+try (FaqClient client = new FaqClient(baseUrl, appId, appSecret)) {
+    FaqClient.AskResult r = client.ask("怎么重置密码");          // 自动生成幂等键
+    client.feedback(r.traceId(), null, true, "答案有帮助");
+
+    // 需要自己控制幂等（比如订单号、会话轮次）就显式传
+    client.ask("怎么重置密码", "session-42-turn-3");
+}
+```
+
+`new FaqClient(baseUrl, appId, appSecret, Duration.ofSeconds(5), 3, 200L)` 可配超时、最多尝试次数、退避基数。第 n 次重试等待 `200 * 2^(n-1)` 毫秒。
+
+### 重试：按业务码判断，不按 HTTP 状态
+
+| 情况 | 是否重试 | 原因 |
+| --- | --- | --- |
+| `NETWORK`（连接失败、读超时） | 是 | 网络抖动，重发大概率能成 |
+| `SYS500` / `PLUGIN503` | 是 | 服务端临时故障 |
+| `RATE429` | 是 | 触发限流，退避后重试有意义 |
+| `IDEMPOTENT409` | 是 | 服务端明确要求「用同一个键重试」 |
+| `TENANT429` | **否** | HTTP 429，但语义是「配额已用尽」，重试无解 |
+| `AUTH401/402/403` | **否** | 签名、时间戳、nonce 问题，重试只会刷日志 |
+| `PARAM400` / `FAQ409` | 否 | 请求本身有问题 |
+
+`TENANT429` 和 `IDEMPOTENT409` 是这里最容易做错的两个：一个状态码像可重试其实不能，一个状态码像不可重试其实必须。只看 HTTP 状态会两条都判断反。
+
+### 重试时换什么、不换什么
+
+- **`X-Nonce` 要换新**。它是防重放的一次性凭证，复用会被判 `AUTH403`。
+- **`Idempotency-Key` 必须保持不变**。保持不变，服务端才把重发识别成同一个操作，不会记两次调用。
+- **`X-Timestamp` 要重取**。重试可能跨过 300 秒容差。
+
+这三条是「重试」和「幂等」能同时成立的前提，代码里逐条注释了。
+
+### 连接复用
+
+`HttpClient` 内部持有连接池，一个客户端实例复用到进程结束即可。每次请求 `HttpClient.newBuilder().build()` 是常见写法，但它会让连接池失效、每请求一次 TCP + TLS 握手。
 
 ## 签名规则
 
-签名串固定六段，用换行连接：
+签名串固定六段，换行连接：
 
 ```
 appId + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + body
 ```
 
-- 算法 `HmacSHA256`，密钥是 `appSecret`，输出**小写十六进制**。
+- `HmacSHA256`，密钥为 `appSecret`，输出**小写十六进制**。
 - 请求头：`X-App-Id`、`X-Timestamp`、`X-Nonce`、`X-Signature`。
-- `timestamp` 秒（10 位）或毫秒（13 位）都接受，容差默认 300 秒。
-- `nonce` 每次必须不同，去重窗口默认 5 分钟，多实例部署要用 Redis 存储。
-
-四个最容易踩的坑，示例代码里都有对应注释：
-
-1. **`path` 不含查询串**，也不做尾部斜杠归一化：`/x` 与 `/x/` 是两个签名。
-2. **`body` 必须是实际发送的那个字符串**。先签名再让 JSON 库重新序列化（字段顺序、空格变了）就会验签失败。
-3. **`method` 与 `path` 参与签名**，不能拿 A 接口的签名去请求 B 接口。
-4. **机器时钟要准**。时间戳超出容差直接 `AUTH_TIMESTAMP_EXPIRED`，容器里没配 NTP 时经常踩。
+- `timestamp` 10 位秒或 13 位毫秒均可，容差默认 300 秒。
+- `nonce` 每次不同，去重窗口默认 5 分钟；多实例部署需 Redis 存储。
+- `path` 取请求 URI，**不含查询串**，**不做尾部斜杠归一化**（`/x` 与 `/x/` 是两个签名）。
+- `body` 必须是实际发出的那个字符串。先签名再让 JSON 库重新序列化（字段顺序、空格变化）就会验签失败。
 
 ## 常见错误
 
-| 返回码 | 原因 | 处理 |
-| --- | --- | --- |
-| `AUTH_SIGN_INVALID` | 签名串某一段不一致（最常见是 body 被重新序列化、path 带了 `?a=1`） | 打印出参与签名的原始字符串逐段比对 |
-| `AUTH_TIMESTAMP_EXPIRED` | 客户端与服务端时钟偏差超过 300 秒 | 对时，或调大 `FAQ_OPENAPI_TIMESTAMP_TOLERANCE` |
-| `AUTH_NONCE_REPLAY` | 同一个 nonce 用了第二次 | nonce 用 UUID，不要复用固定值 |
-| `AUTH_RATE_LIMITED` | 超过应用 / 租户 QPS | 降低并发，或调大 `max_qps` |
-| `TENANT_INACTIVE` | 租户被停用或凭据过期 | 平台端检查租户状态与凭据 `expires_at` |
+下表「返回码」是响应体里的 `code` 字段实际值（不是枚举名）。
 
-## 用 SDK 之前
+| 返回码 | HTTP | 含义 | 处理 |
+| --- | --- | --- | --- |
+| `AUTH401` | 401 | 签名校验失败 | 打印参与签名的原始串逐段比对，多数是 body 被重新序列化或 path 带了 `?` |
+| `AUTH402` | 401 | 时间戳超出 300 秒容差 | 校准时钟，或调大 `FAQ_OPENAPI_TIMESTAMP_TOLERANCE` |
+| `AUTH403` | 401 | nonce 重复 | nonce 用 UUID，不要写死 |
+| `TENANT403` | 403 | 租户被停用 | 平台端「租户管理」把状态改回启用 |
+| `TENANT429` | 429 | 租户配额用尽 | 平台端「改配额」调大 `maxFaq` / `maxQps` |
+| `RATE429` | 429 | 超过应用 QPS | 降低并发 |
+| `IDEMPOTENT409` | 409 | 相同幂等键的请求还在处理 | 用同一个键重试（客户端已自动做） |
+| `PARAM400` | 400 | 参数校验失败 | 检查 `question` 非空、长度上限 |
+| `FAQ409` | 409 | 同租户已存在相同问题 | 只在写 FAQ 时出现，提问不受影响 |
 
-这个示例就是"官方 SDK 应该长什么样"的最小版本：签名、发送、错误判断、反馈闭环。如果要在项目里落地，建议把 `sign()` 与 `post()` 抽成两个工具类，再加上重试与 `Idempotency-Key`（`/qa/ask` 与 `/qa/feedback` 都支持，键空间按应用 + 端点隔离）。
+实测：密钥填错时立刻返回 `[AUTH401] HTTP 401：签名校验失败`，不重试；地址不通时退避重试满 3 次后抛 `[NETWORK]`。
+
+## 还差什么才叫 SDK
+
+这个客户端解决了「可用」，但离发布到 Maven Central 还有一段：
+
+1. **DTO 与 JSON**：现在用正则从响应里取扁平字段（够用、零依赖），正式 SDK 应该用 Jackson 绑定完整模型，并把 `hits[]` 解出来。
+2. **工程化**：`pom.xml`、`module-info.java`、javadoc jar、sources jar、GPG 签名、Central Portal 发布流程。
+3. **可观测**：请求耗时埋点、`traceId` 透传进日志 MDC、可选 Micrometer 指标。
+4. **兼容性契约**：服务端错误码增删时客户端的处理策略（未知 code 应降级为普通异常而不是崩溃），以及版本兼容矩阵。
+
+这四项里，第 1 项影响最大——决定调用方能不能摆脱手写 JSON 解析。

@@ -4,6 +4,8 @@ import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -121,7 +123,9 @@ public class TenantAdminService {
     }
 
     /**
-     * @param id       租户 ID
+     * @param id       租户 ID。JSON 里序列化为字符串：新租户 ID 是雪花（19 位），
+     *                 超出 JavaScript {@code Number.MAX_SAFE_INTEGER}，按数字下发会被前端
+     *                 静默舍入成另一个 ID，后续 PUT/DELETE 全部打到不存在的租户上
      * @param code     租户编码
      * @param name     租户名称
      * @param status   ENABLED / DISABLED
@@ -129,7 +133,8 @@ public class TenantAdminService {
      * @param maxQps   每秒请求上限
      * @param expireAt 到期时间，空表示长期有效
      */
-    public record TenantRow(Long id, String code, String name, String status,
+    public record TenantRow(@JsonSerialize(using = ToStringSerializer.class) Long id,
+                            String code, String name, String status,
                             int maxFaq, int maxQps, Instant expireAt) {
     }
 }

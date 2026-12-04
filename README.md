@@ -231,6 +231,17 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
 - 与 `X-Nonce` 无关：重试仍必须换 nonce，否则先被防重放拦掉。要"重新问一次"就换一个新键
 - 存储跟 nonce/限流同一套开关：`faq.openapi.store=redis` 时是跨实例共享的（`faq:idem:*`）
 
+### 现成客户端
+
+`examples/java-signature/` 是一个零依赖、可直接放进项目复用的 Java 客户端（JDK 17）：签名、连接复用、按错误码退避重试、`Idempotency-Key` 封装、失败抛 `FaqException`。
+
+```bat
+cd examples\java-signature
+run.cmd "怎么重置密码"
+```
+
+哪些错误该重试、重试时 nonce 必须换而幂等键不能换、`AUTH401` 这些真实返回码，都写在该目录的 `README.md` 里。
+
 ## 管理端接口
 
 管理端身份**只认令牌**：令牌与租户在 `faq.admin.tokens` 绑定，租户身份不再来自请求头。请求头 `X-Tenant-Id` 仅做一致性校验，与令牌不一致直接 403。
@@ -388,6 +399,10 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | PUT | `/api/v1/platform/tenant/{id}/quota` | 改配额，body `{"maxFaq":8000,"maxQps":50}`，改完立即失效本实例租户缓存 |
 | PUT | `/api/v1/platform/tenant/{id}/status?enabled=false` | 启停租户（停用后由租户守卫拦截请求） |
 | POST | `/api/v1/platform/tenant/{id}/invalidate` | 手动失效本实例租户缓存；多实例下其他实例仍要等 `cache-ttl` |
+
+管理台「租户管理」页签调的就是这五个接口，无需再 curl。
+
+> **`id` 在 JSON 里是字符串，不是数字**：租户 ID 由雪花生成，19 位，超出 JavaScript 的 `Number.MAX_SAFE_INTEGER`（2^53-1）。按数字下发会被前端静默舍入成另一个 ID，后续 PUT/DELETE 全部打到不存在的租户上。所以 `TenantRow.id` 用 `@JsonSerialize(using = ToStringSerializer.class)` 序列化为字符串，Java 侧仍是 `Long`。调用方拼接路径时直接当字符串用即可。
 
 **管理端令牌在线管理**（V13 起落库，`admin_token` 只存 SHA-256 摘要，明文只在签发/轮换响应里出现一次）
 
@@ -743,11 +758,11 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 ## Roadmap
 
-1. 平台端：租户开通/启停/配额/缓存失效、接入凭据签发与轮换、跨租户审计检索已完成；待做全局插件管理、套餐与计费
+1. 平台端：租户开通/启停/配额/缓存失效、接入凭据签发与轮换、跨租户审计检索、跨租户用量已完成；管理台「租户管理」「接入凭据」「审计」「租户用量」四个页签已覆盖，不必再 curl。待做全局插件管理、套餐与计费
 2. FAQ：审核流状态机、版本快照与回滚、批量导入导出、分类接口、状态/关键词/分类/标签组合筛选、导入批量查重、标签体系与批量审核、趋势与 Top 榜已完成
 3. 接入：DB 化应用凭据（AES-GCM 加密 + 在线轮换）、按应用独立 QPS 配额、凭据过期时间、WebHook 回调、开放接口幂等键（ask + feedback）、WebHook 失败记录一键重投、主密钥双密钥灰度轮换已完成；Redis nonce 与限流、索引失效广播已完成
 4. 插件：es-search、ollama/qwen、bge-embedding、rerank，Standard / RAG 两套 compose
-5. 交付：Swagger UI 三组文档与三套令牌开箱可用（方案 A）、轻量单页管理台 `admin.html`（方案 B，FAQ 管理 + 凭据签发）已完成；待做 Vue3 管理后台（方案 C）、Starter 嵌入模式、演示数据与截图，对比见 `docs/前端方案-A-B-C.md`
+5. 交付：Swagger UI 三组文档与三套令牌开箱可用（方案 A）、轻量单页管理台 `admin.html`（方案 B，10 个页签：FAQ 管理 / 常用语 / 统计 / 未命中待办 / 审计 / WebHook / 租户管理 / 接入凭据 / 管理令牌 / 租户用量）已完成；待做 Vue3 管理后台（方案 C）、Starter 嵌入模式、演示数据与截图，对比见 `docs/前端方案-A-B-C.md`
 6. 工程：接入 JaCoCo 覆盖率、把 spotless 从 `qa` profile 提进默认构建（需先解决离线仓库缺件）、Prometheus 抓取
 
 ## License
