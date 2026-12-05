@@ -8,7 +8,7 @@
 
 底层是一个多租户、可插拔的 FAQ 问答中台。它不提供客服工作台，也不做 RAG 编排，对外只暴露 HTTP 问答接口，供多个业务系统调用。租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 按插件叠加。
 
-> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`generate` 已内置 `llm-openai`（OpenAI 兼容，默认关闭），支持基于召回候选改写、多轮上下文与 SSE 流式输出；`rerank` 与文档解析仍是扩展位，向量召回通过可选 `vector-search` 插件接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`generate` 已内置 `llm-openai`（OpenAI 兼容，默认关闭），支持基于召回候选改写、多轮问题改写与 SSE 流式输出；`rerank` 有可选 `rerank-openai` 插件（OpenAI 兼容 embedding 余弦重排，默认关闭）；文档导入支持 txt/md 生成草稿问答；向量召回通过可选 `vector-search` 插件接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 先看到效果
 
@@ -24,7 +24,7 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 
 约 40 秒后打开 `http://localhost:8080/`（根路径会跳到演示页）。
 
-不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.4.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
+不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.5.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
 
 没有 Docker，用本机 JDK 17：
 
@@ -49,11 +49,11 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 **不适合**
 
-- 要从零做 RAG：仓库内没有文档解析与切分，`embedding`（平台级向量服务接口）与 `rerank` 仍是扩展位；语义召回只面向已有 FAQ 做向量匹配，不从文档生成知识
+- 要从零做 RAG：仓库只支持 txt/md 导入辅助生成 FAQ 草稿，不做文档问答与完整 RAG 编排；`embedding`（平台级向量服务接口）未接入主链路，语义召回只面向已有 FAQ 做向量匹配，不从文档生成知识
 - 需要成品客服工作台或多渠道接入：管理台用于维护 FAQ，不是坐席工作台
 - 主要诉求是回答开放式问题：召回仍是字面相似度，模型只在候选基础上改写；候选为空时 `faq-first` 策略直接兜底，`hybrid` 可放开但缺知识来源支撑，实际效果取决于同义问法的维护密度
 
-以上三类需求选 Dify、RAGFlow、FastGPT 更合适。本项目的范围是已有 FAQ 的治理与接入，不做文档解析与模型编排。
+以上三类需求选 Dify、RAGFlow、FastGPT 更合适。本项目的范围是已有 FAQ 的治理与接入，不做文档问答与完整 RAG 编排。
 
 ## 三种角色的第一小时
 
@@ -112,7 +112,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | `faq-platform-openapi` | 签名校验、问答 / 反馈接口、接入凭据签发与加密 | 内置 |
 | `faq-platform-server` | 装配、配置、Flyway 迁移、actuator | 内置 |
 | `faq-platform-plugin/llm-openai` | 生成（OpenAI 兼容协议，SSE 流式，失败降级兜底） | 内置，默认关闭 |
-| `rerank` | 重排插件 | 未提供实现 |
+| `faq-platform-plugin/rerank-openai` | 重排（OpenAI 兼容 embedding 余弦相似度） | 内置，默认关闭 |
 
 ## 运行模式与能力
 
@@ -124,10 +124,15 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | 内容过滤（filters） | `FilterPlugin` 实现，内置 `sensitive-word` | 可用（`pipeline.steps.filter`） |
 | 统计（statistics） | 调用日志、反馈落库、日聚合 | 可用 |
 | 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已定义，Pipeline 未使用（`embedding=false`）；语义召回由 `vector-search` 插件自持 embedding |
-| 重排（rerank） | `RerankPlugin` 实现 | 未装配，`rerank=false` |
+| 重排（rerank） | `RerankPlugin` 实现，可选 `rerank-openai`（OpenAI 兼容 embedding 余弦） | 默认关闭 `rerank=false`；开启需同时设 `faq.plugin.rerank.openai.enabled=true` 与 `faq.pipeline.steps.rerank=true` |
 | 生成（generate） | `LlmPlugin` 实现，内置 `llm-openai`（OpenAI 兼容协议） | 插件已装配，默认关闭；打开后 `generate=true` |
 | 流式（streaming） | `LlmPlugin.streaming()` + `/qa/ask/stream` | 生成开启且插件支持增量时 `streaming=true` |
 | 多轮（sessionId） | `SessionTurnStore`，内置 JDBC 实现（`qa_session_turn`） | 默认注入历史 3 轮，`session-history-turns=0` 关闭 |
+| 多轮改写（query rewrite） | `QueryRewritePlugin` 实现，可选 `llm-openai` | 有历史且装配插件时改写，失败沿用原问题 |
+| 闲聊（chitchat） | `ChitchatPlugin` 实现，内置 JDBC 实现（`faq_chitchat`） | 默认启用，召回未命中时在兜底前尝试匹配 |
+| 关联问题（related） | `FaqQueryService.relatedOf` + `faq_related`，管理端 `GET/PUT /faq/{id}/related` | 可用，整体替换并校验同租户存在 |
+| 文档导入（document import） | `POST /api/v1/tenant/faq/import-document`，支持 txt/md | 生成 DRAFT 草稿走审核发布；装配 LLM 时提炼问答对，无 LLM 退化为段落直出 |
+| 条目有效期（effective window） | `faq_item.effective_from / effective_to` | 未生效或已失效的已发布条目不进入召回索引 |
 
 启动后可通过能力接口确认运行时配置：
 
@@ -135,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
 # {"recall":true,"filters":true,"rerank":false,"generate":false,"streaming":false,"embedding":false,
 #  "statistics":true,"plugins":["sensitive-word","llm-openai(disabled)","memory"],
-#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.4.0"}
+#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.5.0"}
 ```
 
 插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
@@ -331,7 +336,7 @@ mvn -o install
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.4.0</version>
+  <version>0.5.0</version>
 </dependency>
 ```
 
@@ -805,7 +810,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
 - `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
 - 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。生成线程与排队上限按实例计（`faq.openapi.stream-threads` / `stream-queue`），默认 4 / 64；队列满会回 `error` 事件说明排队已满，接入方应退避重试或改用普通问答接口。
-- 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。跨话题追问应携带明确问法，或等语义召回 / 查询改写落地。
+- 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。装配 `QueryRewritePlugin` 时会在生成前对含历史的问题做一次改写（失败沿用原问题），但召回阶段仍不读历史。跨话题追问应携带明确问法，或接入语义召回。
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
@@ -1067,9 +1072,10 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 **下一阶段**
 
-- 语义召回：`EmbeddingPlugin` 的 bge / OpenAI 兼容实现，配合 `RerankPlugin` 打开混合召回，解决换词型近义问题
-- 生成的租户化与计量：系统提示词按租户覆盖、`qa_call_log` 记 prompt / completion token，为对外计费做准备
+- 语义召回扩展：bge 等非 OpenAI 兼容 embedding 实现，配合重排做混合召回评测与阈值校准
+- 重排评测：`rerank-openai` 的命中率与时延基准，校准 `recall-factor` 与截断参数
 - 会话治理：`qa_session_turn` 的保留期与归档脚本，多轮场景下控制表增长
+- 文档解析扩展：从 txt/md 扩展到 PDF / Word，接入完整文档切分与问答对提炼
 
 **中期**
 
