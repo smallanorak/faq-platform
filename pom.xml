@@ -48,7 +48,7 @@
         <!-- 仅注解（不引运行时），供各业务模块给 Controller 加 @Tag / @Operation -->
         <swagger-annotations.version>2.2.56</swagger-annotations.version>
         <!-- 集成测试：优先起 Docker 里的 MySQL；没有 Docker 时回落到外部 JDBC（CI service container） -->
-        <testcontainers.version>1.20.4</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
         <!-- 覆盖率：各模块出自己那份，server 再聚合一份真实口径（见 server/pom.xml） -->
         <jacoco.version>0.8.12</jacoco.version>
         <!-- 架构约束测试：把 README 里「core 不反向依赖业务模块」这类口头红线变成可执行断言 -->
