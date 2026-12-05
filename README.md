@@ -827,11 +827,13 @@ scrape_configs:
 
 ## 性能基线
 
-单机、单接口（`POST /openapi/v1/qa/ask` 全链路）的实测数据，连同机器规格、测试方法和已知偏差一起写在 [docs/benchmark.md](docs/benchmark.md)。三个关键结论：
+单机、单接口（`POST /openapi/v1/qa/ask` 全链路）的实测数据、规格档位与成本折算，一起写在 [docs/benchmark.md](docs/benchmark.md)。结论先看规格：
 
-- **千级 FAQ**：6 核 12 线程、MySQL 与 Redis 同机的本机环境，1,199 QPS / P99 25 ms
-- **十万级**：内存插件掉到 112 QPS / P99 128 ms，索引吃 500 MB 以上堆
-- **百万级**：内存插件建不起索引（估算 5 GB+ 堆），必须换 `es-search`
+- **最低规格 2C4G**：应用 + MySQL + Redis 同机，覆盖 5,000 条 FAQ、120–160 QPS，这是团队内部使用的推荐下限
+- **2C2G 只适合演示**：几百条 FAQ，MySQL 与应用的堆抢内存
+- **十万级换 `es-search`**：内存插件的召回是 O(N) 全扫，十万条就掉到 112 QPS / P99 128 ms，加 CPU 救不回来
+
+千级以内三个数字是在 6 核 12 线程参考机上实测的（1,199 QPS / P99 25 ms），2C 一档是按单核实测折算的推算值，文档里逐条标注了哪些是实测、哪些是外推。
 
 复现命令在文档里，`scripts/bench/Bench.java` 零依赖、复用 SDK 的签名实现，压测脚本自己算错签名时测出来的数字没有意义。
 
