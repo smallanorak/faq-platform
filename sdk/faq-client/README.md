@@ -6,7 +6,7 @@ FAQ Platform 的官方 Java 客户端。**这不是示例脚本**：它有自己
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.2.0</version>
+  <version>0.2.1</version>
 </dependency>
 ```
 
@@ -92,7 +92,7 @@ try {
 
 ```bash
 mvn -o test        # 15 项单测，用 com.sun.net.httpserver 起假服务端，不依赖真实服务
-mvn -o package     # 产出 target/faq-client-0.2.0.jar
+mvn -o package     # 产出 target/faq-client-0.2.1.jar
 mvn -o install     # 装到本地仓库，供其他工程引用
 ```
 
@@ -128,5 +128,5 @@ mvn -Prelease clean deploy
 
 - `module-info.java`（JPMS）。JDK 17 上不加也能用，加了会限制下游的反射式框架。
 - 可观测：没有埋点、没有 Micrometer 指标、`traceId` 也不自动进 MDC。
-- 版本兼容矩阵。目前只有 0.2.0，服务端接口本身也没有版本化。
+- 版本兼容矩阵。目前只有 0.2.1，服务端接口本身也没有版本化。
 - 重试没做抖动（jitter）。多客户端同时重试会同步打过来，高并发下建议在 `backoffMillis` 之外自己加随机。

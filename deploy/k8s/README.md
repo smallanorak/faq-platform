@@ -5,10 +5,10 @@
 ## 前置条件
 
 - 集群里已有 MySQL 8.0（库名 `faq_platform`，字符集 `utf8mb4`），地址按实际改 `configmap.yaml` 里的 `FAQ_DB_URL`
-- 本地已构建镜像并推到集群可拉取的仓库，或直接 `docker build -t faq-platform:0.2.0 .` 后 `kind load` / `minikube image load`
+- 本地已构建镜像并推到集群可拉取的仓库，或直接 `docker build -t faq-platform:0.2.1 .` 后 `kind load` / `minikube image load`
 
 ```bash
-docker build -f docker/Dockerfile -t faq-platform:0.2.0 .
+docker build -f docker/Dockerfile -t faq-platform:0.2.1 .
 ```
 
 ## 部署

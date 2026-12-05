@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-05
+
+维护体验上的一个小版本：把「未命中问题」从只能新建，变成可以先看看有没有能合并的旧条目。
+
+### Added
+
+- 未命中待办新增「找相似」：`GET /api/v1/tenant/faq/similar?question=&limit=`，把同一租户已发布的 FAQ 按相似度排序给出候选，带分数、命中方式与答案前 80 字。复用现有字符二元组召回，阈值放到 0 再跑一次，不引入模型，也不新增依赖。
+- 候选可直接「并入同义问法」：读详情 → 追加 → 整体更新，走现有编辑接口，不为此新增一个只做追加的端点。目的是避免同一个问题被反复建成多条重复 FAQ。
+- 同一 FAQ 的标准问题与同义问法同时命中时按 `faqId` 去重，只保留最高分一条。
+
+### Changed
+
+- 未命中待办的说明文案改为「先找相似，确实没有再转草稿」，与页面上按钮的先后顺序一致。
+- 项目版本号 `0.2.0` → `0.2.1`；K8s 清单、SDK 示例、容量规划文档里的版本标注同步。
+
+### Notes
+
+- 相似度是排序依据，不是「可以直接拿来回答」的证明。低于 0.3 的候选在管理台标红，必须人工判断。
+- 召回插件单个失败不影响结论：按 order 继续尝试下一个，全部失败返回空列表而不是 500。
+
 ## [0.2.0] - 2026-12-04
 
 第一个「可被外部安全试用」的版本：镜像可直接拉、根路径不再 404、能力矩阵与实现对齐，
@@ -122,6 +142,7 @@
 - WebHook 投递扫描没有原子占用，多副本部署可能重复投递，当前固定单副本
 - 集群模式（Redis 共享 nonce / 限流 / 缓存）需要显式开启，Lite 模式下仅适用单实例
 
-[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/smallanorak/faq-platform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/smallanorak/faq-platform/releases/tag/v0.1.0

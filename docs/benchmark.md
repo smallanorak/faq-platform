@@ -50,7 +50,7 @@
 | 内存 | 13.8 GB（压测时可用约 4.1 GB） |
 | OS | Windows 11（生产多为 Linux，同规格下 IO 与网络开销更低） |
 | JDK | Temurin 17 |
-| 应用 | `faq-platform-server.jar` 0.2.0，默认堆，未调优 |
+| 应用 | `faq-platform-server.jar` 0.2.1，默认堆，未调优 |
 | MySQL / Redis | 同机，`innodb_buffer_pool` 默认；Redis 单实例，集群模式开启 |
 | 召回插件 | `memory`（字符二元组 Jaccard） |
 | 限流 | 压测期间把租户配额调到 90000，避免 429 干扰测量 |

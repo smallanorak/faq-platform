@@ -42,7 +42,7 @@ body:
     attributes:
       label: 版本
       description: tag、commit 或 /actuator/info 返回的 buildVersion
-      placeholder: v0.2.0 / 40d9137
+      placeholder: v0.2.1 / 待填提交哈希
     validations:
       required: true
   - type: textarea
