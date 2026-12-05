@@ -14,6 +14,7 @@ import com.faqplatform.openapi.support.RedisIdempotencyStore;
 import com.faqplatform.openapi.support.RedisNonceStore;
 import com.faqplatform.openapi.support.RedisTenantRateLimiter;
 import com.faqplatform.openapi.support.TenantRateLimiter;
+import com.faqplatform.openapi.web.OpenApiCorsFilter;
 import com.faqplatform.openapi.web.OpenApiSignatureFilter;
 import com.faqplatform.openapi.web.RateLimitFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -197,6 +198,17 @@ public class OpenApiAutoConfiguration {
         } catch (IllegalArgumentException ex) {
             throw new IllegalStateException(ex.getMessage(), ex);
         }
+    }
+
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    public FilterRegistrationBean<Filter> openApiCorsFilter(OpenApiProperties properties) {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(new OpenApiCorsFilter(properties));
+        registration.addUrlPatterns("/openapi/*");
+        registration.setName("openApiCorsFilter");
+        registration.setOrder(5);
+        return registration;
     }
 
     @Bean

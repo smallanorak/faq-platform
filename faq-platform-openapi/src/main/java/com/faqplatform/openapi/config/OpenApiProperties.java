@@ -14,6 +14,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param nonceTtl                 nonce 去重窗口
  * @param defaultQps               租户未取到配额时的默认每秒请求上限
  * @param store                    防重放与限流的存储实现：memory（单实例）/ redis（多实例）
+ * @param corsAllowedOrigins       允许跨域访问开放接口的来源（Origin）白名单；默认空 = 不开启 CORS
  */
 @ConfigurationProperties(prefix = "faq.openapi")
 public record OpenApiProperties(
@@ -25,7 +26,8 @@ public record OpenApiProperties(
         @DefaultValue("X-App-Id") String appHeader,
         @DefaultValue("X-Timestamp") String timestampHeader,
         @DefaultValue("X-Nonce") String nonceHeader,
-        @DefaultValue("X-Signature") String signatureHeader) {
+        @DefaultValue("X-Signature") String signatureHeader,
+        @DefaultValue List<String> corsAllowedOrigins) {
 
     public Optional<AppCredential> find(String appId) {
         return apps.stream().filter(app -> app.appId().equals(appId)).findFirst();

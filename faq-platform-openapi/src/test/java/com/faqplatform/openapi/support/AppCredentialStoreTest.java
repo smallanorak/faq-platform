@@ -42,7 +42,8 @@ class AppCredentialStoreTest {
             "X-App-Id",
             "X-Timestamp",
             "X-Nonce",
-            "X-Signature");
+            "X-Signature",
+            List.of());
 
     @Test
     void databaseCredentialWins() {
