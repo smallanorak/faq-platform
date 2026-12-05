@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.faqplatform</groupId>
+        <artifactId>faq-platform-plugin</artifactId>
+        <version>0.4.0</version>
+    </parent>
+
+    <artifactId>faq-platform-rerank-openai</artifactId>
+    <name>FAQ Platform :: Plugin :: Rerank OpenAI</name>
+    <description>OpenAI 兼容 embedding 服务的重排插件（余弦相似度重排）</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-core</artifactId>
+        </dependency>
+        <!-- 请求体与响应解析。版本由 Spring Boot BOM 管理，与 web 层保持一致 -->
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

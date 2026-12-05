@@ -1,10 +1,12 @@
 package com.faqplatform.core.pipeline;
 
 import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.spi.ChitchatPlugin;
 import com.faqplatform.core.spi.EmbeddingPlugin;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
+import com.faqplatform.core.spi.QueryRewritePlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import java.util.Comparator;
@@ -23,6 +25,8 @@ public class PluginRegistry {
     private final List<LlmPlugin> llmPlugins;
     private final List<FilterPlugin> filterPlugins;
     private final List<EmbeddingPlugin> embeddingPlugins;
+    private final List<ChitchatPlugin> chitchatPlugins;
+    private final List<QueryRewritePlugin> rewritePlugins;
 
     public PluginRegistry(List<FaqPlugin> plugins) {
         this.plugins = List.copyOf(plugins);
@@ -32,6 +36,8 @@ public class PluginRegistry {
         this.llmPlugins = sorted(plugins, LlmPlugin.class, byOrder);
         this.filterPlugins = sorted(plugins, FilterPlugin.class, byOrder);
         this.embeddingPlugins = sorted(plugins, EmbeddingPlugin.class, byOrder);
+        this.chitchatPlugins = sorted(plugins, ChitchatPlugin.class, byOrder);
+        this.rewritePlugins = sorted(plugins, QueryRewritePlugin.class, byOrder);
     }
 
     private static <T extends FaqPlugin> List<T> sorted(
@@ -88,6 +94,14 @@ public class PluginRegistry {
      */
     public Optional<EmbeddingPlugin> embedding() {
         return embeddingPlugins.stream().filter(FaqPlugin::enabled).findFirst();
+    }
+
+    public Optional<ChitchatPlugin> chitchat() {
+        return chitchatPlugins.stream().filter(FaqPlugin::enabled).findFirst();
+    }
+
+    public Optional<QueryRewritePlugin> rewrite() {
+        return rewritePlugins.stream().filter(FaqPlugin::enabled).findFirst();
     }
 
     public List<FaqPlugin> all() {

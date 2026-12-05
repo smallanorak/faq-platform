@@ -16,10 +16,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class JdbcFaqStore implements FaqStore {
 
     private static final String COLUMNS =
-            "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status";
+            "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status, effective_from, effective_to";
 
     private static final String SQL_LIST_PUBLISHED =
-            "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND status = 'PUBLISHED'";
+            "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND status = 'PUBLISHED' "
+            + "AND (effective_from IS NULL OR effective_from <= CURRENT_TIMESTAMP(3)) "
+            + "AND (effective_to IS NULL OR effective_to >= CURRENT_TIMESTAMP(3))";
 
     private static final String SQL_FIND_BY_ID =
             "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";

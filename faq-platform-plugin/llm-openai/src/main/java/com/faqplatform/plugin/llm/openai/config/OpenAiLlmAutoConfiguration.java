@@ -2,6 +2,7 @@ package com.faqplatform.plugin.llm.openai.config;
 
 import com.faqplatform.plugin.llm.openai.OpenAiLlmPlugin;
 import com.faqplatform.plugin.llm.openai.OpenAiLlmProperties;
+import com.faqplatform.plugin.llm.openai.OpenAiQueryRewritePlugin;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -22,5 +23,11 @@ public class OpenAiLlmAutoConfiguration {
     @ConditionalOnMissingBean
     public OpenAiLlmPlugin openAiLlmPlugin(OpenAiLlmProperties properties) {
         return new OpenAiLlmPlugin(properties);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public OpenAiQueryRewritePlugin openAiQueryRewritePlugin(OpenAiLlmProperties properties) {
+        return new OpenAiQueryRewritePlugin(properties);
     }
 }

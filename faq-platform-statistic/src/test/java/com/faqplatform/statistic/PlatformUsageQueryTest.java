@@ -116,8 +116,8 @@ class PlatformUsageQueryTest {
     @DisplayName("被安全策略拒绝的请求不计入命中率分母")
     void rejectedRequestsDoNotDiluteHitRate() {
         LocalDateTime now = LocalDateTime.now();
-        call(1, "FAQ", 10, now.minusHours(1));
-        call(1, "REJECTED", 5, now.minusHours(1));
+        call(1, "FAQ", 10, now);
+        call(1, "REJECTED", 5, now);
 
         PlatformUsageQuery.TenantUsage acme = query.report(1).tenants().get(0);
 

@@ -50,12 +50,12 @@ public class FaqService {
 
     private static final String SQL_INSERT = "INSERT INTO faq_item "
             + "(tenant_id, question, question_hash, answer, answer_type, category_id, tags, weight, status, "
-            + "published_by, published_at) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "effective_from, effective_to, published_by, published_at) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     /** 注意：不含 status，编辑内容不得改变发布状态。 */
     private static final String SQL_UPDATE = "UPDATE faq_item SET question = ?, question_hash = ?, answer = ?, "
-            + "answer_type = ?, category_id = ?, tags = ?, weight = ? "
+            + "answer_type = ?, category_id = ?, tags = ?, weight = ?, effective_from = ?, effective_to = ? "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     private static final String SQL_UPDATE_STATUS =
@@ -71,8 +71,8 @@ public class FaqService {
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     private static final String SQL_UPDATE_PUBLISHED = "UPDATE faq_item SET question = ?, question_hash = ?, "
-            + "answer = ?, answer_type = ?, category_id = ?, tags = ?, weight = ?, status = 'PUBLISHED', "
-            + "published_by = ?, published_at = CURRENT_TIMESTAMP(3) "
+            + "answer = ?, answer_type = ?, category_id = ?, tags = ?, weight = ?, effective_from = ?, effective_to = ?, "
+            + "status = 'PUBLISHED', published_by = ?, published_at = CURRENT_TIMESTAMP(3) "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     /** 软删时改写 question_hash，释放唯一索引占用，允许同租户后续复用同一问题。 */
@@ -188,6 +188,8 @@ public class FaqService {
                     command.categoryId(),
                     String.join(",", command.tags()),
                     command.weight(),
+                    toTimestamp(command.effectiveFrom()),
+                    toTimestamp(command.effectiveTo()),
                     tenantId,
                     faqId);
         } catch (DuplicateKeyException ex) {
@@ -263,6 +265,8 @@ public class FaqService {
                     target.categoryId(),
                     String.join(",", target.tags()),
                     target.weight(),
+                    toTimestamp(target.effectiveFrom()),
+                    toTimestamp(target.effectiveTo()),
                     operatorOf(operator),
                     tenantId,
                     faqId);
@@ -388,6 +392,56 @@ public class FaqService {
         return queryService.tags(tenantId);
     }
 
+    /** 命中 FAQ 后推荐的关联问题，按维护顺序返回。 */
+    public List<FaqDoc> relatedOf(Long tenantId, Long faqId) {
+        require(tenantId, faqId);
+        return queryService.relatedOf(tenantId, faqId);
+    }
+
+    /**
+     * 整体替换 FAQ 的关联问题。先校验目标都存在且同租户，再软删旧关系、按顺序写入新关系。
+     * <p>关联问题不参与召回，只做命中后推荐，因此不改索引、不发 {@link FaqChangedEvent}。</p>
+     */
+    @Transactional
+    public void replaceRelated(Long tenantId, Long faqId, List<Long> relatedIds, String operator) {
+        require(tenantId, faqId);
+        List<Long> ids = relatedIds == null
+                ? List.of()
+                : relatedIds.stream().filter(Objects::nonNull).distinct().toList();
+        validateRelatedExist(tenantId, ids);
+        jdbcTemplate.update(
+                "UPDATE faq_related SET deleted = 1 WHERE tenant_id = ? AND faq_id = ? AND deleted = 0",
+                tenantId,
+                faqId);
+        for (int i = 0; i < ids.size(); i++) {
+            jdbcTemplate.update(
+                    "INSERT INTO faq_related (tenant_id, faq_id, related_faq_id, sort_no) VALUES (?, ?, ?, ?)",
+                    tenantId,
+                    faqId,
+                    ids.get(i),
+                    i);
+        }
+        audit(tenantId, AuditAction.FAQ_RELATED_UPDATE, faqId, "relatedIds=" + ids, operator);
+    }
+
+    private void validateRelatedExist(Long tenantId, List<Long> ids) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>(ids.size() + 1);
+        args.add(tenantId);
+        args.addAll(ids);
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN ("
+                        + placeholders + ")",
+                Long.class,
+                args.toArray());
+        if (count == null || count != ids.size()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "存在无效的 FAQ，无法设置关联");
+        }
+    }
+
     /**
      * 只改标签，不动内容与状态。
      *
@@ -451,13 +505,15 @@ public class FaqService {
                         ps.setString(7, String.join(",", command.tags()));
                         ps.setInt(8, command.weight());
                         ps.setString(9, status.name());
+                        setTimestampOrNull(ps, 10, command.effectiveFrom());
+                        setTimestampOrNull(ps, 11, command.effectiveTo());
                         // 建即发布：直接记下发布人和时间，否则详情里会出现「已发布但没人发布过」
                         if (published) {
-                            ps.setString(10, operatorOf(operator));
-                            ps.setTimestamp(11, new Timestamp(System.currentTimeMillis()));
+                            ps.setString(12, operatorOf(operator));
+                            ps.setTimestamp(13, new Timestamp(System.currentTimeMillis()));
                         } else {
-                            ps.setNull(10, Types.VARCHAR);
-                            ps.setNull(11, Types.TIMESTAMP);
+                            ps.setNull(12, Types.VARCHAR);
+                            ps.setNull(13, Types.TIMESTAMP);
                         }
                         return ps;
                     },
@@ -551,6 +607,19 @@ public class FaqService {
     /** operator 允许为空（内部调用、脚本导入），落库与审计统一记成 admin，避免出现 NULL 与空串两种"没人"。 */
     private String operatorOf(String operator) {
         return operator == null || operator.isBlank() ? "admin" : operator;
+    }
+
+    private static void setTimestampOrNull(PreparedStatement ps, int index, Instant instant)
+            throws java.sql.SQLException {
+        if (instant == null) {
+            ps.setNull(index, Types.TIMESTAMP);
+        } else {
+            ps.setTimestamp(index, Timestamp.from(instant));
+        }
+    }
+
+    private static Timestamp toTimestamp(Instant instant) {
+        return instant == null ? null : Timestamp.from(instant);
     }
 
     /** 审计详情统一格式：只记录问题摘要，避免把整段答案写进日志。 */

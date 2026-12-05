@@ -49,6 +49,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-llm-openai</artifactId>
         </dependency>
+        <!-- 重排插件：默认关闭，配置 faq.plugin.rerank.openai.enabled=true 后生效 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-rerank-openai</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-statistic</artifactId>

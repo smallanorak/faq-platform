@@ -2,6 +2,7 @@ package com.faqplatform.faq.repository;
 
 import com.faqplatform.core.model.FaqDoc;
 import java.sql.ResultSet;
+import java.sql.Timestamp;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.jdbc.core.RowMapper;
@@ -20,6 +21,8 @@ public final class FaqRowMapper implements RowMapper<FaqDoc> {
     public FaqDoc mapRow(ResultSet rs, int rowNum) throws java.sql.SQLException {
         long rawCategoryId = rs.getLong("category_id");
         Long categoryId = rs.wasNull() ? null : rawCategoryId;
+        Timestamp effectiveFrom = rs.getTimestamp("effective_from");
+        Timestamp effectiveTo = rs.getTimestamp("effective_to");
         return new FaqDoc(
                 rs.getLong("id"),
                 rs.getLong("tenant_id"),
@@ -30,7 +33,9 @@ public final class FaqRowMapper implements RowMapper<FaqDoc> {
                 splitTags(rs.getString("tags")),
                 List.of(),
                 rs.getInt("weight"),
-                parseStatus(rs.getString("status")));
+                parseStatus(rs.getString("status")),
+                effectiveFrom == null ? null : effectiveFrom.toInstant(),
+                effectiveTo == null ? null : effectiveTo.toInstant());
     }
 
     private static FaqDoc.AnswerType parseAnswerType(String value) {

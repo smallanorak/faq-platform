@@ -20,5 +20,6 @@
         <module>es-search</module>
         <module>vector-search</module>
         <module>llm-openai</module>
+        <module>rerank-openai</module>
     </modules>
 </project>
