@@ -53,7 +53,7 @@ scrape_configs:
 
 ## 扩副本前必须先做的两件事
 
-1. `FAQ_OPENAPI_STORE=redis`，让 nonce 与限流跨副本共享。内存实现是进程内的，两台机器各算各的——同一个签名能在第二台上重放一次，限流也会被放大成 N 倍。
+1. `FAQ_OPENAPI_STORE=redis`，让 nonce 与限流跨副本共享。内存实现是进程内的，两台机器各算各的：同一个签名能在第二台上重放一次，限流也会被放大成 N 倍。
 2. `FAQ_CLUSTER_ENABLED=true` 并部署 Redis，让 FAQ 变更通过 `faq:index:invalidate` 广播到其它实例（按 faqId 精确失效）；同时给每个 Pod 配不同的 `FAQ_INSTANCE_ID`，否则雪花节点号可能撞车，同一毫秒内生成重复 ID。
 
 WebHook 投递**不需要额外改造**：发送前用 `UPDATE ... WHERE id = ? AND status = 'PENDING'` 把记录抢占成 `SENDING`，只有影响行数为 1 的实例真正发 HTTP，其余实例跳过；持有者崩溃后按 `locked_at` 租约（`max(60s, 单次超时 × 3)`）回收成 `PENDING` 重新排队，不会永久卡死。

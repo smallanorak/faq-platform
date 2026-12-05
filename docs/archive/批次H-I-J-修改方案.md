@@ -24,7 +24,7 @@
 | J | P-3 | 令牌命名 + 只读角色落地 | `AdminProperties`、`AdminAuthFilter`、Controller | 中 |
 | J | P-2 | 租户治理接口（子集） | `PlatformAuthFilter`、`TenantAdminService`、`PlatformTenantController` | 中 |
 
-不做（附理由）：P-2 的「应用凭据在线轮换」——开放接口鉴权只读 `faq.openapi.apps` 配置，不读 `tenant_app` 表，改表不会生效；真闭环需要把鉴权源迁到库（与 A-3 同级的架构改动），单独立项。
+不做（附理由）：P-2 的「应用凭据在线轮换」：开放接口鉴权只读 `faq.openapi.apps` 配置，不读 `tenant_app` 表，改表不会生效；要落地这项改动，需要把鉴权源迁到库（与 A-3 同级的架构改动），单独立项。
 
 ---
 
@@ -43,7 +43,7 @@
    ```
    说明：开放接口鉴权只读 `faq.openapi.apps` 配置，删表行不影响本地调用；租户行保留（管理端令牌绑定 tenant 1，删了系统不可用）。
 3. 新增 `SecurityBaselineCheck`（server）：`prod` profile 下若任一 `app-secret` 等于 `demo-secret-please-change`，或任一 `admin token` 等于 `local-admin-token` → **启动失败**并给出替换指引。默认 profile 不拦，本地体验不变。
-4. README「安全基线」补一条：生产必须覆盖 `FAQ_DEMO_APP_SECRET` 与 `FAQ_ADMIN_TOKEN`（否则启动失败，这是特性不是 bug）。
+4. README「安全基线」补一条：生产必须覆盖 `FAQ_DEMO_APP_SECRET` 与 `FAQ_ADMIN_TOKEN`（未覆盖时启动失败，属于预期行为）。
 
 验证：启动后 `SELECT * FROM tenant_app` 为空、`tenant.code=default`；开放接口仍 200；`--spring.profiles.active=prod` 启动应失败并打印指引。
 
@@ -123,7 +123,7 @@ README 新增「错误码」表（18 行：code / HTTP / 触发条件 / 前端�
 
 ### J-3 / A-4：metrics
 
-- `application.yml`：`exposure.include: health,info,metrics`（不引 prometheus registry——离线仓库无 `micrometer-registry-prometheus`，只在有该依赖的环境再加）。
+- `application.yml`：`exposure.include: health,info,metrics`（不引 prometheus registry：离线仓库缺 `micrometer-registry-prometheus`，只在具备该依赖的环境再加）。
 - 新增 `TaskExecutorMetrics`（server）：注入 `@Qualifier("qaEventListener") ThreadPoolTaskExecutor` 与 `MeterRegistry`，注册 3 个 Gauge：`faq.qa.event.queue.size`、`faq.qa.event.active`、`faq.qa.event.completed`。
 - Hikari 指标由 actuator 自带 `DataSourcePoolMetricsAutoConfiguration` 自动注册，无需代码。
 
