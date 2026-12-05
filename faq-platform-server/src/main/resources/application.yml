@@ -67,7 +67,8 @@ faq:
   pipeline:
     # 以下五项是召回效果的主要旋钮，私有化现场必须能不改包调整
     default-top-k: ${FAQ_PIPELINE_TOP_K:5}
-    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.55}
+    # 命中阈值：memory 插件打分下 0.35 是跨主题相似度（<0.2）与同主题改写（0.4~0.8）的分界
+    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.35}
     # 开启 rerank 时召回池放大倍数：先按 topK*recallFactor 召回，重排后再截断回 topK
     recall-factor: ${FAQ_PIPELINE_RECALL_FACTOR:3}
     timeout-ms: ${FAQ_PIPELINE_TIMEOUT_MS:3000}

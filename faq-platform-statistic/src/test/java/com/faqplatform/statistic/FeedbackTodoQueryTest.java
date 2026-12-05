@@ -107,6 +107,40 @@ class FeedbackTodoQueryTest {
     }
 
     @Test
+    @DisplayName("补同义问法按最近被问取未命中问题：只问过一次的新说法排在前面")
+    void recentMissedOrdersByRecency() {
+        long tenant = 1L;
+        for (int i = 0; i < 5; i++) {
+            insertCallAt(tenant, "怎么重置密码", 30);
+        }
+        insertCallAt(tenant, "云打印怎么配置", 1);
+
+        List<FeedbackTodoQuery.MissedItem> recent = query.recentMissed(tenant, 7, 20);
+
+        assertThat(recent).extracting(FeedbackTodoQuery.MissedItem::question)
+                .containsExactly("云打印怎么配置", "怎么重置密码");
+        assertThat(recent.get(0).count()).isEqualTo(1);
+        // 待办口径仍按次数排：同一条数据在待办里是另一个顺序
+        assertThat(query.missed(tenant, 7, 20).get(0).question()).isEqualTo("怎么重置密码");
+    }
+
+    @Test
+    @DisplayName("最近一次已经答上的说法不再算未命中，哪怕历史上失败过")
+    void recentMissedKeepsOnlyStillFailing() {
+        long tenant = 1L;
+        insertCallAt(tenant, "云打印怎么配置", 5);
+        jdbc.update("INSERT INTO qa_call_log (tenant_id, trace_id, question, source, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                tenant, "t-fixed", "云打印怎么配置", "FAQ",
+                Timestamp.valueOf(LocalDateTime.now().minusHours(1)));
+
+        assertThat(query.recentMissed(tenant, 7, 20)).isEmpty();
+        // 待办口径仍按历史失败统计，两条记录都会算进去
+        assertThat(query.missed(tenant, 7, 20)).extracting(FeedbackTodoQuery.MissedItem::question)
+                .containsExactly("云打印怎么配置");
+    }
+
+    @Test
     @DisplayName("负反馈明细照常返回，faqId 缺失时为 null 而不是 0")
     void returnsNegativeFeedback() {
         insertCall(1L, "怎么重置密码", 1);
@@ -160,6 +194,14 @@ class FeedbackTodoQueryTest {
         for (int i = 0; i < times; i++) {
             insertCallWithSource(tenantId, question, "FALLBACK");
         }
+    }
+
+    /** 指定多少小时前调用过，用来验证按时间排序的口径。 */
+    private void insertCallAt(long tenantId, String question, int hoursAgo) {
+        jdbc.update("INSERT INTO qa_call_log (tenant_id, trace_id, question, source, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?)",
+                tenantId, "t-" + Instant.now().toEpochMilli() + "-" + System.nanoTime(),
+                question, "FALLBACK", Timestamp.valueOf(LocalDateTime.now().minusHours(hoursAgo)));
     }
 
     private void insertCallWithSource(long tenantId, String question, String source) {

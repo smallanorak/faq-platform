@@ -34,6 +34,11 @@ public class FeedbackTodoQuery {
             + "FROM qa_call_log WHERE tenant_id = ? AND created_at >= ? AND source = 'FALLBACK' "
             + "AND question IS NOT NULL GROUP BY question ORDER BY cnt DESC LIMIT ?";
 
+    /** 最近调用流：补别名页据此判断「这句话现在还有没有失败」。 */
+    private static final String SQL_RECENT_CALLS = "SELECT question, source, created_at FROM qa_call_log "
+            + "WHERE tenant_id = ? AND created_at >= ? AND question IS NOT NULL "
+            + "ORDER BY created_at DESC, id DESC LIMIT ?";
+
     private static final String SQL_NEGATIVE = "SELECT f.trace_id, f.faq_id, f.remark, f.created_at, l.question "
             + "FROM faq_feedback f LEFT JOIN qa_call_log l "
             + "ON l.trace_id = f.trace_id AND l.tenant_id = f.tenant_id "
@@ -67,6 +72,58 @@ public class FeedbackTodoQuery {
                     lastAt == null ? null : lastAt.toInstant(), List.of());
         }, tenantId, since, scan);
         return merge(raw, capped);
+    }
+
+    /**
+     * 按「最近被问」取当前仍未命中的问题。
+     *
+     * <p>与 {@link #missed} 的区别在口径和排序：待办按次数排，优先处理高频缺口；补同义问法要的是
+     * 新鲜说法，一次也算——按次数排会把只被问过一次的新问法挤出扫描窗口。</p>
+     *
+     * <p>判定依据是「这句话最近一次的调用结果」，不是「曾经有没有失败过」。补完别名或调整阈值后，
+     * 同一句话可能已经能答上了；只要还按历史失败记录取，补别名页就会一直推荐已经登记过的说法，
+     * 运营点「采纳」只会得到「本来就已存在」。所以这里倒序扫最近若干条调用，每个问法只保留
+     * 最后一次的来源，非 FALLBACK 的整条丢弃。</p>
+     */
+    public List<MissedItem> recentMissed(Long tenantId, int days, int limit) {
+        Timestamp since = since(days);
+        int capped = Limits.limit(limit);
+        int scan = Math.min(capped * 3, MAX_SCAN);
+        Map<String, Recent> byQuestion = new LinkedHashMap<>();
+        jdbcTemplate.query(SQL_RECENT_CALLS, rs -> {
+            // SQL 已按时间倒序：第一次见到的就是最后一次调用
+            String question = rs.getString("question");
+            String source = rs.getString("source");
+            Timestamp at = rs.getTimestamp("created_at");
+            Recent recent = byQuestion.get(question);
+            if (recent == null) {
+                recent = new Recent(question, source, at);
+                byQuestion.put(question, recent);
+            }
+            recent.count++;
+        }, tenantId, since, scan);
+        List<MissedItem> result = new ArrayList<>();
+        for (Recent recent : byQuestion.values()) {
+            if ("FALLBACK".equals(recent.source)) {
+                result.add(new MissedItem(recent.question, recent.count,
+                        recent.lastAt == null ? null : recent.lastAt.toInstant(), List.of()));
+            }
+        }
+        return result.size() > capped ? List.copyOf(result.subList(0, capped)) : List.copyOf(result);
+    }
+
+    /** 最近一次调用的来源与累计次数。 */
+    private static final class Recent {
+        private final String question;
+        private final String source;
+        private final Timestamp lastAt;
+        private long count;
+
+        private Recent(String question, String source, Timestamp lastAt) {
+            this.question = question;
+            this.source = source;
+            this.lastAt = lastAt;
+        }
     }
 
     public List<NegativeItem> negative(Long tenantId, int days, int limit) {

@@ -160,12 +160,12 @@
 
 <div class="hero">
   <h1>把散落的 FAQ，变成一个能被任何系统调用的问答接口</h1>
-  <p>500 条企业 IT / 人事 / 财务 FAQ，字符二元组召回，阈值 0.55。输入一个真实问题，看它命中什么、为什么命中、命不中时返回什么。</p>
+  <p>500 条企业 IT / 人事 / 财务 FAQ，单字 IDF 余弦 + 字符二元组 Dice 召回，阈值 0.35。输入一个真实问题，看它命中什么、为什么命中、命不中时返回什么。</p>
 
 </div>
 
 <div class="notice">
-  <div>本页是前端回放：召回算法与后端 <code>memory-search</code> 插件一致（字符二元组 Jaccard + 权重微调），数据来自仓库的 500 条演示 FAQ。最后一示例没有配同义问法，会走兜底并进入「未命中待办」。真实服务还包含签名、限流、租户隔离与审计，见文末命令。</div>
+  <div>本页是前端回放：召回算法与后端 <code>memory-search</code> 插件一致（单字 IDF 余弦 0.55 + 字符二元组 Dice 0.45，阈值 0.35），数据来自仓库的 500 条演示 FAQ。最后一个示例在库里没有对应条目，会走兜底并进入「未命中待办」——那是补知识，不是调算法能解决的。真实服务还包含签名、限流、租户隔离与审计，见文末命令。</div>
 </div>
 
 <main>
@@ -181,6 +181,7 @@
       <button class="chip" type="button">报销流程怎么走</button>
       <button class="chip" type="button">忘记企业邮箱密码</button>
       <button class="chip" type="button">入职要带什么材料</button>
+      <button class="chip" type="button">社保怎么交</button>
     </div>
   </div>
 
@@ -203,12 +204,32 @@ POST /openapi/v1/qa/ask
 
 <script>
 (function () {
-  var THRESHOLD = 0.55;
+  var THRESHOLD = 0.35;
   var TOP_K = 5;
+  var UNIGRAM_WEIGHT = 0.55;
+  var SCORE_CAP = 0.95;
+  // 与后端 TenantIndex.QUESTION_FRAMES 一致，顺序从长到短
+  var QUESTION_FRAMES = ['请问一下', '请问', '咨询一下', '想咨询', '一下', '怎么办', '怎么样', '怎么弄',
+    '怎么', '怎样', '如何', '什么', '哪些', '哪个', '哪里', '在哪', '能不能', '能否', '是否', '可以',
+    '吗', '呢', '吧', '啊', '呀', '嘛'];
   var docs = [];
+  var entries = [];
+  var df = new Map();
+  var documents = 0;
 
-  function grams(text) {
-    var s = (text || '').toLowerCase().replace(/\s+/g, '');
+  function normalize(text) {
+    var s = (text || '').toLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
+    QUESTION_FRAMES.forEach(function (f) { s = s.split(f).join(''); });
+    return s;
+  }
+
+  function unigrams(s) {
+    var set = new Set();
+    for (var i = 0; i < s.length; i++) set.add(s.charAt(i));
+    return set;
+  }
+
+  function bigrams(s) {
     var set = new Set();
     if (s.length < 2) {
       if (s.length === 1) set.add(s);
@@ -218,44 +239,75 @@ POST /openapi/v1/qa/ask
     return set;
   }
 
-  function score(query, qGrams, entry) {
-    if (entry.alias.toLowerCase() === query) return entry.isSyn ? 0.98 : 1.0;
-    if (!entry.grams.size || !qGrams.size) return 0;
-    var inter = 0;
-    qGrams.forEach(function (g) { if (entry.grams.has(g)) inter++; });
-    if (!inter) return 0;
-    var union = qGrams.size + entry.grams.size - inter;
-    var jaccard = inter / union;
-    var w = Math.min(100, Math.max(0, entry.w || 0));
-    return Math.min(0.95, jaccard + w / 100 * 0.01);
+  function idf(gram) {
+    if (!documents) return 1;
+    return Math.log(1 + documents / (1 + (df.get(gram) || 0)));
   }
 
   function index() {
-    var entries = [];
+    entries = [];
+    df = new Map();
+    documents = 0;
     docs.forEach(function (d) {
-      entries.push({ doc: d, alias: d.q, grams: grams(d.q), w: d.w, isSyn: false });
-      (d.s || []).forEach(function (syn) {
-        entries.push({ doc: d, alias: syn, grams: grams(syn), w: d.w, isSyn: true });
+      var aliases = [{ text: d.q, isSyn: false }];
+      (d.s || []).forEach(function (syn) { aliases.push({ text: syn, isSyn: true }); });
+      aliases.forEach(function (a) {
+        var n = normalize(a.text);
+        if (!n) return;
+        var uni = unigrams(n);
+        documents++;
+        uni.forEach(function (g) { df.set(g, (df.get(g) || 0) + 1); });
+        entries.push({
+          doc: d, alias: a.text, normalized: n, uni: uni, bi: bigrams(n),
+          w: d.w, isSyn: a.isSyn, uniNorm: 0
+        });
       });
+    });
+    entries.forEach(function (e) {
+      e.uni.forEach(function (g) { var w = idf(g); e.uniNorm += w * w; });
     });
     return entries;
   }
 
-  var entries = [];
+  function score(query, qUni, qBi, entry) {
+    if (entry.normalized === query) return { s: entry.isSyn ? 0.98 : 1.0, cosine: 1, dice: 1 };
+    if (!entry.bi.size || !qBi.size) return { s: 0, cosine: 0, dice: 0 };
+    var dot = 0;
+    var qNorm = 0;
+    qUni.forEach(function (g) {
+      var w = idf(g);
+      var w2 = w * w;
+      qNorm += w2;
+      if (entry.uni.has(g)) dot += w2;
+    });
+    if (dot <= 0) return { s: 0, cosine: 0, dice: 0 };
+    var cosine = dot / Math.sqrt(qNorm * entry.uniNorm);
+    var inter = 0;
+    qBi.forEach(function (g) { if (entry.bi.has(g)) inter++; });
+    var dice = inter ? 2 * inter / (qBi.size + entry.bi.size) : 0;
+    var base = UNIGRAM_WEIGHT * cosine + (1 - UNIGRAM_WEIGHT) * dice;
+    if (base <= 0) return { s: 0, cosine: 0, dice: 0 };
+    var w = Math.min(100, Math.max(0, entry.w || 0));
+    return { s: Math.min(SCORE_CAP, base + w / 100 * 0.01), cosine: cosine, dice: dice };
+  }
 
   function render(query) {
     var q = query.trim();
     if (!q) return;
     var t0 = performance.now();
-    var normalized = q.toLowerCase();
-    var qGrams = grams(normalized);
+    var normalized = normalize(q);
+    var qUni = unigrams(normalized);
+    var qBi = bigrams(normalized);
     var best = {};
     entries.forEach(function (e) {
-      var s = score(normalized, qGrams, e);
-      if (s <= 0) return;
+      var r = score(normalized, qUni, qBi, e);
+      if (r.s <= 0) return;
       var prev = best[e.doc.q];
-      if (!prev || s > prev.score) {
-        best[e.doc.q] = { doc: e.doc, score: s, alias: e.alias, isSyn: e.isSyn };
+      if (!prev || r.s > prev.score) {
+        best[e.doc.q] = {
+          doc: e.doc, score: r.s, alias: e.alias, isSyn: e.isSyn,
+          cosine: r.cosine, dice: r.dice
+        };
       }
     });
     var hits = Object.keys(best).map(function (k) { return best[k]; })
@@ -289,7 +341,8 @@ POST /openapi/v1/qa/ask
         '<span class="hit-score">相似度 ' + pct + '%</span></div>' +
         '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
         '<div class="hit-a">' + esc(h.doc.a) + '</div>' +
-        '<div class="hit-why">' + why + '，字符二元组 Jaccard 相似度</div>' +
+        '<div class="hit-why">' + why + '，单字 IDF 余弦 ' + Math.round(h.cosine * 100) +
+        '% + 二元组 Dice ' + Math.round(h.dice * 100) + '% 加权合成</div>' +
         '</div>';
     }).join('');
   }
