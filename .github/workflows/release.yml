@@ -51,10 +51,11 @@ jobs:
       - name: Extract changelog section
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
+          # 标题行是「## [0.3.0] - 2026-12-05」这类带日期的形式，用前缀匹配而不是整行相等。
           awk -v target="## [${VERSION}]" '
-            $0 ~ /^## \[/ {
+            /^## \[/ {
               if (found) exit
-              if ($0 == target) { found=1; next }
+              if (index($0, target) == 1) { found=1; next }
             }
             found { print }
           ' CHANGELOG.md > release-notes.md
