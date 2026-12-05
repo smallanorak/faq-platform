@@ -6,6 +6,7 @@ import com.faqplatform.core.pipeline.PluginRegistry;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.SessionTurnStore;
+import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -35,10 +36,11 @@ public class FaqCoreAutoConfiguration {
     @ConditionalOnMissingBean
     public AnswerPipeline answerPipeline(PluginRegistry pluginRegistry, PipelineProperties properties,
                                          ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver,
-                                         ObjectProvider<SessionTurnStore> sessionTurnStore) {
+                                         ObjectProvider<SessionTurnStore> sessionTurnStore,
+                                         ObjectProvider<SystemPromptStore> systemPromptStore) {
         // 没有业务模块提供实现时 getIfAvailable 返回 null：编排器回落全局兜底话术，按单轮处理
         return new AnswerPipeline(pluginRegistry, properties, fallbackPhraseResolver.getIfAvailable(),
-                sessionTurnStore.getIfAvailable());
+                sessionTurnStore.getIfAvailable(), systemPromptStore.getIfAvailable());
     }
 
     @Bean

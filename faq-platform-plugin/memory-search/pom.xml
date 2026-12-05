@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.faqplatform</groupId>
         <artifactId>faq-platform-plugin</artifactId>
-        <version>0.2.1</version>
+        <version>0.3.0</version>
     </parent>
 
     <artifactId>faq-platform-memory-search</artifactId>

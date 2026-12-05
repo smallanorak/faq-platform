@@ -2,6 +2,7 @@ package com.faqplatform.statistic;
 
 import com.faqplatform.core.event.AnswerCompletedEvent;
 import com.faqplatform.core.model.AnswerResult;
+import com.faqplatform.core.model.LlmUsage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -12,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
@@ -57,10 +59,35 @@ class QaCallLogRecorderTest {
                 .isEqualTo(QaCallLogRecorder.REJECTED_MARK + " 长度=0");
     }
 
+    @Test
+    void usageTokensArePersistedForGeneratedAnswer() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        QaCallLogRecorder recorder = new QaCallLogRecorder(jdbc);
+
+        recorder.onAnswerCompleted(new AnswerCompletedEvent(1L, "demo-app", "开放问题",
+                new AnswerResult(AnswerResult.Source.GENERATED, "模型答案", List.of(), "trace-3", 900L, null,
+                        new LlmUsage(320, 46))));
+
+        verify(jdbc).update(anyString(), eq(1L), eq("demo-app"), eq("trace-3"), anyString(),
+                eq("GENERATED"), any(), any(), any(), eq(320), eq(46));
+    }
+
+    @Test
+    void usageColumnsAreNullWhenPluginDoesNotReport() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        QaCallLogRecorder recorder = new QaCallLogRecorder(jdbc);
+
+        recorder.onAnswerCompleted(new AnswerCompletedEvent(1L, "demo-app", "问题",
+                new AnswerResult(AnswerResult.Source.GENERATED, "答案", List.of(), "trace-4", 12L)));
+
+        verify(jdbc).update(anyString(), eq(1L), eq("demo-app"), eq("trace-4"), anyString(),
+                eq("GENERATED"), any(), any(), any(), isNull(), isNull());
+    }
+
     private String capturedQuestion(JdbcTemplate jdbc) {
         ArgumentCaptor<String> question = ArgumentCaptor.forClass(String.class);
         verify(jdbc).update(anyString(), eq(1L), eq("demo-app"), anyString(),
-                question.capture(), anyString(), any(), any(), any());
+                question.capture(), anyString(), any(), any(), any(), any(), any());
         return question.getValue();
     }
 }

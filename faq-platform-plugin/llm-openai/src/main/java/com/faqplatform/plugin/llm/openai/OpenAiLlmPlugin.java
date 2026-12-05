@@ -5,8 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
+import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.spi.LlmPlugin;
 
 import java.io.BufferedReader;
@@ -80,13 +82,20 @@ public class OpenAiLlmPlugin implements LlmPlugin {
 
     @Override
     public String generate(LlmRequest request) {
-        StringBuilder answer = new StringBuilder();
-        generateStream(request, answer::append);
-        return answer.toString();
+        return complete(request, null).text();
     }
 
     @Override
     public void generateStream(LlmRequest request, java.util.function.Consumer<String> onDelta) {
+        complete(request, onDelta);
+    }
+
+    /**
+     * 生成并解析用量：流末尾服务端会单独发一条只带 {@code usage} 的 chunk，
+     * 请求里已通过 {@code stream_options.include_usage} 打开。用量缺失时返回 null。
+     */
+    @Override
+    public LlmCompletion complete(LlmRequest request, java.util.function.Consumer<String> onDelta) {
         String payload = buildPayload(request).toString();
         HttpRequest httpRequest = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofMillis(properties.timeoutMs()))
@@ -107,11 +116,23 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         if (response.statusCode() != 200) {
             throw new IllegalStateException("模型服务返回 " + response.statusCode() + "：" + readBriefly(response.body()));
         }
-        readStream(response.body(), onDelta);
+        StringBuilder answer = new StringBuilder();
+        LlmUsage usage = readStream(response.body(), delta -> {
+            answer.append(delta);
+            if (onDelta != null) {
+                onDelta.accept(delta);
+            }
+        });
+        return new LlmCompletion(answer.toString(), usage);
     }
 
-    /** 解析 SSE：只处理 {@code data:} 行，遇到 {@code [DONE]} 结束。 */
-    private void readStream(InputStream body, java.util.function.Consumer<String> onDelta) {
+    /**
+     * 解析 SSE：只处理 {@code data:} 行，遇到 {@code [DONE]} 结束。
+     *
+     * @return 流中带回的用量；没有则为 null
+     */
+    private LlmUsage readStream(InputStream body, java.util.function.Consumer<String> onDelta) {
+        LlmUsage usage = null;
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
             String line;
             while ((line = reader.readLine()) != null) {
@@ -127,10 +148,17 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 if (delta.isTextual() && !delta.asText().isEmpty()) {
                     onDelta.accept(delta.asText());
                 }
+                JsonNode reported = node.path("usage");
+                if (reported.isObject()) {
+                    usage = new LlmUsage(
+                            reported.hasNonNull("prompt_tokens") ? reported.get("prompt_tokens").asInt() : null,
+                            reported.hasNonNull("completion_tokens") ? reported.get("completion_tokens").asInt() : null);
+                }
             }
         } catch (IOException ex) {
             throw new IllegalStateException("读取模型流式响应失败：" + ex.getMessage(), ex);
         }
+        return usage;
     }
 
     private static String readBriefly(InputStream body) {
@@ -151,6 +179,10 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         ObjectNode root = MAPPER.createObjectNode();
         root.put("model", properties.model());
         root.put("stream", true);
+        if (properties.reportUsage()) {
+            // 流式默认不回传用量，需要显式打开；末尾会多一条只带 usage 的 chunk
+            root.putObject("stream_options").put("include_usage", true);
+        }
         root.put("temperature", properties.temperature());
         root.put("max_tokens", request.maxTokens() > 0 ? request.maxTokens() : properties.maxTokens());
 
@@ -173,7 +205,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
 
     private String systemMessage(LlmRequest request) {
         String base = request.systemPrompt() != null && !request.systemPrompt().isBlank()
-                ? request.systemPrompt() : properties.systemPrompt();
+                ? request.systemPrompt() : configuredSystemPrompt();
         List<FaqHit> context = request.context();
         if (context.isEmpty()) {
             return base;
@@ -189,6 +221,13 @@ public class OpenAiLlmPlugin implements LlmPlugin {
             count++;
         }
         return builder.toString();
+    }
+
+    /** 配置为空（yml 用环境变量占位且未设值）时用内置默认，避免提示词整体为空。 */
+    private String configuredSystemPrompt() {
+        String configured = properties.systemPrompt();
+        return configured == null || configured.isBlank()
+                ? OpenAiLlmProperties.DEFAULT_SYSTEM_PROMPT : configured;
     }
 
     private static String truncate(String text, int max) {

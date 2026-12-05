@@ -5,8 +5,10 @@ import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
+import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
+import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FilterPlugin;
@@ -14,12 +16,15 @@ import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
+import com.faqplatform.core.spi.SystemPromptStore;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -249,9 +254,105 @@ class AnswerPipelineTest {
         assertTrue(deltas.isEmpty(), "FAQ 直出没有增量，由接入层整段补发");
     }
 
+    @Test
+    void tenantPromptIsPassedToPlugin() {
+        StubLlm llm = new StubLlm();
+        StubPromptStore store = new StubPromptStore();
+        store.prompt = "租户口径";
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, store);
+
+        AnswerResult result = pipeline.answer(new AskCommand(1L, "demo-app", "如何申请账号", 3, null, "trace-1"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source());
+        assertEquals("租户口径", llm.last.systemPrompt());
+    }
+
+    @Test
+    void blankTenantPromptFallsBackToPluginDefault() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null,
+                new StubPromptStore());
+
+        pipeline.answer(command("如何申请账号"));
+
+        assertNull(llm.last.systemPrompt(), "未配置时应留空，由插件使用默认提示词");
+    }
+
+    @Test
+    void promptStoreFailureDoesNotBlockGeneration() {
+        StubLlm llm = new StubLlm();
+        StubPromptStore broken = new StubPromptStore();
+        broken.fail = true;
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, broken);
+
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source(), "提示词读取失败不能影响回答");
+        assertNull(llm.last.systemPrompt());
+    }
+
+    @Test
+    void generatedAnswerCarriesUsage() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null);
+
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+
+        assertNotNull(result.usage(), "生成结果应带回用量");
+        assertEquals(11, result.usage().promptTokens());
+        assertEquals(4, result.usage().completionTokens());
+    }
+
+    @Test
+    void faqDirectDoesNotQueryPromptStore() {
+        StubLlm llm = new StubLlm();
+        StubPromptStore store = new StubPromptStore();
+        store.prompt = "租户口径";
+        AnswerPipeline pipeline = pipeline(0.9, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, store);
+
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+
+        assertEquals(AnswerResult.Source.FAQ, result.source());
+        assertNull(result.usage(), "FAQ 直出没有生成用量");
+        assertEquals(0, store.reads, "FAQ 直出不读提示词");
+        assertEquals(0, llm.calls);
+    }
+
+    /** 可配置返回值与故障行为的提示词存储。 */
+    private static final class StubPromptStore implements SystemPromptStore {
+
+        private String prompt;
+        private boolean fail;
+        private int reads;
+
+        @Override
+        public String promptFor(Long tenantId) {
+            reads++;
+            if (fail) {
+                throw new IllegalStateException("库挂了");
+            }
+            return prompt;
+        }
+
+        @Override
+        public void save(Long tenantId, String prompt) {
+            if (fail) {
+                throw new IllegalStateException("库挂了");
+            }
+            this.prompt = prompt;
+        }
+    }
+
     /** 组装一份带策略、可选模型与会话存储的编排器。 */
     private AnswerPipeline pipeline(double score, int hits, PipelineProperties.AnswerStrategy strategy,
                                     boolean generate, LlmPlugin llm, SessionTurnStore store) {
+        return pipeline(score, hits, strategy, generate, llm, store, null);
+    }
+
+    /** 组装一份带租户提示词存储的编排器。 */
+    private AnswerPipeline pipeline(double score, int hits, PipelineProperties.AnswerStrategy strategy,
+                                    boolean generate, LlmPlugin llm, SessionTurnStore store,
+                                    SystemPromptStore promptStore) {
         List<FaqPlugin> plugins = new ArrayList<>();
         plugins.add(new RecordingSearch(score, hits));
         if (llm != null) {
@@ -259,7 +360,7 @@ class AnswerPipelineTest {
         }
         PipelineProperties properties = new PipelineProperties(5, 3, 0.55, 3000, 500, "兜底话术",
                 new PipelineProperties.Steps(true, false, generate), strategy, 3, 512);
-        return new AnswerPipeline(new PluginRegistry(plugins), properties, null, store);
+        return new AnswerPipeline(new PluginRegistry(plugins), properties, null, store, promptStore);
     }
 
     /** 记录最后一次请求与增量输出。 */
@@ -267,6 +368,7 @@ class AnswerPipelineTest {
 
         private LlmRequest last;
         private String answer = "模型答案";
+        private LlmUsage usage = new LlmUsage(11, 4);
         private int calls;
 
         @Override
@@ -287,6 +389,17 @@ class AnswerPipelineTest {
             this.calls++;
             onDelta.accept("模型");
             onDelta.accept("答案");
+        }
+
+        @Override
+        public LlmCompletion complete(LlmRequest request, java.util.function.Consumer<String> onDelta) {
+            this.last = request;
+            this.calls++;
+            if (onDelta != null) {
+                onDelta.accept("模型");
+                onDelta.accept("答案");
+            }
+            return new LlmCompletion(answer, usage);
         }
 
         @Override

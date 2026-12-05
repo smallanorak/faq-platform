@@ -134,7 +134,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
 # {"recall":true,"filters":true,"rerank":false,"generate":false,"streaming":false,"embedding":false,
 #  "statistics":true,"plugins":["sensitive-word","llm-openai(disabled)","memory"],
-#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.2.1"}
+#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.3.0"}
 ```
 
 插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
@@ -329,7 +329,7 @@ mvn -o install
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.2.1</version>
+  <version>0.3.0</version>
 </dependency>
 ```
 
@@ -371,6 +371,24 @@ export FAQ_PIPELINE_STEPS_GENERATE=true
 > `FAQ_PIPELINE_STEPS_GENERATE` 在 `application.yml` 里已绑到 `faq.pipeline.steps.generate`，环境变量与启动参数 `--faq.pipeline.steps.generate=true` 都可生效。
 
 `llm-openai` 走 OpenAI 兼容协议，DeepSeek / Qwen / 豆包 / 本地 vLLM 只改 `base-url` 与 `model`。提示词不放插件里：系统提示词由 `faq.plugin.llm.openai.system-prompt` 提供，召回候选作为「参考资料」注入，`max-context-items` 与 `max-context-chars` 控制注入量。
+
+### 提示词与计量
+
+提示词分两级：`faq.plugin.llm.openai.system-prompt` 是全局默认值，租户需要自己的口径时用管理端接口覆盖，存 `tenant.llm_system_prompt`。
+
+```bash
+# 读取当前租户的提示词（systemPrompt 为 null 表示未配置）
+curl -H "X-Admin-Token: $TOKEN" http://localhost:8080/api/v1/tenant/llm-settings
+
+# 设置；传空串或 null 表示清除，回落全局默认
+curl -X PUT http://localhost:8080/api/v1/tenant/llm-settings \
+  -H "X-Admin-Token: $TOKEN" -H "Content-Type: application/json" \
+  -d '{"systemPrompt":"你是某某公司的内部助手，称呼用户为同事，回答不超过 100 字。"}'
+```
+
+保存后本机立即生效，多实例最迟一个缓存周期（`faq.tenant.cache-ttl`，默认 60s）。读取失败只记日志，生成照常进行，使用全局默认。
+
+计量写在 `qa_call_log`：`prompt_tokens` / `completion_tokens` 由插件从流末尾的 `usage` 解析，非生成请求为 NULL。`GET /api/v1/tenant/call-log/{traceId}` 一并返回这两个字段，按租户汇总后可接计费。个别兼容实现不认 `stream_options` 时把 `FAQ_LLM_REPORT_USAGE` 设为 false，代价是没有用量。
 
 ### 选择策略
 
@@ -464,6 +482,8 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/流式/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`：`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
+| GET | `/api/v1/tenant/llm-settings` | 当前租户的系统提示词；`available=false` 表示部署没有配置存储 |
+| PUT | `/api/v1/tenant/llm-settings` | 设置或清除系统提示词（上限 1000 字），保存后本机立即生效 |
 | GET | `/api/v1/tenant/category` | 分类扁平列表 |
 | GET | `/api/v1/tenant/category/tree` | 分类树 |
 | POST/PUT | `/api/v1/tenant/category`、`/api/v1/tenant/category/{id}` | 新增/修改（防自挂与循环，body `{"parentId":null,"name":"账号","sortNo":0}`，写操作记审计） |
@@ -716,7 +736,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-自动化测试共 **415 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.6%、分支 65.0%**，各模块明细见下文。
+自动化测试共 **433 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.4%、分支 64.8%**，各模块明细见下文。
 
 覆盖范围按能力划分：
 
@@ -730,29 +750,29 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 415 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
+`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 433 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
 
 **覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准：server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 
-当前基线（2026-12-05，聚合 80.6% 行 / 65.0% 分支）：
+当前基线（2026-12-05，聚合 80.4% 行 / 64.8% 分支）：
 
 | 模块 | 行 | 分支 |
 | --- | --- | --- |
-| core | 87.2% | 71.4% |
-| tenant | 85.2% | 65.9% |
+| core | 85.2% | 69.1% |
+| tenant | 84.6% | 66.0% |
 | faq | 75.5% | 59.3% |
 | filter | 92.8% | 89.6% |
 | memory-search | 90.8% | 76.9% |
 | es-search | 68.1% | 51.2% |
-| llm-openai | 81.0% | 68.8% |
-| statistic | 95.1% | 79.3% |
-| admin | 70.6% | 55.9% |
+| llm-openai | 83.6% | 67.7% |
+| statistic | 94.1% | 78.0% |
+| admin | 71.2% | 56.6% |
 | openapi | 79.8% | 66.9% |
 | server（单模块口径，不进聚合） | 62.6% | 33.8% |
 
 门禁绑在 `verify` 上：行 **55%**、分支 **45%**，按当前基线低两个百分点设定，用于防止覆盖率回退。server 模块只包含启动与装配代码，`check` 单独跳过（聚合报告仍包含其数据）。低于阈值时构建失败并打印 `Rule violated`。
 
-覆盖率较低的三个模块是 `es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）、`admin`（70.6%，Web 层为主）与 `server`（62.6%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
+覆盖率较低的三个模块是 `es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）、`admin`（71.2%，Web 层为主）与 `server`（62.6%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
 
 代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，默认不参与构建：离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败。联网机器执行：
 
@@ -765,8 +785,8 @@ mvn -Pqa spotless:apply    # 自动格式化
 
 - 生成能力默认关闭，且 `faq-first` 策略下零候选不生成：没有参考资料的生成不可追溯，与「答案来自人工审核内容」的定位冲突。需要「答得上优先」时切 `hybrid`，同时接受幻觉风险。
 - 开启生成后单次问答从毫秒级变为秒级（本地假模型约 0.3s，真实模型通常 1–3s），`pipeline.timeout-ms` 只做告警不做硬超时，接入方需自行设置请求超时并渲染「正在输入」。
-- 生成暂不计量 token：`qa_call_log` 只有耗时与来源，没有 prompt/completion 计数。多租户对外计费前需要补这一层。
-- 系统提示词目前是全局配置（`faq.plugin.llm.openai.system-prompt`），尚未支持按租户覆盖；`LlmRequest.systemPrompt` 字段已预留。
+- 生成按 token 计量但不计金额：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，单价随模型与供应商变化，需在外部按租户汇总后换算。服务端未返回用量时两列为 NULL，和「用量为 0」分开。
+- 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
 - `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
 - 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。
 - 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。跨话题追问应携带明确问法，或等语义召回 / 查询改写落地。
@@ -842,6 +862,9 @@ faq:
         timeout-ms: ${FAQ_LLM_TIMEOUT_MS:15000}
         max-context-items: ${FAQ_LLM_CONTEXT_ITEMS:3}    # 注入提示词的候选条数
         max-context-chars: ${FAQ_LLM_CONTEXT_CHARS:600}  # 每条候选答案截断长度
+        system-prompt: ${FAQ_LLM_SYSTEM_PROMPT:}         # 全局默认提示词，空则用插件内置默认
+        history-chars: ${FAQ_LLM_HISTORY_CHARS:200}      # 历史答案截断长度
+        report-usage: ${FAQ_LLM_REPORT_USAGE:true}       # 要不要服务端回传 token 用量
   filter:
     sensitive:
       enabled: ${FAQ_SENSITIVE_ENABLED:true}
