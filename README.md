@@ -197,7 +197,7 @@ http://localhost:8080/admin.html
 
 ![FAQ 管理](docs/assets/admin-faq.png)
 
-**未命中待办** —— 按问法字面聚合兜底问题（同义说法不自动合并），点「转草稿」直接生成草稿去补答案；下面是点了「没用」的负反馈明细。
+**未命中待办** —— 按问法字面聚合兜底问题（同义说法不自动合并）。每条可以先点「找相似」看看有没有能合并的旧条目：同租户的已发布 FAQ 会按相似度排出来，确认后一键把这条问法并入它的同义问法，不用新建重复条目；确实没有才点「转草稿」。下面是点了「没用」的负反馈明细。
 
 ![未命中待办](docs/assets/admin-todo.png)
 
@@ -363,6 +363,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 | GET | `/api/v1/tenant/stat/trend?days=7` | 按日趋势数组，日期连续（无数据的日期也返回全 0），最后一天固定是今天；历史日期有聚合行就读 `qa_stat_daily`，缺聚合行的回退明细，今天永远走明细 |
 | GET | `/api/v1/tenant/stat/top?days=7&limit=10&source=FAQ` | 高频问题（`questions`）与高命中 FAQ（`topFaqs`，左连 `faq_item` 取问题文本）；`source` 可选 `FAQ`/`FALLBACK`/`GENERATED`/`REJECTED`，空表示全部 |
 | GET | `/api/v1/tenant/feedback/todo?days=7&limit=20` | 反馈待办：未命中问题 + 负反馈明细 |
+| GET | `/api/v1/tenant/faq/similar?question=…&limit=5` | 为未命中问题找最接近的已发布 FAQ：阈值放到 0 再跑一次召回，按 `faqId` 去重后返回 `faqId`/`question`/`score`/`matchedBy`/`answerPreview`。分数只表示相对排序，不表示可以直接回答 |
 | POST | `/api/v1/tenant/feedback/draft` | 一键转草稿，body `{"question":"…"}` |
 | GET | `/api/v1/tenant/audit?page=1&size=20&action=FAQ_PUBLISH` | 审计日志；`action` 取值见下方「审计动作」，非法值 400 |
 | GET | `/api/v1/tenant/call-log/{traceId}` | 按 traceId 反查一条调用明细：提问原文、来源、最高分、命中的 FAQ、耗时、反馈结论；只查得到本租户的记录，跨租户返回 404。`traceId` 长度 1–64，空或超长 400 |
