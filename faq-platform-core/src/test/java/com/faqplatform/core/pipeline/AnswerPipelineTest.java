@@ -23,6 +23,7 @@ import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
+import com.faqplatform.core.spi.TokenQuotaGuard;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -201,6 +202,44 @@ class AnswerPipelineTest {
         AnswerPipeline pipeline = pipeline(0.9, 1, PipelineProperties.AnswerStrategy.LLM_FIRST, true, null, null);
 
         assertEquals(AnswerResult.Source.FAQ, pipeline.answer(command("如何申请账号")).source());
+    }
+
+    @Test
+    void quotaExhaustedShortCircuitsToFallback() {
+        StubLlm llm = new StubLlm();
+        TokenQuotaGuard guard = tenantId -> new TokenQuotaGuard.TokenQuota(100, 100);
+        AnswerPipeline pipeline = generatePipeline(0.3, 2, llm, guard);
+
+        AnswerResult result = pipeline.answer(command("换个说法问同一件事"));
+
+        assertEquals(AnswerResult.Source.FALLBACK, result.source());
+        assertTrue(result.answer().contains("今日生成额度已用完"));
+        assertEquals(0, llm.calls, "额度用完不应调用模型");
+    }
+
+    @Test
+    void quotaNotExhaustedGeneratesNormally() {
+        StubLlm llm = new StubLlm();
+        TokenQuotaGuard guard = tenantId -> new TokenQuotaGuard.TokenQuota(100, 10);
+        AnswerPipeline pipeline = generatePipeline(0.3, 2, llm, guard);
+
+        assertEquals(
+                AnswerResult.Source.GENERATED,
+                pipeline.answer(command("换个说法问同一件事")).source());
+        assertEquals(1, llm.calls);
+    }
+
+    @Test
+    void quotaGuardUnavailableOrFailureDoesNotBlockGeneration() {
+        StubLlm llm = new StubLlm();
+        TokenQuotaGuard failing = tenantId -> {
+            throw new IllegalStateException("统计库抖动");
+        };
+        AnswerPipeline pipeline = generatePipeline(0.3, 2, llm, failing);
+
+        assertEquals(
+                AnswerResult.Source.GENERATED,
+                pipeline.answer(command("换个说法问同一件事")).source());
     }
 
     @Test
@@ -394,6 +433,25 @@ class AnswerPipelineTest {
         PipelineProperties properties = new PipelineProperties(
                 5, 3, 0.55, 3000, 500, "兜底话术", new PipelineProperties.Steps(true, false, generate), strategy, 3, 512);
         return new AnswerPipeline(new PluginRegistry(plugins), properties, null, store, promptStore);
+    }
+
+    /** 组装带生成步骤与 token 配额的编排器，供配额用例复用。 */
+    private AnswerPipeline generatePipeline(double score, int hits, LlmPlugin llm, TokenQuotaGuard guard) {
+        List<FaqPlugin> plugins = new ArrayList<>();
+        plugins.add(new RecordingSearch(score, hits));
+        plugins.add(llm);
+        PipelineProperties properties = new PipelineProperties(
+                5,
+                3,
+                0.55,
+                3000,
+                500,
+                "兜底话术",
+                new PipelineProperties.Steps(true, false, true),
+                PipelineProperties.AnswerStrategy.FAQ_FIRST,
+                3,
+                512);
+        return new AnswerPipeline(new PluginRegistry(plugins), properties, null, null, null, guard);
     }
 
     /** 记录最后一次请求与增量输出。 */

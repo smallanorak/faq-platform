@@ -3,6 +3,12 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 每租户每日 token 配额：`tenant.daily_token_limit`（0 表示不限），生成前按当日已用 token 校验，额度用完走兜底并在答案末尾标注「今日生成额度已用完」，不返回错误码。平台端「租户管理」支持设置额度，管理台「生成设置」页展示当日用量与余量（`GET /api/v1/tenant/llm-usage`）。
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

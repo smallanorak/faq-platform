@@ -391,6 +391,8 @@ curl -X PUT http://localhost:8080/api/v1/tenant/llm-settings \
 
 计量写在 `qa_call_log`：`prompt_tokens` / `completion_tokens` 由插件从流末尾的 `usage` 解析，非生成请求为 NULL。`GET /api/v1/tenant/call-log/{traceId}` 一并返回这两个字段，按租户汇总后可接计费。个别兼容实现不认 `stream_options` 时把 `FAQ_LLM_REPORT_USAGE` 设为 false，代价是没有用量。
 
+每日 token 配额：`tenant.daily_token_limit`（0 表示不限），生成前按当日已用 token 校验，额度用完本次按兜底返回，答案末尾标注「今日生成额度已用完」，不返回错误码。平台端「租户管理」设置额度，管理台「生成设置」页可看当日余量，接口为 `GET /api/v1/tenant/llm-usage`。
+
 ### 选择策略
 
 `faq.pipeline.answer-strategy` 决定什么时候走模型：
@@ -786,7 +788,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 
 - 生成能力默认关闭，且 `faq-first` 策略下零候选不生成：没有参考资料的生成不可追溯，与「答案来自人工审核内容」的定位冲突。需要「答得上优先」时切 `hybrid`，同时接受幻觉风险。
 - 开启生成后单次问答从毫秒级变为秒级（本地假模型约 0.3s，真实模型通常 1–3s），`pipeline.timeout-ms` 只做告警不做硬超时，接入方需自行设置请求超时并渲染「正在输入」。
-- 生成按 token 计量但不计金额：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，单价随模型与供应商变化，需在外部按租户汇总后换算。服务端未返回用量时两列为 NULL，和「用量为 0」分开。
+- 生成按 token 计量但不计金额：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，单价随模型与供应商变化，需在外部按租户汇总后换算；服务端未返回用量时两列为 NULL，和「用量为 0」分开。按租户的每日 token 上限已支持（`tenant.daily_token_limit`），超限走兜底，但金额与套餐仍不内置。
 - 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
 - `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
 - 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。生成线程与排队上限按实例计（`faq.openapi.stream-threads` / `stream-queue`），默认 4 / 64；队列满会回 `error` 事件说明排队已满，接入方应退避重试或改用普通问答接口。

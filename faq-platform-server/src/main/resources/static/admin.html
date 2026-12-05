@@ -634,6 +634,10 @@
                   placeholder="例如：你是内部 IT 服务台助手，只依据参考资料回答；资料没覆盖时说明没有找到，并引导用户提交工单"></textarea>
         <div class="tip" id="llm-tip">当前部署未接入配置存储时只能查看</div>
       </div>
+      <div class="field">
+        <label>当日生成 token 用量</label>
+        <div class="tip" id="llm-usage-tip">加载中…</div>
+      </div>
     </section>
   </main>
 </div>
@@ -1665,7 +1669,7 @@
     var table = make('table');
     var thead = make('thead');
     var trh = make('tr');
-    ['ID', '编码', '名称', '状态', 'FAQ 配额', 'QPS 配额', '到期', '操作'].forEach(function (h) {
+    ['ID', '编码', '名称', '状态', 'FAQ 配额', 'QPS 配额', '每日 Token', '到期', '操作'].forEach(function (h) {
       trh.appendChild(make('th', null, h));
     });
     thead.appendChild(trh);
@@ -1683,6 +1687,7 @@
       tr.appendChild(tdStatus);
       tr.appendChild(make('td', 'mono', t.maxFaq));
       tr.appendChild(make('td', 'mono', t.maxQps));
+      tr.appendChild(make('td', 'mono', t.dailyTokenLimit > 0 ? t.dailyTokenLimit : '不限'));
       tr.appendChild(make('td', 'muted', t.expireAt ? fmtTime(t.expireAt) : '永久'));
 
       var tdAct = make('td');
@@ -1814,6 +1819,8 @@
     inFaq.type = 'number'; inFaq.min = '1'; inFaq.value = '1000';
     var inQps = tenantField(m.body, 'QPS 上限', make('input'), '租户内所有应用共享');
     inQps.type = 'number'; inQps.min = '1'; inQps.value = '20';
+    var inToken = tenantField(m.body, '每日生成 token 额度', make('input'), '0 表示不限；只约束模型生成，FAQ 直出不受影响');
+    inToken.type = 'number'; inToken.min = '0'; inToken.value = '0';
 
     var cancel = make('button', 'btn', '取消');
     var ok = make('button', 'btn primary', '开通');
@@ -1827,11 +1834,13 @@
       if (!name) { toast('租户名称不能为空', 'err'); return; }
       var maxFaq = Number(inFaq.value);
       var maxQps = Number(inQps.value);
+      var dailyTokenLimit = Number(inToken.value);
       if (!(maxFaq >= 1) || !(maxQps >= 1)) { toast('配额必须是大于 0 的整数', 'err'); return; }
+      if (!(dailyTokenLimit >= 0)) { toast('每日 token 额度不能为负数', 'err'); return; }
       ok.disabled = true;
       try {
         var created = await api('/api/v1/platform/tenant', {
-          method: 'POST', body: { code: code, name: name, maxFaq: maxFaq, maxQps: maxQps }
+          method: 'POST', body: { code: code, name: name, maxFaq: maxFaq, maxQps: maxQps, dailyTokenLimit: dailyTokenLimit }
         });
         m.close();
         toast('已开通租户「' + created.name + '」（ID ' + created.id + '）');
@@ -1851,6 +1860,9 @@
     var inQps = tenantField(m.body, 'QPS 上限', make('input'),
       '当前 ' + t.maxQps + '；保存后立即失效本实例缓存');
     inQps.type = 'number'; inQps.min = '1'; inQps.value = t.maxQps;
+    var inToken = tenantField(m.body, '每日生成 token 额度', make('input'),
+      '当前 ' + (t.dailyTokenLimit > 0 ? t.dailyTokenLimit : '不限') + '；0 表示不限，只约束模型生成');
+    inToken.type = 'number'; inToken.min = '0'; inToken.value = t.dailyTokenLimit || 0;
 
     var cancel = make('button', 'btn', '取消');
     var ok = make('button', 'btn primary', '保存');
@@ -1860,11 +1872,13 @@
     ok.onclick = async function () {
       var maxFaq = Number(inFaq.value);
       var maxQps = Number(inQps.value);
+      var dailyTokenLimit = Number(inToken.value);
       if (!(maxFaq >= 1) || !(maxQps >= 1)) { toast('配额必须是大于 0 的整数', 'err'); return; }
+      if (!(dailyTokenLimit >= 0)) { toast('每日 token 额度不能为负数', 'err'); return; }
       ok.disabled = true;
       try {
         await api('/api/v1/platform/tenant/' + t.id + '/quota', {
-          method: 'PUT', body: { maxFaq: maxFaq, maxQps: maxQps }
+          method: 'PUT', body: { maxFaq: maxFaq, maxQps: maxQps, dailyTokenLimit: dailyTokenLimit }
         });
         m.close();
         toast('配额已更新');
@@ -3267,6 +3281,26 @@
       tip.textContent = data.available
         ? '留空保存即恢复服务端默认提示词；保存后本机立即生效，多实例最迟一个缓存周期'
         : '当前部署未接入租户配置存储，无法保存';
+    } catch (e) {
+      tip.textContent = '加载失败：' + e.message;
+    }
+    loadTokenUsage();
+  }
+
+  async function loadTokenUsage() {
+    var tip = $('#llm-usage-tip');
+    if (!tip) return;
+    try {
+      var u = await api('/api/v1/tenant/llm-usage');
+      if (!u.available) {
+        tip.textContent = '当前部署未接入配额存储，无法统计';
+        return;
+      }
+      if (!u.limited) {
+        tip.textContent = '未设每日额度，当前不限制。今日已用 ' + u.usedToday + ' token';
+        return;
+      }
+      tip.textContent = '今日已用 ' + u.usedToday + ' / ' + u.dailyLimit + ' token，剩余 ' + u.remaining;
     } catch (e) {
       tip.textContent = '加载失败：' + e.message;
     }

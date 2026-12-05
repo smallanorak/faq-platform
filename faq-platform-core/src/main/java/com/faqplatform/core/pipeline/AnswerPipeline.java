@@ -19,6 +19,7 @@ import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
+import com.faqplatform.core.spi.TokenQuotaGuard;
 import com.faqplatform.core.text.TextNormalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -45,14 +46,16 @@ public class AnswerPipeline {
     private final SessionTurnStore sessionTurnStore;
     /** 可选：租户级系统提示词。为 null 时使用插件默认提示词。 */
     private final SystemPromptStore systemPromptStore;
+    /** 可选：租户 token 配额。为 null 时不限制生成。 */
+    private final TokenQuotaGuard tokenQuotaGuard;
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties) {
-        this(registry, properties, null, null, null);
+        this(registry, properties, null, null, null, null);
     }
 
     public AnswerPipeline(
             PluginRegistry registry, PipelineProperties properties, FallbackPhraseResolver fallbackPhraseResolver) {
-        this(registry, properties, fallbackPhraseResolver, null, null);
+        this(registry, properties, fallbackPhraseResolver, null, null, null);
     }
 
     public AnswerPipeline(
@@ -60,7 +63,7 @@ public class AnswerPipeline {
             PipelineProperties properties,
             FallbackPhraseResolver fallbackPhraseResolver,
             SessionTurnStore sessionTurnStore) {
-        this(registry, properties, fallbackPhraseResolver, sessionTurnStore, null);
+        this(registry, properties, fallbackPhraseResolver, sessionTurnStore, null, null);
     }
 
     public AnswerPipeline(
@@ -69,11 +72,22 @@ public class AnswerPipeline {
             FallbackPhraseResolver fallbackPhraseResolver,
             SessionTurnStore sessionTurnStore,
             SystemPromptStore systemPromptStore) {
+        this(registry, properties, fallbackPhraseResolver, sessionTurnStore, systemPromptStore, null);
+    }
+
+    public AnswerPipeline(
+            PluginRegistry registry,
+            PipelineProperties properties,
+            FallbackPhraseResolver fallbackPhraseResolver,
+            SessionTurnStore sessionTurnStore,
+            SystemPromptStore systemPromptStore,
+            TokenQuotaGuard tokenQuotaGuard) {
         this.registry = registry;
         this.properties = properties;
         this.fallbackPhraseResolver = fallbackPhraseResolver;
         this.sessionTurnStore = sessionTurnStore;
         this.systemPromptStore = systemPromptStore;
+        this.tokenQuotaGuard = tokenQuotaGuard;
     }
 
     /**
@@ -326,6 +340,10 @@ public class AnswerPipeline {
         if (plugin == null) {
             return fallback(request.tenantId(), hits, traceId);
         }
+        AnswerResult quotaBlocked = checkQuota(request.tenantId(), hits, traceId);
+        if (quotaBlocked != null) {
+            return quotaBlocked;
+        }
         LlmRequest llmRequest = new LlmRequest(
                 systemPrompt(request.tenantId()),
                 request.tenantId(),
@@ -347,6 +365,42 @@ public class AnswerPipeline {
             return fallback(request.tenantId(), hits, traceId);
         }
         return new AnswerResult(AnswerResult.Source.GENERATED, text, hits, traceId, 0, null, usage);
+    }
+
+    /**
+     * 生成前的配额检查。返回 null 表示放行；非 null 表示额度已用完，直接用该兜底结果短路。
+     *
+     * <p>配额只拦生成、不拦问答：额度用完后本次按兜底返回，调用方仍拿到「有答案」的结果，
+     * 只是不带模型改写。查询异常同样放行，避免护栏把一次可用的问答变成 500。</p>
+     */
+    private AnswerResult checkQuota(Long tenantId, List<FaqHit> hits, String traceId) {
+        if (tokenQuotaGuard == null) {
+            return null;
+        }
+        TokenQuotaGuard.TokenQuota quota;
+        try {
+            quota = tokenQuotaGuard.quotaOf(tenantId);
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}][trace={}] 查询 token 配额异常，本次不限制生成", tenantId, traceId, ex);
+            return null;
+        }
+        if (quota == null || !quota.exhausted()) {
+            return null;
+        }
+        log.warn(
+                "[tenant={}][trace={}] 当日生成额度已用完：limit={} used={}",
+                tenantId,
+                traceId,
+                quota.dailyLimit(),
+                quota.usedToday());
+        String suggestion = hits.isEmpty() ? null : hits.get(0).question();
+        return new AnswerResult(
+                AnswerResult.Source.FALLBACK, quotaExhaustedText(tenantId), hits, traceId, 0, suggestion);
+    }
+
+    /** 额度用完的兜底文案：保留租户兜底话术，并在末尾标注原因，便于调用方与客服感知。 */
+    private String quotaExhaustedText(Long tenantId) {
+        return fallbackText(tenantId) + "（今日生成额度已用完，本次按标准问答返回）";
     }
 
     /**
