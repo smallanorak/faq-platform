@@ -3,6 +3,23 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.5.0] - 2026-12-06
+
+### Added
+
+- FAQ 条目有效期：`faq_item` 接通 `effective_from` / `effective_to`，未生效或已失效的已发布条目不进入召回索引，管理端创建/更新接口透传两字段。
+- 重排插件 `faq-platform-rerank-openai`：OpenAI 兼容 `/embeddings` 计算余弦相似度重排，可选装配、默认关闭；开启需同时设 `faq.plugin.rerank.openai.enabled=true` 与 `faq.pipeline.steps.rerank=true`。
+- 闲聊库：`faq_chitchat` 表与 `ChitchatPlugin` SPI，内置 JDBC 实现与管理接口，召回未命中时在兜底前尝试匹配，`AnswerResult.Source=CHITCHAT`。
+- 关联问题推荐：`faq_related` 表与 `GET/PUT /api/v1/tenant/faq/{id}/related`，整体替换并校验同租户存在。
+- 多轮问题改写：`QueryRewritePlugin` SPI 与 `llm-openai` 的 `OpenAiQueryRewritePlugin`，含历史的问题在生成前改写一次，失败沿用原问题。
+- 文档导入：`POST /api/v1/tenant/faq/import-document`（multipart，txt/md），按空行分段；装配 LLM 时提炼 `Q:/A:` 问答对，无 LLM 退化为「首行作问题、整段作答案」，生成 DRAFT 草稿走既有审核发布。
+- 审计动作补充：闲聊增删改、关联问题更新、文档导入。
+
+### Changed
+
+- 版本号 `0.4.0` → `0.5.0`。
+- 能力矩阵补充 chitchat / related / document import / query rewrite / effective window 与 rerank-openai 的真实状态。
+
 ## [0.4.0] - 2026-12-05
 
 ### Added
@@ -198,7 +215,8 @@
 - WebHook 投递扫描没有原子占用，多副本部署可能重复投递，当前固定单副本
 - 集群模式（Redis 共享 nonce / 限流 / 缓存）需要显式开启，Lite 模式下仅适用单实例
 
-[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/smallanorak/faq-platform/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/smallanorak/faq-platform/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smallanorak/faq-platform/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...v0.2.1
