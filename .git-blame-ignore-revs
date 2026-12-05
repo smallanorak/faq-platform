@@ -1,0 +1,7 @@
+# 运行 git blame 时忽略纯格式化的提交，避免把整片 diff 记到一行作者头上。
+# 用法（一次性配置）：
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# 已有条目追加到下面即可。
+
+# spotless 全仓格式化基线（palantir + 去未用 import + 去尾随空格）
+ee90a66419aff20dea05092f560e42e46066a257
