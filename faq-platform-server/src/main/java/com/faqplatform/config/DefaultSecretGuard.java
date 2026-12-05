@@ -3,15 +3,14 @@ package com.faqplatform.config;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.PlatformProperties;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Set;
 
 /**
  * 生产环境拒绝已知默认密钥。
@@ -28,10 +27,8 @@ public class DefaultSecretGuard implements InitializingBean {
     private static final Logger log = LoggerFactory.getLogger(DefaultSecretGuard.class);
 
     /** 仓库里出现过的默认值。新增默认值时记得同步这里。 */
-    private static final Set<String> KNOWN_DEFAULTS = Set.of(
-            "demo-secret-please-change",
-            "local-admin-token",
-            "local-platform-token");
+    private static final Set<String> KNOWN_DEFAULTS =
+            Set.of("demo-secret-please-change", "local-admin-token", "local-platform-token");
 
     private final AdminProperties admin;
     private final PlatformProperties platform;
@@ -62,9 +59,8 @@ public class DefaultSecretGuard implements InitializingBean {
             }
         }
         if (!hits.isEmpty()) {
-            throw new IllegalStateException(
-                    "生产环境检测到已知默认密钥，拒绝启动：" + String.join("、", hits)
-                            + "。请用环境变量覆盖（FAQ_ADMIN_TOKEN / FAQ_PLATFORM_TOKEN / FAQ_DEMO_APP_SECRET）后重启。");
+            throw new IllegalStateException("生产环境检测到已知默认密钥，拒绝启动：" + String.join("、", hits)
+                    + "。请用环境变量覆盖（FAQ_ADMIN_TOKEN / FAQ_PLATFORM_TOKEN / FAQ_DEMO_APP_SECRET）后重启。");
         }
         log.info("默认密钥校验通过：未发现仓库内置的默认凭据");
     }

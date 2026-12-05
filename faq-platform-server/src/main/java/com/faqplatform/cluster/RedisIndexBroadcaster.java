@@ -3,6 +3,7 @@ package com.faqplatform.cluster;
 import com.faqplatform.core.event.FaqChangedEvent;
 import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.spi.SearchIndexInvalidator;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -11,8 +12,6 @@ import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-
-import java.nio.charset.StandardCharsets;
 
 /**
  * 跨实例索引失效广播。
@@ -33,8 +32,8 @@ public class RedisIndexBroadcaster implements MessageListener {
     /** 实例标识来自 FAQ_INSTANCE_ID（未配置时用主机名-PID），不再随机生成——随机值让配置形同虚设。 */
     private final String instanceId = SnowflakeIds.instanceId();
 
-    public RedisIndexBroadcaster(StringRedisTemplate redisTemplate,
-                                 ObjectProvider<SearchIndexInvalidator> invalidators) {
+    public RedisIndexBroadcaster(
+            StringRedisTemplate redisTemplate, ObjectProvider<SearchIndexInvalidator> invalidators) {
         this.redisTemplate = redisTemplate;
         this.invalidators = invalidators;
     }
@@ -60,8 +59,7 @@ public class RedisIndexBroadcaster implements MessageListener {
             String payload = instanceId + ":" + tenantId + (faqId == null ? "" : ":" + faqId);
             redisTemplate.convertAndSend(CHANNEL, payload);
         } catch (RuntimeException ex) {
-            log.warn("[tenant={}] 索引失效广播失败，其他实例可能短暂使用旧索引：{}",
-                    tenantId, ex.getMessage());
+            log.warn("[tenant={}] 索引失效广播失败，其他实例可能短暂使用旧索引：{}", tenantId, ex.getMessage());
         }
     }
 

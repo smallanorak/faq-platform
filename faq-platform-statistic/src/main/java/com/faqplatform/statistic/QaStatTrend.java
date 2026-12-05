@@ -1,8 +1,6 @@
 package com.faqplatform.statistic;
 
 import com.faqplatform.core.web.Limits;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -10,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 统计深化：按日趋势与 Top 榜。
@@ -59,18 +58,31 @@ public class QaStatTrend {
         LocalDate start = today.minusDays(safeDays - 1L);
 
         Map<LocalDate, DailyPoint> byDate = new HashMap<>(safeDays * 2);
-        jdbcTemplate.query(SQL_DAILY_RANGE, rs -> {
-            LocalDate date = rs.getDate("stat_date").toLocalDate();
-            byDate.put(date, new DailyPoint(date, rs.getLong("total"), rs.getLong("faq_hits"),
-                    rs.getLong("fallbacks"), rs.getLong("generated_count"), rs.getLong("rejected"),
-                    rs.getLong("cost_ms_sum"), rs.getLong("negative_feedback")));
-        }, tenantId, Date.valueOf(start), Date.valueOf(today));
+        jdbcTemplate.query(
+                SQL_DAILY_RANGE,
+                rs -> {
+                    LocalDate date = rs.getDate("stat_date").toLocalDate();
+                    byDate.put(
+                            date,
+                            new DailyPoint(
+                                    date,
+                                    rs.getLong("total"),
+                                    rs.getLong("faq_hits"),
+                                    rs.getLong("fallbacks"),
+                                    rs.getLong("generated_count"),
+                                    rs.getLong("rejected"),
+                                    rs.getLong("cost_ms_sum"),
+                                    rs.getLong("negative_feedback")));
+                },
+                tenantId,
+                Date.valueOf(start),
+                Date.valueOf(today));
 
         // 历史日期里缺聚合行的，用明细一次补齐；今天无论有没有聚合行都覆盖为明细
-        Map<LocalDate, DetailRow> detail = detailByDay(tenantId, start.atStartOfDay(),
-                today.plusDays(1).atStartOfDay());
-        Map<LocalDate, Long> negative = negativeByDay(tenantId, start.atStartOfDay(),
-                today.plusDays(1).atStartOfDay());
+        Map<LocalDate, DetailRow> detail =
+                detailByDay(tenantId, start.atStartOfDay(), today.plusDays(1).atStartOfDay());
+        Map<LocalDate, Long> negative =
+                negativeByDay(tenantId, start.atStartOfDay(), today.plusDays(1).atStartOfDay());
 
         List<DailyPoint> points = new ArrayList<>(safeDays);
         for (LocalDate date = start; !date.isAfter(today); date = date.plusDays(1)) {
@@ -78,8 +90,15 @@ public class QaStatTrend {
             if (date.equals(today) || (row != null && byDate.get(date) == null)) {
                 DailyPoint d = row == null
                         ? new DailyPoint(date, 0, 0, 0, 0, 0, 0, negative.getOrDefault(date, 0L))
-                        : new DailyPoint(date, row.total(), row.faqHits(), row.fallbacks(),
-                        row.generated(), row.rejected(), row.costMs(), negative.getOrDefault(date, 0L));
+                        : new DailyPoint(
+                                date,
+                                row.total(),
+                                row.faqHits(),
+                                row.fallbacks(),
+                                row.generated(),
+                                row.rejected(),
+                                row.costMs(),
+                                negative.getOrDefault(date, 0L));
                 points.add(d);
             } else if (byDate.containsKey(date)) {
                 points.add(byDate.get(date));
@@ -98,54 +117,73 @@ public class QaStatTrend {
     public TopReport top(Long tenantId, int days, int limit, String source) {
         int safeDays = Limits.days(days, Limits.MAX_WINDOW_DAYS);
         int safeLimit = Limits.size(limit);
-        Timestamp from = Timestamp.valueOf(LocalDate.now().minusDays(safeDays - 1L).atStartOfDay());
+        Timestamp from =
+                Timestamp.valueOf(LocalDate.now().minusDays(safeDays - 1L).atStartOfDay());
 
         String sourceFilter = "";
         Object[] questionArgs;
         if (source != null && !source.isBlank()) {
             sourceFilter = " AND source = ?";
-            questionArgs = new Object[]{tenantId, from, source.trim().toUpperCase(), safeLimit};
+            questionArgs = new Object[] {tenantId, from, source.trim().toUpperCase(), safeLimit};
         } else {
-            questionArgs = new Object[]{tenantId, from, safeLimit};
+            questionArgs = new Object[] {tenantId, from, safeLimit};
         }
         List<CountedQuestion> questions = jdbcTemplate.query(
                 String.format(SQL_TOP_QUESTIONS, sourceFilter),
                 (rs, rowNum) -> new CountedQuestion(rs.getString("question"), rs.getLong("cnt")),
                 questionArgs);
 
-        List<HitFaq> hits = jdbcTemplate.query(SQL_TOP_HITS,
+        List<HitFaq> hits = jdbcTemplate.query(
+                SQL_TOP_HITS,
                 (rs, rowNum) -> {
                     long id = rs.getLong("faq_id");
                     return new HitFaq(id, rs.getString("question"), rs.getLong("cnt"));
-                }, tenantId, from, safeLimit);
+                },
+                tenantId,
+                from,
+                safeLimit);
 
         return new TopReport(safeDays, safeLimit, source, questions, hits);
     }
 
-    private Map<LocalDate, DetailRow> detailByDay(Long tenantId, java.time.LocalDateTime from,
-                                                  java.time.LocalDateTime to) {
+    private Map<LocalDate, DetailRow> detailByDay(
+            Long tenantId, java.time.LocalDateTime from, java.time.LocalDateTime to) {
         Map<LocalDate, DetailRow> map = new HashMap<>();
-        jdbcTemplate.query(SQL_DETAIL_BY_DAY, rs -> {
-            LocalDate date = rs.getDate("d").toLocalDate();
-            map.put(date, new DetailRow(rs.getLong("total"), rs.getLong("faq_hits"),
-                    rs.getLong("fallbacks"), rs.getLong("generated_count"), rs.getLong("rejected"),
-                    rs.getLong("cost_ms")));
-        }, tenantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        jdbcTemplate.query(
+                SQL_DETAIL_BY_DAY,
+                rs -> {
+                    LocalDate date = rs.getDate("d").toLocalDate();
+                    map.put(
+                            date,
+                            new DetailRow(
+                                    rs.getLong("total"),
+                                    rs.getLong("faq_hits"),
+                                    rs.getLong("fallbacks"),
+                                    rs.getLong("generated_count"),
+                                    rs.getLong("rejected"),
+                                    rs.getLong("cost_ms")));
+                },
+                tenantId,
+                Timestamp.valueOf(from),
+                Timestamp.valueOf(to));
         return map;
     }
 
-    private Map<LocalDate, Long> negativeByDay(Long tenantId, java.time.LocalDateTime from,
-                                               java.time.LocalDateTime to) {
+    private Map<LocalDate, Long> negativeByDay(
+            Long tenantId, java.time.LocalDateTime from, java.time.LocalDateTime to) {
         Map<LocalDate, Long> map = new HashMap<>();
-        jdbcTemplate.query(SQL_NEGATIVE_BY_DAY, rs -> {
-            map.put(rs.getDate("d").toLocalDate(), rs.getLong("cnt"));
-        }, tenantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        jdbcTemplate.query(
+                SQL_NEGATIVE_BY_DAY,
+                rs -> {
+                    map.put(rs.getDate("d").toLocalDate(), rs.getLong("cnt"));
+                },
+                tenantId,
+                Timestamp.valueOf(from),
+                Timestamp.valueOf(to));
         return map;
     }
 
-    private record DetailRow(long total, long faqHits, long fallbacks, long generated, long rejected,
-                             long costMs) {
-    }
+    private record DetailRow(long total, long faqHits, long fallbacks, long generated, long rejected, long costMs) {}
 
     /**
      * 单日数据点。
@@ -156,8 +194,15 @@ public class QaStatTrend {
      * @param hitRate  命中率（FAQ 命中 / 有效请求，剔除被拒绝），无请求时为 0
      * @param avgCostMs 平均耗时
      */
-    public record DailyPoint(LocalDate date, long total, long faqHits, long fallbacks,
-                             long generated, long rejected, long costMs, long negative) {
+    public record DailyPoint(
+            LocalDate date,
+            long total,
+            long faqHits,
+            long fallbacks,
+            long generated,
+            long rejected,
+            long costMs,
+            long negative) {
 
         public double hitRate() {
             long effective = Math.max(total - rejected, 0);
@@ -176,8 +221,7 @@ public class QaStatTrend {
     }
 
     /** 高频问题。 */
-    public record CountedQuestion(String question, long count) {
-    }
+    public record CountedQuestion(String question, long count) {}
 
     /**
      * 高命中 FAQ。
@@ -185,8 +229,7 @@ public class QaStatTrend {
      * @param faqId    FAQ 主键
      * @param question 快照里取到的问题文本；FAQ 已被物理删除时为 null
      */
-    public record HitFaq(Long faqId, String question, long count) {
-    }
+    public record HitFaq(Long faqId, String question, long count) {}
 
     /**
      * @param days      实际生效窗口
@@ -195,7 +238,6 @@ public class QaStatTrend {
      * @param questions 高频问题
      * @param topFaqs   高命中 FAQ
      */
-    public record TopReport(int days, int limit, String source, List<CountedQuestion> questions,
-                            List<HitFaq> topFaqs) {
-    }
+    public record TopReport(
+            int days, int limit, String source, List<CountedQuestion> questions, List<HitFaq> topFaqs) {}
 }

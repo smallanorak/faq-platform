@@ -15,8 +15,7 @@ public final class ItDatabase {
     private static String username;
     private static String password;
 
-    private ItDatabase() {
-    }
+    private ItDatabase() {}
 
     public static synchronized boolean available() {
         if (externalUrl() != null) {
@@ -32,8 +31,7 @@ public final class ItDatabase {
                             .withDatabaseName("faq_platform_it")
                             .withUsername("faq")
                             .withPassword("faq123456")
-                            .withCommand("--character-set-server=utf8mb4",
-                                    "--collation-server=utf8mb4_general_ci");
+                            .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_general_ci");
             container.start();
             url = container.getJdbcUrl();
             username = container.getUsername();

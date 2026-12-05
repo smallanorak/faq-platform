@@ -1,8 +1,7 @@
 package com.faqplatform.openapi.support;
 
-import org.springframework.data.redis.core.StringRedisTemplate;
-
 import java.time.Duration;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * 基于 Redis 的 nonce 存储：`SET key 1 NX EX ttl` 原子占位。

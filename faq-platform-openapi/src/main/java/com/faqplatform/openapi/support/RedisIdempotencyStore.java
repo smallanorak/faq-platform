@@ -1,9 +1,8 @@
 package com.faqplatform.openapi.support;
 
-import org.springframework.data.redis.core.StringRedisTemplate;
-
 import java.time.Duration;
 import java.util.Optional;
+import org.springframework.data.redis.core.StringRedisTemplate;
 
 /**
  * 基于 Redis 的幂等存储：`SET key PROCESSING NX EX ttl` 抢位，处理完覆盖成结果。

@@ -9,14 +9,13 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import org.springframework.validation.annotation.Validated;
+import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.LocalDate;
 
 /**
  * 租户侧审计日志：只能看自己租户，可按动作 / 操作人 / 日期区间过滤。
@@ -52,6 +51,7 @@ public class AuditController {
         AuditLogQuery.checkRange(from, to);
         return ApiResponse.ok(auditLogQuery.page(
                 new AuditLogQuery.AuditFilter(TenantContext.requireTenantId(), action, operator, from, to),
-                page, size));
+                page,
+                size));
     }
 }

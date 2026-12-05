@@ -5,18 +5,17 @@ import com.faqplatform.core.pipeline.PluginRegistry;
 import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.web.ApiResponse;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.web.bind.annotation.RestController;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Properties;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 能力矩阵：调用方在接入前先问一句「这个实例现在能做什么」，避免按文档猜。
@@ -32,8 +31,10 @@ public class CapabilitiesController {
     private final PipelineProperties pipelineProperties;
     private final String buildVersion;
 
-    public CapabilitiesController(PluginRegistry pluginRegistry, PipelineProperties pipelineProperties,
-                                  @Value("${faq.build-version:}") String buildVersion) {
+    public CapabilitiesController(
+            PluginRegistry pluginRegistry,
+            PipelineProperties pipelineProperties,
+            @Value("${faq.build-version:}") String buildVersion) {
         this.pluginRegistry = pluginRegistry;
         this.pipelineProperties = pipelineProperties;
         this.buildVersion = resolveVersion(buildVersion);
@@ -46,10 +47,11 @@ public class CapabilitiesController {
         List<String> plugins = pluginRegistry.all().stream()
                 .map(plugin -> plugin.name() + (plugin.enabled() ? "" : "(disabled)"))
                 .toList();
-        boolean recall = pluginRegistry.all().stream()
-                .anyMatch(plugin -> plugin instanceof SearchPlugin && plugin.enabled());
+        boolean recall =
+                pluginRegistry.all().stream().anyMatch(plugin -> plugin instanceof SearchPlugin && plugin.enabled());
         boolean generate = steps.generate() && pluginRegistry.llm().isPresent();
-        boolean streaming = generate && pluginRegistry.llm().map(LlmPlugin::streaming).orElse(false);
+        boolean streaming =
+                generate && pluginRegistry.llm().map(LlmPlugin::streaming).orElse(false);
         return ApiResponse.ok(new Capabilities(
                 recall,
                 steps.filter() && !pluginRegistry.filters().isEmpty(),
@@ -101,8 +103,15 @@ public class CapabilitiesController {
      * @param steps      Pipeline 步骤开关原样透出
      * @param buildVersion 构建版本，未注入时为 dev
      */
-    public record Capabilities(boolean recall, boolean filters, boolean rerank, boolean generate,
-                               boolean streaming, boolean embedding, boolean statistics, List<String> plugins,
-                               PipelineProperties.Steps steps, String buildVersion) {
-    }
+    public record Capabilities(
+            boolean recall,
+            boolean filters,
+            boolean rerank,
+            boolean generate,
+            boolean streaming,
+            boolean embedding,
+            boolean statistics,
+            List<String> plugins,
+            PipelineProperties.Steps steps,
+            String buildVersion) {}
 }

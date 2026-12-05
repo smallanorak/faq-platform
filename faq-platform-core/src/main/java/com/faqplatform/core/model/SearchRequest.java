@@ -11,10 +11,4 @@ package com.faqplatform.core.model;
  * @param traceId    链路追踪 ID
  */
 public record SearchRequest(
-        Long tenantId,
-        String question,
-        int topK,
-        double threshold,
-        Long categoryId,
-        String traceId) {
-}
+        Long tenantId, String question, int topK, double threshold, Long categoryId, String traceId) {}

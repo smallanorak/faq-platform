@@ -50,6 +50,12 @@ jobs:
 
       # 单测（Mockito / ApplicationContextRunner）+ 集成测试（WebHook 投递、幂等回放、租户隔离）。
       # 没有 Docker 也没有 FAQ_IT_JDBC_URL 时，集成测试类自动跳过，不会让只有 JDK 的机器变红。
+
+      # 代码格式门禁：palantir + 去未用 import + 去尾随空格。放在测试前快速失败，
+      # 避免"测试全绿但格式漂移"长期累积。本地仍可用 mvn -Pqa spotless:apply 一键格式化。
+      - name: Check formatting
+        run: mvn -B -ntp -Pqa spotless:check
+
       - name: mvn verify
         run: mvn -B -ntp verify
 

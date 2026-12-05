@@ -1,9 +1,11 @@
 package com.faqplatform.filter.sensitive;
 
-import com.faqplatform.core.model.FilterDecision;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.faqplatform.core.model.FilterDecision;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,11 +13,8 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.Arrays;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * 敏感词过滤器：空词库自动停用、命中拦截且不回显原文、大小写不敏感、空文本放行；
@@ -91,8 +90,8 @@ class SensitiveWordFilterPluginTest {
 
     @Test
     void missingFileFallsBackToInlineWords(@TempDir Path dir) {
-        SensitiveWordFilterPlugin plugin =
-                new SensitiveWordFilterPlugin(List.of("代开"), dir.resolve("not-exists.txt").toString(), 0L);
+        SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(
+                List.of("代开"), dir.resolve("not-exists.txt").toString(), 0L);
 
         assertTrue(plugin.enabled());
         assertFalse(plugin.check(1L, "代开一张发票").allowed());

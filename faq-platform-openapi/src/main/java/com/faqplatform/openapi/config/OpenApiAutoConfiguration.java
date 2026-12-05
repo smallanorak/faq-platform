@@ -1,6 +1,5 @@
 package com.faqplatform.openapi.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.service.AppCredentialService;
@@ -17,7 +16,10 @@ import com.faqplatform.openapi.support.RedisTenantRateLimiter;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import com.faqplatform.openapi.web.OpenApiSignatureFilter;
 import com.faqplatform.openapi.web.RateLimitFilter;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
+import java.time.Duration;
+import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.NoSuchBeanDefinitionException;
@@ -38,17 +40,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import javax.sql.DataSource;
-import java.time.Duration;
-
 /**
  * 开放接口自动装配：签名过滤器 order=10，限流过滤器 order=15（均在租户过滤器之后）。
  * <p>防重放与限流默认进程内实现；多实例部署设置 {@code faq.openapi.store=redis} 切换为 Redis 共享实现。</p>
  * <p>凭据来源：有数据源且配置了 {@code faq.openapi.secret-key} 时「表优先、配置兜底」，
  * 否则退化为只读配置文件——本地开发与无库场景保持原有行为。</p>
  */
-@AutoConfiguration(after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class,
-        DataSourceAutoConfiguration.class})
+@AutoConfiguration(
+        after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class, DataSourceAutoConfiguration.class})
 @EnableConfigurationProperties(OpenApiProperties.class)
 public class OpenApiAutoConfiguration {
 
@@ -139,10 +138,12 @@ public class OpenApiAutoConfiguration {
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public AppCredentialStore appCredentialStore(DataSource dataSource, OpenApiProperties properties,
-                                                 @Value("${faq.openapi.secret-key:}") String secretKey,
-                                                 @Value("${faq.openapi.secret-key-previous:}") String previousKey,
-                                                 @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
+    public AppCredentialStore appCredentialStore(
+            DataSource dataSource,
+            OpenApiProperties properties,
+            @Value("${faq.openapi.secret-key:}") String secretKey,
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey,
+            @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
         SecretCipher cipher = resolveCipher(secretKey, previousKey);
         return new AppCredentialStore(new JdbcTemplate(dataSource), properties, cipher, cacheTtl.toMillis());
     }
@@ -153,15 +154,21 @@ public class OpenApiAutoConfiguration {
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public AppCredentialService appCredentialService(DataSource dataSource, OpenApiProperties properties,
-                                                     AppCredentialStore store,
-                                                     ObjectProvider<TenantGuard> tenantGuard,
-                                                     ApplicationEventPublisher eventPublisher,
-                                                     @Value("${faq.openapi.secret-key:}") String secretKey,
-                                                     @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
-        return new AppCredentialService(new JdbcTemplate(dataSource), properties,
+    public AppCredentialService appCredentialService(
+            DataSource dataSource,
+            OpenApiProperties properties,
+            AppCredentialStore store,
+            ObjectProvider<TenantGuard> tenantGuard,
+            ApplicationEventPublisher eventPublisher,
+            @Value("${faq.openapi.secret-key:}") String secretKey,
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+        return new AppCredentialService(
+                new JdbcTemplate(dataSource),
+                properties,
                 resolveCipher(secretKey, previousKey),
-                tenantGuard.getIfAvailable(), store, eventPublisher);
+                tenantGuard.getIfAvailable(),
+                store,
+                eventPublisher);
     }
 
     /**
@@ -173,8 +180,7 @@ public class OpenApiAutoConfiguration {
         try {
             SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
             if (cipher == null) {
-                log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），"
-                        + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");
+                log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），" + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");
                 return null;
             }
             SecretCipher previous = SecretCipher.fromHex(previousKey).orElse(null);
@@ -195,17 +201,18 @@ public class OpenApiAutoConfiguration {
 
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    public FilterRegistrationBean<Filter> openApiSignatureFilter(OpenApiProperties properties,
-                                                                 ObjectProvider<AppCredentialResolver> resolverProvider,
-                                                                 NonceStore nonceStore,
-                                                                 ObjectProvider<TenantGuard> tenantGuard,
-                                                                 ObjectMapper objectMapper) {
+    public FilterRegistrationBean<Filter> openApiSignatureFilter(
+            OpenApiProperties properties,
+            ObjectProvider<AppCredentialResolver> resolverProvider,
+            NonceStore nonceStore,
+            ObjectProvider<TenantGuard> tenantGuard,
+            ObjectMapper objectMapper) {
         warnWeakSecrets(properties);
         // 无数据源时，凭据只从配置文件读取
         AppCredentialResolver resolver = resolverProvider.getIfAvailable(() -> properties::find);
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
-        registration.setFilter(new OpenApiSignatureFilter(properties, resolver, nonceStore,
-                tenantGuard.getIfAvailable(), objectMapper));
+        registration.setFilter(new OpenApiSignatureFilter(
+                properties, resolver, nonceStore, tenantGuard.getIfAvailable(), objectMapper));
         registration.addUrlPatterns("/openapi/*");
         registration.setName("openApiSignatureFilter");
         registration.setOrder(10);
@@ -214,15 +221,19 @@ public class OpenApiAutoConfiguration {
 
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    public FilterRegistrationBean<Filter> rateLimitFilter(OpenApiProperties properties,
-                                                          TenantRateLimiter rateLimiter,
-                                                          ObjectProvider<TenantGuard> tenantGuard,
-                                                          ObjectProvider<AppCredentialResolver> resolverProvider,
-                                                          ObjectMapper objectMapper) {
+    public FilterRegistrationBean<Filter> rateLimitFilter(
+            OpenApiProperties properties,
+            TenantRateLimiter rateLimiter,
+            ObjectProvider<TenantGuard> tenantGuard,
+            ObjectProvider<AppCredentialResolver> resolverProvider,
+            ObjectMapper objectMapper) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         // 无数据源时限流按租户配额计算，租户未配置时用默认配额
-        registration.setFilter(new RateLimitFilter(properties, rateLimiter,
-                tenantGuard.getIfAvailable(), objectMapper,
+        registration.setFilter(new RateLimitFilter(
+                properties,
+                rateLimiter,
+                tenantGuard.getIfAvailable(),
+                objectMapper,
                 resolverProvider.getIfAvailable(() -> properties::find)));
         registration.addUrlPatterns("/openapi/*");
         registration.setName("rateLimitFilter");
@@ -239,8 +250,7 @@ public class OpenApiAutoConfiguration {
             if (secret == null || secret.isBlank()) {
                 log.warn("接入应用 {} 未配置签名密钥，该应用将无法调用开放接口", app.appId());
             } else if (DEMO_SECRET.equals(secret) || secret.length() < MIN_SECRET_LENGTH) {
-                log.warn("接入应用 {} 使用默认或过短的签名密钥（长度 {}），生产环境必须通过环境变量覆盖",
-                        app.appId(), secret.length());
+                log.warn("接入应用 {} 使用默认或过短的签名密钥（长度 {}），生产环境必须通过环境变量覆盖", app.appId(), secret.length());
             }
         }
     }

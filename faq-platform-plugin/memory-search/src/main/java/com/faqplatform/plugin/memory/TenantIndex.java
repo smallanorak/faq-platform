@@ -1,7 +1,6 @@
 package com.faqplatform.plugin.memory;
 
 import com.faqplatform.core.model.FaqDoc;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,11 +37,8 @@ final class TenantIndex {
      * 顺序从长到短，避免「怎么办」被「怎么」先切开留下一个孤立的「办」。
      */
     private static final String[] QUESTION_FRAMES = {
-        "请问一下", "请问", "咨询一下", "想咨询", "一下",
-        "怎么办", "怎么样", "怎么弄", "怎么", "怎样", "如何",
-        "什么", "哪些", "哪个", "哪里", "在哪",
-        "能不能", "能否", "是否", "可以",
-        "吗", "呢", "吧", "啊", "呀", "嘛"
+        "请问一下", "请问", "咨询一下", "想咨询", "一下", "怎么办", "怎么样", "怎么弄", "怎么", "怎样", "如何", "什么", "哪些", "哪个", "哪里", "在哪", "能不能",
+        "能否", "是否", "可以", "吗", "呢", "吧", "啊", "呀", "嘛"
     };
 
     /** 单字余弦在总分里的权重，其余给二元组 Dice。按 500 条演示语料标定。 */
@@ -113,8 +109,7 @@ final class TenantIndex {
         return result;
     }
 
-    private double score(String query, Set<String> queryUni, Set<String> queryBi,
-                         Entry entry, Idf weights) {
+    private double score(String query, Set<String> queryUni, Set<String> queryBi, Entry entry, Idf weights) {
         // 归一化后完全相同才算精确命中：标点、语气词、问句骨架词的差异不该拉低分数
         if (!entry.normalized().isEmpty() && entry.normalized().equals(query)) {
             return entry.synonym() ? 0.98D : 1.0D;
@@ -171,8 +166,17 @@ final class TenantIndex {
 
     private Entry entryOf(FaqDoc doc, String question, String aliasText, boolean synonym) {
         String normalized = normalize(aliasText);
-        return new Entry(doc.id(), question, doc.answer(), aliasText, normalized,
-                unigrams(normalized), bigrams(normalized), doc.categoryId(), doc.weight(), synonym);
+        return new Entry(
+                doc.id(),
+                question,
+                doc.answer(),
+                aliasText,
+                normalized,
+                unigrams(normalized),
+                bigrams(normalized),
+                doc.categoryId(),
+                doc.weight(),
+                synonym);
     }
 
     private Idf idf() {
@@ -213,8 +217,9 @@ final class TenantIndex {
         if (text == null) {
             return "";
         }
-        String normalized = PUNCTUATION.matcher(
-                WHITESPACE.matcher(text.toLowerCase(Locale.ROOT)).replaceAll("")).replaceAll("");
+        String normalized = PUNCTUATION
+                .matcher(WHITESPACE.matcher(text.toLowerCase(Locale.ROOT)).replaceAll(""))
+                .replaceAll("");
         for (String frame : QUESTION_FRAMES) {
             normalized = normalized.replace(frame, "");
         }
@@ -273,11 +278,17 @@ final class TenantIndex {
      * @param aliasText 参与比对的原文（标准问题或其同义问法）
      * @param synonym   是否来自同义问法
      */
-    record Entry(Long faqId, String question, String answer, String aliasText, String normalized,
-                 Set<String> unigrams, Set<String> bigrams, Long categoryId, int weight,
-                 boolean synonym) {
-    }
+    record Entry(
+            Long faqId,
+            String question,
+            String answer,
+            String aliasText,
+            String normalized,
+            Set<String> unigrams,
+            Set<String> bigrams,
+            Long categoryId,
+            int weight,
+            boolean synonym) {}
 
-    record Scored(Entry entry, double score) {
-    }
+    record Scored(Entry entry, double score) {}
 }

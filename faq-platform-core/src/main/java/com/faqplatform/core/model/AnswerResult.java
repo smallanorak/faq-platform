@@ -31,8 +31,8 @@ public record AnswerResult(
         this(source, answer, hits, traceId, costMs, null, null);
     }
 
-    public AnswerResult(Source source, String answer, List<FaqHit> hits, String traceId, long costMs,
-                        String suggestion) {
+    public AnswerResult(
+            Source source, String answer, List<FaqHit> hits, String traceId, long costMs, String suggestion) {
         this(source, answer, hits, traceId, costMs, suggestion, null);
     }
 
@@ -46,6 +46,9 @@ public record AnswerResult(
     }
 
     public enum Source {
-        FAQ, GENERATED, FALLBACK, REJECTED
+        FAQ,
+        GENERATED,
+        FALLBACK,
+        REJECTED
     }
 }

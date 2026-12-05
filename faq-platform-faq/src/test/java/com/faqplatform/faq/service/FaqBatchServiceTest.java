@@ -1,25 +1,24 @@
 package com.faqplatform.faq.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.LongStream;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 批量状态流转与批量打标签：部分成功语义、失败不牵连、标签合并与上限。
@@ -39,8 +38,12 @@ class FaqBatchServiceTest {
         try (Connection connection = dataSource.getConnection()) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema-h2.sql"));
         }
-        this.faqService = new FaqService(jdbcTemplate, events::add, null,
-                new FaqVersionService(jdbcTemplate), new FaqCategoryService(jdbcTemplate, events::add),
+        this.faqService = new FaqService(
+                jdbcTemplate,
+                events::add,
+                null,
+                new FaqVersionService(jdbcTemplate),
+                new FaqCategoryService(jdbcTemplate, events::add),
                 new ObjectMapper());
         this.batchService = new FaqBatchService(faqService, events::add);
     }
@@ -51,8 +54,8 @@ class FaqBatchServiceTest {
         Long b = faqService.create(1L, command("批量问题乙", false), "tester");
         Long c = faqService.create(1L, command("批量问题丙", false), "tester");
 
-        FaqBatchService.BatchResult result = batchService.changeStatus(1L, List.of(a, b, c),
-                FaqDoc.Status.PUBLISHED, "ops");
+        FaqBatchService.BatchResult result =
+                batchService.changeStatus(1L, List.of(a, b, c), FaqDoc.Status.PUBLISHED, "ops");
 
         assertEquals(3, result.succeeded());
         assertTrue(result.failed().isEmpty());
@@ -71,15 +74,14 @@ class FaqBatchServiceTest {
         Long b = faqService.create(1L, command("部分成功乙", true), "tester");
 
         // b 已发布，再发布是幂等成功；这里用一个不存在的 id 制造失败
-        FaqBatchService.BatchResult result = batchService.changeStatus(1L, List.of(a, 999_999L),
-                FaqDoc.Status.OFFLINE, "ops");
+        FaqBatchService.BatchResult result =
+                batchService.changeStatus(1L, List.of(a, 999_999L), FaqDoc.Status.OFFLINE, "ops");
 
         assertEquals(2, result.total());
         assertEquals(1, result.succeeded());
         assertEquals(1, result.failed().size());
         assertEquals(999_999L, result.failed().get(0).id());
-        assertEquals(FaqDoc.Status.OFFLINE, faqService.require(1L, a).status(),
-                "一条失败不得回滚已成功的条目");
+        assertEquals(FaqDoc.Status.OFFLINE, faqService.require(1L, a).status(), "一条失败不得回滚已成功的条目");
         assertEquals(FaqDoc.Status.PUBLISHED, faqService.require(1L, b).status(), "未被选中的条目不应变化");
     }
 
@@ -87,12 +89,13 @@ class FaqBatchServiceTest {
     void batchRejectsIllegalTransitionPerItem() {
         Long draft = faqService.create(1L, command("草稿不能直接下线", false), "tester");
 
-        FaqBatchService.BatchResult result = batchService.changeStatus(1L, List.of(draft),
-                FaqDoc.Status.OFFLINE, "ops");
+        FaqBatchService.BatchResult result =
+                batchService.changeStatus(1L, List.of(draft), FaqDoc.Status.OFFLINE, "ops");
 
         assertEquals(0, result.succeeded());
         assertEquals(1, result.failed().size());
-        assertTrue(result.failed().get(0).message().contains("不允许"),
+        assertTrue(
+                result.failed().get(0).message().contains("不允许"),
                 "失败原因要能直接给运营看：" + result.failed().get(0).message());
         assertEquals(FaqDoc.Status.DRAFT, faqService.require(1L, draft).status());
     }
@@ -121,8 +124,7 @@ class FaqBatchServiceTest {
 
         batchService.tag(1L, List.of(id), List.of("财务"), FaqBatchService.TagMode.ADD, "ops");
 
-        assertTrue(auditActions().stream().noneMatch("FAQ_TAG_UPDATE"::equals),
-                "标签没变化时不应产生逐条审计");
+        assertTrue(auditActions().stream().noneMatch("FAQ_TAG_UPDATE"::equals), "标签没变化时不应产生逐条审计");
         assertTrue(auditActions().stream().anyMatch("FAQ_BATCH_TAG"::equals), "汇总审计仍要留一条");
     }
 
@@ -130,28 +132,37 @@ class FaqBatchServiceTest {
     void tagRejectsOversizeAndIllegalInput() {
         Long id = faqService.create(1L, command("标签校验", true), "tester");
 
-        BizException tooMany = assertThrows(BizException.class, () -> batchService.tag(1L, List.of(id),
-                LongStream.range(0, 21).mapToObj(i -> "t" + i).toList(), FaqBatchService.TagMode.ADD, "ops"));
+        BizException tooMany = assertThrows(
+                BizException.class,
+                () -> batchService.tag(
+                        1L,
+                        List.of(id),
+                        LongStream.range(0, 21).mapToObj(i -> "t" + i).toList(),
+                        FaqBatchService.TagMode.ADD,
+                        "ops"));
         assertEquals(ErrorCode.PARAM_INVALID, tooMany.errorCode());
 
-        BizException comma = assertThrows(BizException.class, () -> batchService.tag(1L, List.of(id),
-                List.of("a,b"), FaqBatchService.TagMode.ADD, "ops"));
+        BizException comma = assertThrows(
+                BizException.class,
+                () -> batchService.tag(1L, List.of(id), List.of("a,b"), FaqBatchService.TagMode.ADD, "ops"));
         assertEquals(ErrorCode.PARAM_INVALID, comma.errorCode());
 
-        BizException blankDiff = assertThrows(BizException.class, () -> batchService.tag(1L, List.of(id),
-                List.of(), FaqBatchService.TagMode.ADD, "ops"));
+        BizException blankDiff = assertThrows(
+                BizException.class,
+                () -> batchService.tag(1L, List.of(id), List.of(), FaqBatchService.TagMode.ADD, "ops"));
         assertEquals(ErrorCode.PARAM_INVALID, blankDiff.errorCode(), "ADD 模式下空标签应直接拒绝");
     }
 
     @Test
     void batchLimitAndEmptyIds() {
-        BizException empty = assertThrows(BizException.class, () -> batchService.changeStatus(1L, List.of(),
-                FaqDoc.Status.PUBLISHED, "ops"));
+        BizException empty = assertThrows(
+                BizException.class, () -> batchService.changeStatus(1L, List.of(), FaqDoc.Status.PUBLISHED, "ops"));
         assertEquals(ErrorCode.PARAM_INVALID, empty.errorCode());
 
-        List<Long> tooMany = LongStream.range(0, FaqBatchService.MAX_BATCH + 1).boxed().toList();
-        BizException oversize = assertThrows(BizException.class,
-                () -> batchService.changeStatus(1L, tooMany, FaqDoc.Status.PUBLISHED, "ops"));
+        List<Long> tooMany =
+                LongStream.range(0, FaqBatchService.MAX_BATCH + 1).boxed().toList();
+        BizException oversize = assertThrows(
+                BizException.class, () -> batchService.changeStatus(1L, tooMany, FaqDoc.Status.PUBLISHED, "ops"));
         assertEquals(ErrorCode.PARAM_INVALID, oversize.errorCode());
     }
 
@@ -159,8 +170,8 @@ class FaqBatchServiceTest {
     void duplicateIdsProcessedOnce() {
         Long id = faqService.create(1L, command("重复 id", false), "tester");
 
-        FaqBatchService.BatchResult result = batchService.changeStatus(1L, List.of(id, id, id),
-                FaqDoc.Status.PUBLISHED, "ops");
+        FaqBatchService.BatchResult result =
+                batchService.changeStatus(1L, List.of(id, id, id), FaqDoc.Status.PUBLISHED, "ops");
 
         assertEquals(1, result.total(), "重复 id 去重后只处理一次");
         assertEquals(1, result.succeeded());

@@ -18,7 +18,8 @@ public class WebhookDeliveryJob {
         this.webhookService = webhookService;
     }
 
-    @Scheduled(fixedDelayString = "${faq.webhook.retry-interval:PT15S}",
+    @Scheduled(
+            fixedDelayString = "${faq.webhook.retry-interval:PT15S}",
             initialDelayString = "${faq.webhook.initial-delay:PT20S}")
     public void run() {
         try {

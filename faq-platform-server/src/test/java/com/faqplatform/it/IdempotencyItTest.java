@@ -1,6 +1,10 @@
 package com.faqplatform.it;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import com.faqplatform.openapi.support.SignatureVerifier;
+import java.time.Instant;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.http.HttpEntity;
@@ -8,11 +12,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-
-import java.time.Instant;
-import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * 链路二：开放接口幂等。
@@ -31,19 +30,21 @@ class IdempotencyItTest extends MySqlItBase {
         String key = "it-feedback-" + UUID.randomUUID();
         String traceId = "it-trace-" + UUID.randomUUID();
 
-        ResponseEntity<String> first = post(FEEDBACK_PATH,
-                "{\"traceId\":\"" + traceId + "\",\"useful\":false,\"remark\":\"首次提交\"}", key);
+        ResponseEntity<String> first =
+                post(FEEDBACK_PATH, "{\"traceId\":\"" + traceId + "\",\"useful\":false,\"remark\":\"首次提交\"}", key);
         assertEquals(200, first.getStatusCode().value(), first.getBody());
         assertEquals("false", first.getHeaders().getFirst("Idempotent-Replay"));
 
-        ResponseEntity<String> replay = post(FEEDBACK_PATH,
-                "{\"traceId\":\"" + traceId + "\",\"useful\":false,\"remark\":\"重复提交\"}", key);
+        ResponseEntity<String> replay =
+                post(FEEDBACK_PATH, "{\"traceId\":\"" + traceId + "\",\"useful\":false,\"remark\":\"重复提交\"}", key);
         assertEquals(200, replay.getStatusCode().value(), replay.getBody());
         assertEquals("true", replay.getHeaders().getFirst("Idempotent-Replay"));
 
         Integer rows = jdbc.queryForObject(
                 "SELECT COUNT(1) FROM faq_feedback WHERE tenant_id = ? AND trace_id = ?",
-                Integer.class, TENANT_A, traceId);
+                Integer.class,
+                TENANT_A,
+                traceId);
         assertEquals(1, rows, "同键重复提交只能落一条反馈");
     }
 
@@ -55,18 +56,16 @@ class IdempotencyItTest extends MySqlItBase {
         assertEquals(200, ask.getStatusCode().value(), ask.getBody());
         assertEquals("false", ask.getHeaders().getFirst("Idempotent-Replay"));
 
-        ResponseEntity<String> feedback = post(FEEDBACK_PATH,
-                "{\"traceId\":\"it-trace-shared\",\"useful\":true}", key);
-        assertEquals(200, feedback.getStatusCode().value(),
-                "同一串键在 ask 与 feedback 之间应互不占位，实际：" + feedback.getBody());
+        ResponseEntity<String> feedback = post(FEEDBACK_PATH, "{\"traceId\":\"it-trace-shared\",\"useful\":true}", key);
+        assertEquals(200, feedback.getStatusCode().value(), "同一串键在 ask 与 feedback 之间应互不占位，实际：" + feedback.getBody());
         assertEquals("false", feedback.getHeaders().getFirst("Idempotent-Replay"));
     }
 
     private ResponseEntity<String> post(String path, String body, String idempotencyKey) {
         String nonce = UUID.randomUUID().toString().replace("-", "");
         long timestamp = Instant.now().getEpochSecond();
-        String signature = SignatureVerifier.sign(APP_SECRET, APP_ID, "POST", path,
-                String.valueOf(timestamp), nonce, body);
+        String signature =
+                SignatureVerifier.sign(APP_SECRET, APP_ID, "POST", path, String.valueOf(timestamp), nonce, body);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);

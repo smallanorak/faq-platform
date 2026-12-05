@@ -1,13 +1,11 @@
 package com.faqplatform.it;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.admin.webhook.WebhookService;
 import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.springframework.beans.factory.annotation.Autowired;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -15,10 +13,11 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
 
 /**
  * 链路一：WebHook 从入队到投递落库。
@@ -62,15 +61,16 @@ class WebhookDeliveryItTest extends MySqlItBase {
             Map<String, Object> failed = jdbc.queryForMap(
                     "SELECT id, status, attempts, response_code FROM webhook_delivery "
                             + "WHERE tenant_id = ? AND webhook_id = ? ORDER BY id DESC LIMIT 1",
-                    TENANT_A, hookId);
+                    TENANT_A,
+                    hookId);
             long deliveryId = ((Number) failed.get("id")).longValue();
             assertEquals("PENDING", failed.get("status"));
             assertEquals(1, ((Number) failed.get("attempts")).intValue());
             assertEquals(500, ((Number) failed.get("response_code")).intValue());
 
             assertNotNull(body.get(), "对端应收到报文");
-            assertEquals("sha256=" + hmac(SECRET, timestamp.get() + "." + body.get()), signature.get(),
-                    "对端应能用同一密钥复算出签名");
+            assertEquals(
+                    "sha256=" + hmac(SECRET, timestamp.get() + "." + body.get()), signature.get(), "对端应能用同一密钥复算出签名");
             assertEquals(String.valueOf(deliveryId), delivery.get(), "X-FAQ-Delivery 应等于投递记录 ID");
 
             responseCode.set(200);

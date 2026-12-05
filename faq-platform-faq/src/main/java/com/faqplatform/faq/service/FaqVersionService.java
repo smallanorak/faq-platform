@@ -1,13 +1,11 @@
 package com.faqplatform.faq.service;
 
-import com.faqplatform.core.model.FaqDoc;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /**
  * FAQ 版本快照：发布时写入快照，支持历史查看与回滚。
@@ -22,11 +20,10 @@ public class FaqVersionService {
     private static final String SQL_CURRENT_VERSION =
             "SELECT version FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_INSERT = "INSERT INTO faq_version "
-            + "(tenant_id, faq_id, version, snapshot, created_by) VALUES (?, ?, ?, ?, ?)";
+    private static final String SQL_INSERT =
+            "INSERT INTO faq_version " + "(tenant_id, faq_id, version, snapshot, created_by) VALUES (?, ?, ?, ?, ?)";
 
-    private static final String SQL_COUNT = "SELECT COUNT(1) FROM faq_version "
-            + "WHERE tenant_id = ? AND faq_id = ?";
+    private static final String SQL_COUNT = "SELECT COUNT(1) FROM faq_version " + "WHERE tenant_id = ? AND faq_id = ?";
 
     private static final String SQL_LIST = "SELECT version, snapshot, created_by, created_at FROM faq_version "
             + "WHERE tenant_id = ? AND faq_id = ? ORDER BY version DESC LIMIT ?";
@@ -83,8 +80,11 @@ public class FaqVersionService {
 
     private static final RowMapper<VersionView> ROW_MAPPER = (rs, rowNum) -> {
         Timestamp createdAt = rs.getTimestamp("created_at");
-        return new VersionView(rs.getInt("version"), rs.getString("snapshot"),
-                rs.getString("created_by"), createdAt == null ? null : createdAt.toInstant());
+        return new VersionView(
+                rs.getInt("version"),
+                rs.getString("snapshot"),
+                rs.getString("created_by"),
+                createdAt == null ? null : createdAt.toInstant());
     };
 
     /**
@@ -93,6 +93,5 @@ public class FaqVersionService {
      * @param createdBy 操作人
      * @param createdAt 创建时间
      */
-    public record VersionView(int version, String snapshot, String createdBy, Instant createdAt) {
-    }
+    public record VersionView(int version, String snapshot, String createdBy, Instant createdAt) {}
 }

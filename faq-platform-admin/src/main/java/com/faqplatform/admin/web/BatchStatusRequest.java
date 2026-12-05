@@ -2,7 +2,6 @@ package com.faqplatform.admin.web;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
-
 import java.util.List;
 
 /**
@@ -12,6 +11,4 @@ import java.util.List;
  * @param status 目标状态 DRAFT/PENDING/PUBLISHED/OFFLINE，非法值 400
  */
 public record BatchStatusRequest(
-        @NotEmpty(message = "不能为空") List<Long> ids,
-        @NotBlank(message = "不能为空") String status) {
-}
+        @NotEmpty(message = "不能为空") List<Long> ids, @NotBlank(message = "不能为空") String status) {}

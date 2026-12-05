@@ -8,14 +8,13 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import org.springframework.validation.annotation.Validated;
+import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.LocalDate;
 
 /**
  * 平台端跨租户审计检索（{@code X-Platform-Token}）。
@@ -38,8 +37,7 @@ public class PlatformAuditController {
         this.auditLogQuery = auditLogQuery;
     }
 
-    @Operation(summary = "跨租户审计检索",
-            description = "tenantId 省略表示全部租户；operator 子串匹配；from/to 为日期（含首尾）；action 非法值 400")
+    @Operation(summary = "跨租户审计检索", description = "tenantId 省略表示全部租户；operator 子串匹配；from/to 为日期（含首尾）；action 非法值 400")
     @GetMapping
     public ApiResponse<PageResult<AuditLogQuery.AuditEntry>> page(
             @RequestParam(required = false) Long tenantId,

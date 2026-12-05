@@ -1,7 +1,7 @@
 package com.faqplatform.admin.webhook;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.crypto.SecretCipher;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,12 +28,14 @@ public class WebhookAutoConfiguration {
     private static final Logger log = LoggerFactory.getLogger(WebhookAutoConfiguration.class);
 
     @Bean
-    public WebhookService webhookService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper,
-                                         ApplicationEventPublisher eventPublisher,
-                                         @Value("${faq.webhook.max-attempts:5}") int maxAttempts,
-                                         @Value("${faq.webhook.timeout-seconds:5}") int timeoutSeconds,
-                                         @Value("${faq.openapi.secret-key:}") String secretKey,
-                                         @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+    public WebhookService webhookService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            ApplicationEventPublisher eventPublisher,
+            @Value("${faq.webhook.max-attempts:5}") int maxAttempts,
+            @Value("${faq.webhook.timeout-seconds:5}") int timeoutSeconds,
+            @Value("${faq.openapi.secret-key:}") String secretKey,
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
         SecretCipher cipher = resolveCipher(secretKey, previousKey);
         if (cipher == null) {
             log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），WebHook 签名密钥将以明文入库");

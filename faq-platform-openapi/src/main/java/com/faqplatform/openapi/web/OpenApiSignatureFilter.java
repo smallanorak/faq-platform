@@ -1,6 +1,5 @@
 package com.faqplatform.openapi.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
@@ -13,18 +12,18 @@ import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.NonceStore;
 import com.faqplatform.openapi.support.SignatureVerifier;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
 /**
  * 开放接口签名过滤器：验签 -> 时间戳校验 -> 防重放 -> 写入租户上下文。
@@ -46,8 +45,12 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
 
     private final ObjectMapper objectMapper;
 
-    public OpenApiSignatureFilter(OpenApiProperties properties, AppCredentialResolver credentialResolver,
-                                  NonceStore nonceStore, TenantGuard tenantGuard, ObjectMapper objectMapper) {
+    public OpenApiSignatureFilter(
+            OpenApiProperties properties,
+            AppCredentialResolver credentialResolver,
+            NonceStore nonceStore,
+            TenantGuard tenantGuard,
+            ObjectMapper objectMapper) {
         this.properties = properties;
         this.credentialResolver = credentialResolver;
         this.nonceStore = nonceStore;
@@ -69,8 +72,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             wrapped = new CachedBodyRequestWrapper(request);
         } catch (CachedBodyRequestWrapper.BodyTooLargeException ex) {
             // 这是鉴权前的资源保护：宁可 413 也不要让超大 body 进堆
-            writeError(response, 413, ErrorCode.PAYLOAD_TOO_LARGE,
-                    "请求体超过 " + (ex.maxBodyBytes() / 1024) + "KB 上限");
+            writeError(response, 413, ErrorCode.PAYLOAD_TOO_LARGE, "请求体超过 " + (ex.maxBodyBytes() / 1024) + "KB 上限");
             return;
         }
 
@@ -78,8 +80,10 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
         String timestamp = wrapped.getHeader(properties.timestampHeader());
         String nonce = wrapped.getHeader(properties.nonceHeader());
         String signature = wrapped.getHeader(properties.signatureHeader());
-        if (!StringUtils.hasText(appId) || !StringUtils.hasText(timestamp)
-                || !StringUtils.hasText(nonce) || !StringUtils.hasText(signature)) {
+        if (!StringUtils.hasText(appId)
+                || !StringUtils.hasText(timestamp)
+                || !StringUtils.hasText(nonce)
+                || !StringUtils.hasText(signature)) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少签名请求头");
             return;
         }
@@ -97,7 +101,8 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        OpenApiProperties.AppCredential credential = credentialResolver.resolve(appId.trim()).orElse(null);
+        OpenApiProperties.AppCredential credential =
+                credentialResolver.resolve(appId.trim()).orElse(null);
         if (credential == null) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用不存在或未启用");
             return;
@@ -107,9 +112,14 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        String expected = SignatureVerifier.sign(credential.appSecret(), appId.trim(),
-                wrapped.getMethod(), wrapped.getRequestURI(),
-                timestamp.trim(), nonce.trim(), wrapped.bodyAsString());
+        String expected = SignatureVerifier.sign(
+                credential.appSecret(),
+                appId.trim(),
+                wrapped.getMethod(),
+                wrapped.getRequestURI(),
+                timestamp.trim(),
+                nonce.trim(),
+                wrapped.bodyAsString());
         if (!SignatureVerifier.matches(expected, signature)) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, ErrorCode.AUTH_SIGN_INVALID.message());
             return;
@@ -139,8 +149,8 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             traceId = SnowflakeIds.nextString();
         }
         Locale locale = wrapped.getLocale();
-        TenantContext.set(new TenantInfo(credential.tenantId(), credential.appId(), traceId,
-                locale == null ? "zh-CN" : locale.toLanguageTag()));
+        TenantContext.set(new TenantInfo(
+                credential.tenantId(), credential.appId(), traceId, locale == null ? "zh-CN" : locale.toLanguageTag()));
         MDC.put(TRACE_KEY, traceId);
         try {
             chain.doFilter(wrapped, response);

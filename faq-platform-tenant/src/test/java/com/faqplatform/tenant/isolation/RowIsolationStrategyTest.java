@@ -1,9 +1,9 @@
 package com.faqplatform.tenant.isolation;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 行级隔离策略：缓存 key 与索引名必须带上租户维度。

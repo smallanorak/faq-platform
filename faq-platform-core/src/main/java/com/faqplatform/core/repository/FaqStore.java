@@ -1,7 +1,6 @@
 package com.faqplatform.core.repository;
 
 import com.faqplatform.core.model.FaqDoc;
-
 import java.util.List;
 import java.util.Optional;
 

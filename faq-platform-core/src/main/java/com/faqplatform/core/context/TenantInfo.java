@@ -8,5 +8,4 @@ package com.faqplatform.core.context;
  * @param traceId  链路 ID
  * @param locale   语言区域，如 zh-CN
  */
-public record TenantInfo(Long tenantId, String appId, String traceId, String locale) {
-}
+public record TenantInfo(Long tenantId, String appId, String traceId, String locale) {}

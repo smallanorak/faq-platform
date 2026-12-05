@@ -1,7 +1,5 @@
 package com.faqplatform.faq.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.event.FaqChangedEvent;
@@ -14,6 +12,27 @@ import com.faqplatform.core.web.EnumParams;
 import com.faqplatform.core.web.Limits;
 import com.faqplatform.core.web.PageResult;
 import com.faqplatform.faq.repository.FaqRowMapper;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -22,27 +41,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
-
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.time.Instant;
-import java.sql.PreparedStatement;
-import java.sql.Statement;
-import java.sql.Timestamp;
-import java.sql.Types;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.HexFormat;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 
 /**
  * FAQ 维护服务：新增、修改、状态流转、版本快照、回滚与查询。
@@ -68,8 +66,8 @@ public class FaqService {
             + "answer_type = ?, category_id = ?, tags = ?, weight = ? "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_UPDATE_STATUS = "UPDATE faq_item SET status = ? "
-            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_UPDATE_STATUS =
+            "UPDATE faq_item SET status = ? " + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     /** 提交审核顺带记下操作人；驳回回草稿不改提交人，保留「谁提交过」。 */
     private static final String SQL_SUBMIT_STATUS = "UPDATE faq_item SET status = ?, "
@@ -93,20 +91,20 @@ public class FaqService {
             + "SET deleted = 1, question_hash = CONCAT(question_hash, '#', id) "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_INSERT_SYNONYM = "INSERT INTO faq_synonym "
-            + "(tenant_id, faq_id, synonym, sort_no) VALUES (?, ?, ?, ?)";
+    private static final String SQL_INSERT_SYNONYM =
+            "INSERT INTO faq_synonym " + "(tenant_id, faq_id, synonym, sort_no) VALUES (?, ?, ?, ?)";
 
-    private static final String SQL_DELETE_SYNONYM = "UPDATE faq_synonym SET deleted = 1 "
-            + "WHERE tenant_id = ? AND faq_id = ?";
+    private static final String SQL_DELETE_SYNONYM =
+            "UPDATE faq_synonym SET deleted = 1 " + "WHERE tenant_id = ? AND faq_id = ?";
 
-    private static final String SQL_FIND = "SELECT " + COLUMNS
-            + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_FIND =
+            "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     private static final String SQL_SYNONYMS = "SELECT synonym FROM faq_synonym "
             + "WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
 
-    private static final String SQL_MAX_SYNONYM_SORT = "SELECT COALESCE(MAX(sort_no), -1) FROM faq_synonym "
-            + "WHERE tenant_id = ? AND faq_id = ?";
+    private static final String SQL_MAX_SYNONYM_SORT =
+            "SELECT COALESCE(MAX(sort_no), -1) FROM faq_synonym " + "WHERE tenant_id = ? AND faq_id = ?";
 
     /** 批量取同义问法：占位符个数由调用方按 id 个数拼出，id 走预编译参数。 */
     private static final String SQL_SYNONYMS_BY_IDS = "SELECT faq_id, synonym FROM faq_synonym "
@@ -136,19 +134,19 @@ public class FaqService {
     /** 单条同义问法长度上限，与 {@code faq_synonym.synonym VARCHAR(500)} 留出余量。 */
     private static final int MAX_SYNONYM_LENGTH = 200;
 
-    private static final String SQL_EXISTS_QUESTION = "SELECT COUNT(1) FROM faq_item "
-            + "WHERE tenant_id = ? AND question_hash = ? AND deleted = 0";
+    private static final String SQL_EXISTS_QUESTION =
+            "SELECT COUNT(1) FROM faq_item " + "WHERE tenant_id = ? AND question_hash = ? AND deleted = 0";
 
-    private static final String SQL_EXISTS_QUESTION_OTHER = "SELECT COUNT(1) FROM faq_item "
-            + "WHERE tenant_id = ? AND question_hash = ? AND id <> ? AND deleted = 0";
+    private static final String SQL_EXISTS_QUESTION_OTHER =
+            "SELECT COUNT(1) FROM faq_item " + "WHERE tenant_id = ? AND question_hash = ? AND id <> ? AND deleted = 0";
 
     private static final String SQL_COUNT = "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0";
 
-    private static final String SQL_ALL_TAGS = "SELECT tags FROM faq_item "
-            + "WHERE tenant_id = ? AND deleted = 0 AND tags IS NOT NULL AND tags <> ''";
+    private static final String SQL_ALL_TAGS =
+            "SELECT tags FROM faq_item " + "WHERE tenant_id = ? AND deleted = 0 AND tags IS NOT NULL AND tags <> ''";
 
-    private static final String SQL_UPDATE_TAGS = "UPDATE faq_item SET tags = ? "
-            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_UPDATE_TAGS =
+            "UPDATE faq_item SET tags = ? " + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     /** 单标签长度上限：留足余量给 {@code tags VARCHAR(500)} 里其它标签。 */
     private static final int MAX_TAG_LENGTH = 50;
@@ -163,9 +161,13 @@ public class FaqService {
     private final FaqCategoryService categoryService;
     private final ObjectMapper objectMapper;
 
-    public FaqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher,
-                      TenantGuard tenantGuard, FaqVersionService versionService,
-                      FaqCategoryService categoryService, ObjectMapper objectMapper) {
+    public FaqService(
+            JdbcTemplate jdbcTemplate,
+            ApplicationEventPublisher eventPublisher,
+            TenantGuard tenantGuard,
+            FaqVersionService versionService,
+            FaqCategoryService categoryService,
+            ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.eventPublisher = eventPublisher;
         this.tenantGuard = tenantGuard;
@@ -178,8 +180,7 @@ public class FaqService {
     public Long create(Long tenantId, FaqCommand command, String operator) {
         TenantGuard.TenantPolicy policy = tenantGuard == null ? null : tenantGuard.requireActive(tenantId);
         if (policy != null && policy.maxFaq() > 0 && countByTenant(tenantId) >= policy.maxFaq()) {
-            throw new BizException(ErrorCode.TENANT_QUOTA_EXCEEDED,
-                    "FAQ 条数已达租户上限 " + policy.maxFaq());
+            throw new BizException(ErrorCode.TENANT_QUOTA_EXCEEDED, "FAQ 条数已达租户上限 " + policy.maxFaq());
         }
         checkCategory(tenantId, command.categoryId());
         String hash = hash(command.question());
@@ -193,10 +194,16 @@ public class FaqService {
             FaqDoc created = withSynonyms(tenantId, find(tenantId, faqId).orElseThrow());
             snapshot(tenantId, created, operator);
         }
-        eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId,
+        eventPublisher.publishEvent(new FaqChangedEvent(
+                tenantId,
+                faqId,
                 command.publish() ? FaqChangedEvent.ChangeType.PUBLISHED : FaqChangedEvent.ChangeType.CREATED));
-        audit(tenantId, command.publish() ? AuditAction.FAQ_CREATE_PUBLISHED : AuditAction.FAQ_CREATE,
-                faqId, detailOfQuestion(command.question()), operator);
+        audit(
+                tenantId,
+                command.publish() ? AuditAction.FAQ_CREATE_PUBLISHED : AuditAction.FAQ_CREATE,
+                faqId,
+                detailOfQuestion(command.question()),
+                operator);
         return faqId;
     }
 
@@ -213,10 +220,17 @@ public class FaqService {
         }
         int updated;
         try {
-            updated = jdbcTemplate.update(SQL_UPDATE,
-                    command.question().trim(), hash, command.answer(), command.answerType().name(),
-                    command.categoryId(), String.join(",", command.tags()), command.weight(),
-                    tenantId, faqId);
+            updated = jdbcTemplate.update(
+                    SQL_UPDATE,
+                    command.question().trim(),
+                    hash,
+                    command.answer(),
+                    command.answerType().name(),
+                    command.categoryId(),
+                    String.join(",", command.tags()),
+                    command.weight(),
+                    tenantId,
+                    faqId);
         } catch (DuplicateKeyException ex) {
             throw new BizException(ErrorCode.FAQ_CONFLICT, "同租户下已存在相同问题");
         }
@@ -224,8 +238,7 @@ public class FaqService {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
         if (command.publish() && existing.status() != FaqDoc.Status.PUBLISHED) {
-            log.info("[tenant={}][faq={}] 编辑请求携带 publish=true，已忽略；发布请调用状态接口",
-                    tenantId, faqId);
+            log.info("[tenant={}][faq={}] 编辑请求携带 publish=true，已忽略；发布请调用状态接口", tenantId, faqId);
         }
         jdbcTemplate.update(SQL_DELETE_SYNONYM, tenantId, faqId);
         saveSynonyms(tenantId, faqId, command.synonyms());
@@ -246,11 +259,14 @@ public class FaqService {
             return;
         }
         FaqStatusMachine.check(doc.status(), target);
-        int updated = switch (target) {
-            case PENDING -> jdbcTemplate.update(SQL_SUBMIT_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
-            case PUBLISHED -> jdbcTemplate.update(SQL_PUBLISH_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
-            default -> jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
-        };
+        int updated =
+                switch (target) {
+                    case PENDING -> jdbcTemplate.update(
+                            SQL_SUBMIT_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
+                    case PUBLISHED -> jdbcTemplate.update(
+                            SQL_PUBLISH_STATUS, target.name(), operatorOf(operator), tenantId, faqId);
+                    default -> jdbcTemplate.update(SQL_UPDATE_STATUS, target.name(), tenantId, faqId);
+                };
         if (updated == 0) {
             throw new BizException(ErrorCode.FAQ_NOT_FOUND);
         }
@@ -279,10 +295,18 @@ public class FaqService {
         }
         int updated;
         try {
-            updated = jdbcTemplate.update(SQL_UPDATE_PUBLISHED,
-                    target.question().trim(), hash, target.answer(), target.answerType().name(),
-                    target.categoryId(), String.join(",", target.tags()), target.weight(),
-                    operatorOf(operator), tenantId, faqId);
+            updated = jdbcTemplate.update(
+                    SQL_UPDATE_PUBLISHED,
+                    target.question().trim(),
+                    hash,
+                    target.answer(),
+                    target.answerType().name(),
+                    target.categoryId(),
+                    String.join(",", target.tags()),
+                    target.weight(),
+                    operatorOf(operator),
+                    tenantId,
+                    faqId);
         } catch (DuplicateKeyException ex) {
             throw new BizException(ErrorCode.FAQ_CONFLICT, "回滚后的标准问题与现有条目重复");
         }
@@ -294,8 +318,7 @@ public class FaqService {
         FaqDoc restored = withSynonyms(tenantId, require(tenantId, faqId));
         snapshot(tenantId, restored, operator);
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.PUBLISHED));
-        audit(tenantId, AuditAction.FAQ_ROLLBACK, faqId,
-                "from=" + current.status() + ",version=" + version, operator);
+        audit(tenantId, AuditAction.FAQ_ROLLBACK, faqId, "from=" + current.status() + ",version=" + version, operator);
     }
 
     public List<FaqVersionService.VersionView> versions(Long tenantId, Long faqId, int limit) {
@@ -305,7 +328,8 @@ public class FaqService {
 
     public FaqVersionService.VersionView version(Long tenantId, Long faqId, int version) {
         require(tenantId, faqId);
-        return versionService.find(tenantId, faqId, version)
+        return versionService
+                .find(tenantId, faqId, version)
                 .orElseThrow(() -> new BizException(ErrorCode.FAQ_NOT_FOUND, "版本不存在：" + version));
     }
 
@@ -350,18 +374,22 @@ public class FaqService {
      * 该接口回答「是不是同一人」，不负责拦截。</p>
      */
     public StatusActors statusActors(Long tenantId, Long faqId) {
-        return jdbcTemplate.query(SQL_STATUS_ACTORS, rs -> {
-            if (!rs.next()) {
-                throw new BizException(ErrorCode.FAQ_NOT_FOUND);
-            }
-            Timestamp submittedAt = rs.getTimestamp("submitted_at");
-            Timestamp publishedAt = rs.getTimestamp("published_at");
-            return new StatusActors(
-                    rs.getString("submitted_by"),
-                    submittedAt == null ? null : submittedAt.toInstant(),
-                    rs.getString("published_by"),
-                    publishedAt == null ? null : publishedAt.toInstant());
-        }, tenantId, faqId);
+        return jdbcTemplate.query(
+                SQL_STATUS_ACTORS,
+                rs -> {
+                    if (!rs.next()) {
+                        throw new BizException(ErrorCode.FAQ_NOT_FOUND);
+                    }
+                    Timestamp submittedAt = rs.getTimestamp("submitted_at");
+                    Timestamp publishedAt = rs.getTimestamp("published_at");
+                    return new StatusActors(
+                            rs.getString("submitted_by"),
+                            submittedAt == null ? null : submittedAt.toInstant(),
+                            rs.getString("published_by"),
+                            publishedAt == null ? null : publishedAt.toInstant());
+                },
+                tenantId,
+                faqId);
     }
 
     public long countByTenant(Long tenantId) {
@@ -373,8 +401,7 @@ public class FaqService {
         return page(tenantId, status, null, null, null, page, size);
     }
 
-    public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId,
-                                   int page, int size) {
+    public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId, int page, int size) {
         return page(tenantId, status, keyword, categoryId, null, page, size);
     }
 
@@ -388,8 +415,8 @@ public class FaqService {
      * <p>{@code tag} 按「逗号分隔标签」的边界匹配，覆盖首、中、尾、唯一四种位置，
      * 不用 {@code FIND_IN_SET}（H2 不支持），也不改 tags 存储格式（导入导出与召回侧都依赖现格式）。</p>
      */
-    public PageResult<FaqDoc> page(Long tenantId, String status, String keyword, Long categoryId,
-                                   String tag, int page, int size) {
+    public PageResult<FaqDoc> page(
+            Long tenantId, String status, String keyword, Long categoryId, String tag, int page, int size) {
         int safePage = Limits.page(page);
         int safeSize = Limits.size(size);
         StringBuilder where = new StringBuilder(" WHERE tenant_id = ? AND deleted = 0");
@@ -428,7 +455,8 @@ public class FaqService {
         pageParams.add((safePage - 1) * safeSize);
         List<FaqDoc> records = jdbcTemplate.query(
                 "SELECT " + COLUMNS + " FROM faq_item" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                FaqRowMapper.INSTANCE, pageParams.toArray());
+                FaqRowMapper.INSTANCE,
+                pageParams.toArray());
         return PageResult.of(total == null ? 0 : total, safePage, safeSize, records);
     }
 
@@ -441,7 +469,9 @@ public class FaqService {
     public Optional<Long> findIdByQuestion(Long tenantId, String question) {
         List<Long> ids = jdbcTemplate.queryForList(
                 "SELECT id FROM faq_item WHERE tenant_id = ? AND question_hash = ? AND deleted = 0",
-                Long.class, tenantId, hash(question));
+                Long.class,
+                tenantId,
+                hash(question));
         return ids.isEmpty() ? Optional.empty() : Optional.of(ids.get(0));
     }
 
@@ -466,13 +496,15 @@ public class FaqService {
             return Map.of();
         }
         Map<String, Long> result = new HashMap<>(hashToQuestion.size());
-        jdbcTemplate.query("SELECT id, question_hash FROM faq_item WHERE tenant_id = ? AND deleted = 0",
+        jdbcTemplate.query(
+                "SELECT id, question_hash FROM faq_item WHERE tenant_id = ? AND deleted = 0",
                 rs -> {
                     String matched = hashToQuestion.get(rs.getString("question_hash"));
                     if (matched != null) {
                         result.put(matched, rs.getLong("id"));
                     }
-                }, tenantId);
+                },
+                tenantId);
         return result;
     }
 
@@ -490,7 +522,11 @@ public class FaqService {
         if (faqIds == null || faqIds.isEmpty()) {
             return Map.of();
         }
-        List<Long> ids = faqIds.stream().filter(Objects::nonNull).distinct().limit(MAX_GAP_LOOKUP).toList();
+        List<Long> ids = faqIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(MAX_GAP_LOOKUP)
+                .toList();
         if (ids.isEmpty()) {
             return Map.of();
         }
@@ -499,9 +535,13 @@ public class FaqService {
         args.add(tenantId);
         args.addAll(ids);
         Map<Long, List<String>> result = new HashMap<>(ids.size() * 2);
-        jdbcTemplate.query(SQL_SYNONYMS_BY_IDS.formatted(placeholders), rs -> {
-            result.computeIfAbsent(rs.getLong("faq_id"), key -> new ArrayList<>()).add(rs.getString("synonym"));
-        }, args.toArray());
+        jdbcTemplate.query(
+                SQL_SYNONYMS_BY_IDS.formatted(placeholders),
+                rs -> {
+                    result.computeIfAbsent(rs.getLong("faq_id"), key -> new ArrayList<>())
+                            .add(rs.getString("synonym"));
+                },
+                args.toArray());
         return result;
     }
 
@@ -519,7 +559,8 @@ public class FaqService {
             }
         }
         return counter.entrySet().stream()
-                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed()
+                .sorted(Map.Entry.<String, Integer>comparingByValue()
+                        .reversed()
                         .thenComparing(Map.Entry.comparingByKey()))
                 .map(entry -> new TagCount(entry.getKey(), entry.getValue()))
                 .toList();
@@ -582,31 +623,33 @@ public class FaqService {
         KeyHolder keyHolder = new GeneratedKeyHolder();
         boolean published = status == FaqDoc.Status.PUBLISHED;
         try {
-            jdbcTemplate.update(connection -> {
-                PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
-                ps.setLong(1, tenantId);
-                ps.setString(2, command.question().trim());
-                ps.setString(3, hash);
-                ps.setString(4, command.answer());
-                ps.setString(5, command.answerType().name());
-                if (command.categoryId() == null) {
-                    ps.setNull(6, Types.BIGINT);
-                } else {
-                    ps.setLong(6, command.categoryId());
-                }
-                ps.setString(7, String.join(",", command.tags()));
-                ps.setInt(8, command.weight());
-                ps.setString(9, status.name());
-                // 建即发布：直接记下发布人和时间，否则详情里会出现「已发布但没人发布过」
-                if (published) {
-                    ps.setString(10, operatorOf(operator));
-                    ps.setTimestamp(11, new Timestamp(System.currentTimeMillis()));
-                } else {
-                    ps.setNull(10, Types.VARCHAR);
-                    ps.setNull(11, Types.TIMESTAMP);
-                }
-                return ps;
-            }, keyHolder);
+            jdbcTemplate.update(
+                    connection -> {
+                        PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
+                        ps.setLong(1, tenantId);
+                        ps.setString(2, command.question().trim());
+                        ps.setString(3, hash);
+                        ps.setString(4, command.answer());
+                        ps.setString(5, command.answerType().name());
+                        if (command.categoryId() == null) {
+                            ps.setNull(6, Types.BIGINT);
+                        } else {
+                            ps.setLong(6, command.categoryId());
+                        }
+                        ps.setString(7, String.join(",", command.tags()));
+                        ps.setInt(8, command.weight());
+                        ps.setString(9, status.name());
+                        // 建即发布：直接记下发布人和时间，否则详情里会出现「已发布但没人发布过」
+                        if (published) {
+                            ps.setString(10, operatorOf(operator));
+                            ps.setTimestamp(11, new Timestamp(System.currentTimeMillis()));
+                        } else {
+                            ps.setNull(10, Types.VARCHAR);
+                            ps.setNull(11, Types.TIMESTAMP);
+                        }
+                        return ps;
+                    },
+                    keyHolder);
         } catch (DuplicateKeyException ex) {
             // 并发下 pre-check 可能同时通过，唯一索引是最终防线
             throw new BizException(ErrorCode.FAQ_CONFLICT);
@@ -653,7 +696,8 @@ public class FaqService {
     }
 
     private FaqDoc readSnapshot(Long tenantId, Long faqId, int version) {
-        FaqVersionService.VersionView view = versionService.find(tenantId, faqId, version)
+        FaqVersionService.VersionView view = versionService
+                .find(tenantId, faqId, version)
                 .orElseThrow(() -> new BizException(ErrorCode.FAQ_NOT_FOUND, "版本不存在：" + version));
         try {
             return objectMapper.readValue(view.snapshot(), FaqDoc.class);
@@ -688,8 +732,8 @@ public class FaqService {
     }
 
     private void audit(Long tenantId, AuditAction action, Long faqId, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "faq:" + faqId, detail,
-                operatorOf(operator)));
+        eventPublisher.publishEvent(
+                new FaqAuditEvent(tenantId, action.name(), "faq:" + faqId, detail, operatorOf(operator)));
     }
 
     /** operator 允许为空（内部调用、脚本导入），落库与审计统一记成 admin，避免出现 NULL 与空串两种"没人"。 */
@@ -716,7 +760,7 @@ public class FaqService {
             if (synonym == null || synonym.isBlank()) {
                 continue;
             }
-            batch.add(new Object[]{tenantId, faqId, synonym.trim(), sortNo++});
+            batch.add(new Object[] {tenantId, faqId, synonym.trim(), sortNo++});
         }
         if (!batch.isEmpty()) {
             jdbcTemplate.batchUpdate(SQL_INSERT_SYNONYM, batch);
@@ -770,8 +814,7 @@ public class FaqService {
 
         int room = MAX_SYNONYMS_PER_FAQ - existing.size();
         if (room <= 0) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "同义问法已达上限 " + MAX_SYNONYMS_PER_FAQ + " 条");
+            throw new BizException(ErrorCode.PARAM_INVALID, "同义问法已达上限 " + MAX_SYNONYMS_PER_FAQ + " 条");
         }
         Integer maxSort = jdbcTemplate.queryForObject(SQL_MAX_SYNONYM_SORT, Integer.class, tenantId, faqId);
         int sortNo = (maxSort == null ? -1 : maxSort) + 1;
@@ -788,15 +831,19 @@ public class FaqService {
             if (key.isEmpty() || !seen.add(key)) {
                 continue;
             }
-            batch.add(new Object[]{tenantId, faqId, text, sortNo++});
+            batch.add(new Object[] {tenantId, faqId, text, sortNo++});
         }
         if (batch.isEmpty()) {
             return 0;
         }
         jdbcTemplate.batchUpdate(SQL_INSERT_SYNONYM, batch);
         eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.UPDATED));
-        audit(tenantId, AuditAction.FAQ_UPDATE, faqId,
-                detailOfQuestion(doc.question()) + " synonyms+=" + batch.size(), operator);
+        audit(
+                tenantId,
+                AuditAction.FAQ_UPDATE,
+                faqId,
+                detailOfQuestion(doc.question()) + " synonyms+=" + batch.size(),
+                operator);
         return batch.size();
     }
 
@@ -808,9 +855,12 @@ public class FaqService {
         if (maxSynonyms <= 0 || limit <= 0) {
             return List.of();
         }
-        return jdbcTemplate.query(SQL_SYNONYM_GAPS, (rs, rowNum) -> new SynonymGap(
-                rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count")),
-                tenantId, maxSynonyms, limit);
+        return jdbcTemplate.query(
+                SQL_SYNONYM_GAPS,
+                (rs, rowNum) -> new SynonymGap(rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count")),
+                tenantId,
+                maxSynonyms,
+                limit);
     }
 
     /**
@@ -823,7 +873,11 @@ public class FaqService {
         if (faqIds == null || faqIds.isEmpty() || maxSynonyms <= 0) {
             return Map.of();
         }
-        List<Long> ids = faqIds.stream().filter(Objects::nonNull).distinct().limit(MAX_GAP_LOOKUP).toList();
+        List<Long> ids = faqIds.stream()
+                .filter(Objects::nonNull)
+                .distinct()
+                .limit(MAX_GAP_LOOKUP)
+                .toList();
         if (ids.isEmpty()) {
             return Map.of();
         }
@@ -834,10 +888,14 @@ public class FaqService {
         args.addAll(ids);
         args.add(maxSynonyms);
         Map<Long, SynonymGap> result = new HashMap<>(ids.size() * 2);
-        jdbcTemplate.query(sql, rs -> {
-            SynonymGap gap = new SynonymGap(rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count"));
-            result.put(gap.faqId(), gap);
-        }, args.toArray());
+        jdbcTemplate.query(
+                sql,
+                rs -> {
+                    SynonymGap gap =
+                            new SynonymGap(rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count"));
+                    result.put(gap.faqId(), gap);
+                },
+                args.toArray());
         return result;
     }
 
@@ -846,8 +904,7 @@ public class FaqService {
      * @param question      标准问题
      * @param synonymCount  当前同义问法条数
      */
-    public record SynonymGap(Long faqId, String question, int synonymCount) {
-    }
+    public record SynonymGap(Long faqId, String question, int synonymCount) {}
 
     /**
      * @param submittedBy 最近一次提交审核的人（管理令牌 name）
@@ -855,16 +912,14 @@ public class FaqService {
      * @param publishedBy 最近一次发布的人
      * @param publishedAt 发布时间
      */
-    public record StatusActors(String submittedBy, Instant submittedAt, String publishedBy, Instant publishedAt) {
-    }
+    public record StatusActors(String submittedBy, Instant submittedAt, String publishedBy, Instant publishedAt) {}
 
     /**
      * @param field 字段名
      * @param from  旧值
      * @param to    新值
      */
-    public record FieldDiff(String field, String from, String to) {
-    }
+    public record FieldDiff(String field, String from, String to) {}
 
     /**
      * 标签云条目。
@@ -872,6 +927,5 @@ public class FaqService {
      * @param tag   标签文本
      * @param count 本租户使用该标签的 FAQ 条数
      */
-    public record TagCount(String tag, int count) {
-    }
+    public record TagCount(String tag, int count) {}
 }

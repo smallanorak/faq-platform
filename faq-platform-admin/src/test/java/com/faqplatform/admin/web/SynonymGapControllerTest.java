@@ -1,5 +1,11 @@
 package com.faqplatform.admin.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.model.FaqHit;
@@ -8,21 +14,14 @@ import com.faqplatform.core.pipeline.PluginRegistry;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.faq.service.FaqService;
 import com.faqplatform.statistic.FeedbackTodoQuery;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * 同义问法补全：候选归属、候选下限、条数上限与排序。
@@ -120,8 +119,7 @@ class SynonymGapControllerTest {
     @DisplayName("命中已补满同义问法的 FAQ 时不出现在建议里")
     void ignoresHitsOutsideGapSet() {
         asTenant();
-        Map<String, FaqHit> hits = Map.of("工资条在哪看",
-                new FaqHit(999L, "怎么查工资条", "a", 0.71, "question"));
+        Map<String, FaqHit> hits = Map.of("工资条在哪看", new FaqHit(999L, "怎么查工资条", "a", 0.71, "question"));
         SynonymGapController controller = new SynonymGapController(
                 faqService(List.of(new FaqService.SynonymGap(101L, "入职需要哪些材料", 0))),
                 new PluginRegistry(List.of(plugin(hits))),
@@ -153,7 +151,8 @@ class SynonymGapControllerTest {
 
         assertThat(gaps).extracting(SynonymGapController.GapView::faqId).containsExactly(101L, 102L);
         assertThat(gaps.get(0).suggestions()).hasSize(3);
-        assertThat(gaps.get(0).suggestions()).extracting(SynonymGapController.Suggestion::score)
+        assertThat(gaps.get(0).suggestions())
+                .extracting(SynonymGapController.Suggestion::score)
                 .containsExactly(0.8, 0.6, 0.5);
     }
 
@@ -166,12 +165,13 @@ class SynonymGapControllerTest {
         FaqService service = mock(FaqService.class);
         when(service.synonymGapsByIds(eq(7L), anyCollection(), eq(3))).thenReturn(Map.of());
         when(service.synonymGaps(7L, 3, 200)).thenReturn(List.of());
-        SynonymGapController controller = new SynonymGapController(
-                service, new PluginRegistry(List.of()), query);
+        SynonymGapController controller = new SynonymGapController(service, new PluginRegistry(List.of()), query);
 
         assertThat(controller.gaps(3, 20, 30).data()).isEmpty();
         org.mockito.Mockito.verify(service, org.mockito.Mockito.never())
-                .synonymGapsByIds(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                .synonymGapsByIds(
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.anyInt());
     }
 
@@ -179,9 +179,11 @@ class SynonymGapControllerTest {
     @DisplayName("候选不只认 top1：最像的那条已补满时，仍挂到次优的缺口条目上")
     void attachesToGapBelowTop1() {
         asTenant();
-        Map<String, List<FaqHit>> hits = Map.of("年假可以跨年吗", List.of(
-                new FaqHit(999L, "请假怎么提交", "a", 0.57, "question"),
-                new FaqHit(102L, "年假可以跨年使用吗", "a", 0.41, "question")));
+        Map<String, List<FaqHit>> hits = Map.of(
+                "年假可以跨年吗",
+                List.of(
+                        new FaqHit(999L, "请假怎么提交", "a", 0.57, "question"),
+                        new FaqHit(102L, "年假可以跨年使用吗", "a", 0.41, "question")));
         SynonymGapController controller = new SynonymGapController(
                 faqService(List.of(new FaqService.SynonymGap(102L, "年假可以跨年使用吗", 1))),
                 new PluginRegistry(List.of(multiPlugin(hits))),
@@ -190,7 +192,8 @@ class SynonymGapControllerTest {
         List<SynonymGapController.GapView> views = controller.gaps(3, 20, 30).data();
 
         assertThat(views).hasSize(1);
-        assertThat(views.get(0).suggestions()).extracting(SynonymGapController.Suggestion::question)
+        assertThat(views.get(0).suggestions())
+                .extracting(SynonymGapController.Suggestion::question)
                 .containsExactly("年假可以跨年吗");
         assertThat(views.get(0).suggestions().get(0).score()).isEqualTo(0.41);
     }
@@ -222,18 +225,19 @@ class SynonymGapControllerTest {
         hits.put("打印机连不上怎么办", new FaqHit(101L, "打印机怎么连", "a", 0.8D, "synonym"));
         hits.put("云打印怎么配置", new FaqHit(101L, "打印机怎么连", "a", 0.34D, "question"));
         FaqService service = mock(FaqService.class);
-        when(service.synonymGapsByIds(eq(7L), anyCollection(), eq(3))).thenReturn(
-                Map.of(101L, new FaqService.SynonymGap(101L, "打印机怎么连", 2)));
-        when(service.synonymsOfMany(eq(7L), anyCollection())).thenReturn(
-                Map.of(101L, List.of("打印机连不上怎么办")));
+        when(service.synonymGapsByIds(eq(7L), anyCollection(), eq(3)))
+                .thenReturn(Map.of(101L, new FaqService.SynonymGap(101L, "打印机怎么连", 2)));
+        when(service.synonymsOfMany(eq(7L), anyCollection())).thenReturn(Map.of(101L, List.of("打印机连不上怎么办")));
         when(service.synonymGaps(7L, 3, 200)).thenReturn(List.of());
         SynonymGapController controller = new SynonymGapController(
-                service, new PluginRegistry(List.of(plugin(hits))),
+                service,
+                new PluginRegistry(List.of(plugin(hits))),
                 todo(Map.of("打印机怎么连", 3L, "打印机连不上怎么办", 2L, "云打印怎么配置", 1L)));
 
         List<SynonymGapController.GapView> views = controller.gaps(3, 20, 30).data();
 
-        assertThat(views.get(0).suggestions()).extracting(SynonymGapController.Suggestion::question)
+        assertThat(views.get(0).suggestions())
+                .extracting(SynonymGapController.Suggestion::question)
                 .containsExactly("云打印怎么配置");
     }
 
@@ -241,8 +245,7 @@ class SynonymGapControllerTest {
     @DisplayName("先排序后截断：有候选的条目不会因为排在页外被丢掉")
     void truncatesAfterSorting() {
         asTenant();
-        Map<String, FaqHit> hits = Map.of("入职带啥",
-                new FaqHit(101L, "入职需要哪些材料", "a", 0.62, "question"));
+        Map<String, FaqHit> hits = Map.of("入职带啥", new FaqHit(101L, "入职需要哪些材料", "a", 0.62, "question"));
         SynonymGapController controller = new SynonymGapController(
                 faqService(List.of(
                         new FaqService.SynonymGap(103L, "年假可以跨年使用吗", 0),
@@ -263,10 +266,12 @@ class SynonymGapControllerTest {
         FaqService service = mock(FaqService.class);
         when(service.appendSynonyms(7L, 101L, List.of("入职带啥"), "admin")).thenReturn(1);
         when(service.synonymsOf(7L, 101L)).thenReturn(List.of("入职带啥", "报到材料"));
-        SynonymGapController controller = new SynonymGapController(service, new PluginRegistry(List.of()), mock(FeedbackTodoQuery.class));
+        SynonymGapController controller =
+                new SynonymGapController(service, new PluginRegistry(List.of()), mock(FeedbackTodoQuery.class));
 
-        SynonymGapController.AppendResult result = controller.append(101L,
-                new SynonymGapController.SynonymRequest(List.of("入职带啥"))).data();
+        SynonymGapController.AppendResult result = controller
+                .append(101L, new SynonymGapController.SynonymRequest(List.of("入职带啥")))
+                .data();
 
         assertThat(result.added()).isEqualTo(1);
         assertThat(result.total()).isEqualTo(2);

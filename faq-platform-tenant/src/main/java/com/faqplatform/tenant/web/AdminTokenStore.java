@@ -1,11 +1,5 @@
 package com.faqplatform.tenant.web;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.ApplicationListener;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -15,6 +9,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 管理端令牌的数据库来源，带本地缓存与 yml 兜底。
@@ -39,8 +38,7 @@ public class AdminTokenStore implements AdminTokenResolver, ApplicationListener<
     private static final String SQL_ACTIVE =
             "SELECT name, token_hash, tenant_id, role FROM admin_token WHERE deleted = 0 AND enabled = 1";
 
-    private static final String SQL_COUNT_BY_NAME =
-            "SELECT COUNT(*) FROM admin_token WHERE name = ? AND deleted = 0";
+    private static final String SQL_COUNT_BY_NAME = "SELECT COUNT(*) FROM admin_token WHERE name = ? AND deleted = 0";
 
     private static final String SQL_REVIVE_BY_NAME =
             "UPDATE admin_token SET deleted = 0, enabled = 1, token_hash = ?, tenant_id = ?, role = ?, "
@@ -113,7 +111,8 @@ public class AdminTokenStore implements AdminTokenResolver, ApplicationListener<
                 continue;
             }
             String name = token.name() == null || token.name().isBlank()
-                    ? "seed-" + (i + 1) : token.name().trim();
+                    ? "seed-" + (i + 1)
+                    : token.name().trim();
             Integer exists = jdbcTemplate.queryForObject(SQL_COUNT_BY_NAME, Integer.class, name);
             if (exists != null && exists > 0) {
                 continue;
@@ -123,8 +122,8 @@ public class AdminTokenStore implements AdminTokenResolver, ApplicationListener<
             String role = token.role() == null || token.role().isBlank() ? "TENANT_ADMIN" : token.role();
             // 同名行已被吊销时按配置"复活"：配置里还留着它，说明运维认为它应当有效。
             // 这条路径也是「误删最后一个令牌把管理台锁死」的恢复方式。
-            int revived = jdbcTemplate.update(SQL_REVIVE_BY_NAME, hash, tenantId, role,
-                    "revived from faq.admin.tokens", name);
+            int revived = jdbcTemplate.update(
+                    SQL_REVIVE_BY_NAME, hash, tenantId, role, "revived from faq.admin.tokens", name);
             if (revived == 0) {
                 jdbcTemplate.update(SQL_INSERT_SEED, name, hash, tenantId, role, "seeded from faq.admin.tokens");
                 log.info("令牌种子写入 admin_token：name={}, tenantId={}, role={}", name, tenantId, role);
@@ -177,8 +176,10 @@ public class AdminTokenStore implements AdminTokenResolver, ApplicationListener<
             jdbcTemplate.query(SQL_ACTIVE, rs -> {
                 Long tenantId = rs.getObject("tenant_id") == null ? null : rs.getLong("tenant_id");
                 // token 位放的是摘要而不是明文：这个对象只用于读 tenantId/role/name，不要再拿 token() 做比对
-                loaded.put(rs.getString("token_hash"), new AdminProperties.AdminToken(
-                        rs.getString("token_hash"), tenantId, rs.getString("role"), rs.getString("name")));
+                loaded.put(
+                        rs.getString("token_hash"),
+                        new AdminProperties.AdminToken(
+                                rs.getString("token_hash"), tenantId, rs.getString("role"), rs.getString("name")));
             });
             byHash = Map.copyOf(loaded);
             loadedAt = Instant.now();
@@ -186,8 +187,10 @@ public class AdminTokenStore implements AdminTokenResolver, ApplicationListener<
             return byHash;
         } catch (RuntimeException ex) {
             if (dbUnavailableUntil == 0L) {
-                log.warn("读取 admin_token 失败，{} 秒内回落到 faq.admin.tokens 配置（{}）",
-                        DB_RETRY_BACKOFF_MILLIS / 1000, ex.getMessage());
+                log.warn(
+                        "读取 admin_token 失败，{} 秒内回落到 faq.admin.tokens 配置（{}）",
+                        DB_RETRY_BACKOFF_MILLIS / 1000,
+                        ex.getMessage());
             }
             dbUnavailableUntil = System.currentTimeMillis() + DB_RETRY_BACKOFF_MILLIS;
             byHash = null;

@@ -1,11 +1,10 @@
 package com.faqplatform.faq.repository;
 
 import com.faqplatform.core.model.FaqDoc;
-import org.springframework.jdbc.core.RowMapper;
-
 import java.sql.ResultSet;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.jdbc.core.RowMapper;
 
 /**
  * FAQ 行映射（管理端与召回侧共用一份）。
@@ -15,8 +14,7 @@ public final class FaqRowMapper implements RowMapper<FaqDoc> {
 
     public static final FaqRowMapper INSTANCE = new FaqRowMapper();
 
-    private FaqRowMapper() {
-    }
+    private FaqRowMapper() {}
 
     @Override
     public FaqDoc mapRow(ResultSet rs, int rowNum) throws java.sql.SQLException {

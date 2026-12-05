@@ -119,8 +119,8 @@ public class StatisticAutoConfiguration {
     @Bean
     @ConditionalOnBean(QaStatAggregator.class)
     @ConditionalOnProperty(prefix = "faq.stat.aggregation", name = "enabled", matchIfMissing = true)
-    public QaStatAggregationJob qaStatAggregationJob(QaStatAggregator aggregator,
-                                                     @Value("${faq.stat.aggregation.backfill-days:2}") int backfillDays) {
+    public QaStatAggregationJob qaStatAggregationJob(
+            QaStatAggregator aggregator, @Value("${faq.stat.aggregation.backfill-days:2}") int backfillDays) {
         return new QaStatAggregationJob(aggregator, backfillDays);
     }
 }

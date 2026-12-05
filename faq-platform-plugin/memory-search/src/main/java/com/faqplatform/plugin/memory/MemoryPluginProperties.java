@@ -9,6 +9,4 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param minScore 召回分数下限，低于该值的候选直接丢弃，避免把无关问题透给调用方
  */
 @ConfigurationProperties(prefix = "faq.plugin.memory")
-public record MemoryPluginProperties(
-        @DefaultValue("0.2") double minScore) {
-}
+public record MemoryPluginProperties(@DefaultValue("0.2") double minScore) {}

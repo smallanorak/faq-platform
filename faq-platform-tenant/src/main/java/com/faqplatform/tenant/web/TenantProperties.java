@@ -14,5 +14,4 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record TenantProperties(
         @DefaultValue("X-Tenant-Id") String tenantHeader,
         @DefaultValue("X-App-Id") String appHeader,
-        @DefaultValue("X-Trace-Id") String traceHeader) {
-}
+        @DefaultValue("X-Trace-Id") String traceHeader) {}

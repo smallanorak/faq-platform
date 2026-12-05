@@ -1,12 +1,12 @@
 package com.faqplatform.openapi.support;
 
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Locale;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * 签名工具。签名串固定为：
@@ -21,11 +21,10 @@ public final class SignatureVerifier {
 
     private static final String ALGORITHM = "HmacSHA256";
 
-    private SignatureVerifier() {
-    }
+    private SignatureVerifier() {}
 
-    public static String sign(String secret, String appId, String method, String path,
-                              String timestamp, String nonce, String body) {
+    public static String sign(
+            String secret, String appId, String method, String path, String timestamp, String nonce, String body) {
         String content = appId + "\n"
                 + (method == null ? "" : method) + "\n"
                 + (path == null ? "" : path) + "\n"

@@ -25,17 +25,16 @@ public class ClusterConfiguration {
     private static final Logger log = LoggerFactory.getLogger(ClusterConfiguration.class);
 
     @Bean
-    public RedisIndexBroadcaster redisIndexBroadcaster(StringRedisTemplate redisTemplate,
-                                                       ObjectProvider<SearchIndexInvalidator> invalidators) {
+    public RedisIndexBroadcaster redisIndexBroadcaster(
+            StringRedisTemplate redisTemplate, ObjectProvider<SearchIndexInvalidator> invalidators) {
         RedisIndexBroadcaster broadcaster = new RedisIndexBroadcaster(redisTemplate, invalidators);
-        log.info("集群模式已开启，实例标识={}，索引变更将通过 {} 广播",
-                broadcaster.instanceId(), RedisIndexBroadcaster.CHANNEL);
+        log.info("集群模式已开启，实例标识={}，索引变更将通过 {} 广播", broadcaster.instanceId(), RedisIndexBroadcaster.CHANNEL);
         return broadcaster;
     }
 
     @Bean
-    public RedisMessageListenerContainer faqIndexListenerContainer(RedisConnectionFactory connectionFactory,
-                                                                   RedisIndexBroadcaster broadcaster) {
+    public RedisMessageListenerContainer faqIndexListenerContainer(
+            RedisConnectionFactory connectionFactory, RedisIndexBroadcaster broadcaster) {
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         container.setConnectionFactory(connectionFactory);
         container.addMessageListener(broadcaster, new ChannelTopic(RedisIndexBroadcaster.CHANNEL));

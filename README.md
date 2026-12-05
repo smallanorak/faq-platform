@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](https://smallanorak.github.io/faq-platform/)
 
-**给 ERP / OA / 工单系统提供一个可维护、可审核、可审计的 FAQ 问答接口。默认只依赖 MySQL，2C4G 可以运行。**
+**FAQ 优先、LLM 补位的多租户 FAQ 问答中台：给 ERP / OA / 工单系统提供可嵌入、可审核、可审计的问答接口。默认只依赖 MySQL，2C4G 可以运行。**
 
 底层是一个多租户、可插拔的 FAQ 问答中台。它不提供客服工作台，也不做 RAG 编排，对外只暴露 HTTP 问答接口，供多个业务系统调用。租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 按插件叠加。
 
@@ -24,7 +24,7 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 
 约 40 秒后打开 `http://localhost:8080/`（根路径会跳到演示页）。
 
-不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.2.1.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、最小配置与 500 条演示 FAQ。
+不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.3.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
 
 没有 Docker，用本机 JDK 17：
 
@@ -751,7 +751,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 433 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
+`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（当前 434 个用例，其中 5 个 Testcontainers 集成用例在无 Docker 环境自动跳过）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`，自动构建 jar 与 quickstart 包并发布 Release。
 
 **覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准：server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 
@@ -775,10 +775,10 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 覆盖率较低的三个模块是 `es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）、`admin`（71.2%，Web 层为主）与 `server`（62.6%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
 
-代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，默认不参与构建：离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败。联网机器执行：
+代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，不绑默认生命周期（离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败）。CI 的 `build.yml` 与 `release.yml` 都显式执行 `-Pqa spotless:check` 作为格式门禁；本地联网机器执行：
 
 ```bash
-mvn -Pqa spotless:check    # 只校验
+mvn -Pqa spotless:check    # 只校验（与 CI 门禁一致）
 mvn -Pqa spotless:apply    # 自动格式化
 ```
 

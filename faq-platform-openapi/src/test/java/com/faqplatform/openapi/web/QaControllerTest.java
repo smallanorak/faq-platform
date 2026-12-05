@@ -1,6 +1,13 @@
 package com.faqplatform.openapi.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.event.FeedbackEvent;
@@ -9,22 +16,14 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.openapi.support.InMemoryIdempotencyStore;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.mock.web.MockHttpServletResponse;
-
-import java.time.Duration;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * 幂等键三条主路径：不带键照常处理、同键回放首次结果、处理中撞键返回 409；
@@ -40,8 +39,7 @@ class QaControllerTest {
 
     private final InMemoryIdempotencyStore store = new InMemoryIdempotencyStore();
 
-    private final QaController controller = new QaController(pipeline, publisher, store,
-            new ObjectMapper(), TTL, 2, 8);
+    private final QaController controller = new QaController(pipeline, publisher, store, new ObjectMapper(), TTL, 2, 8);
 
     private MockHttpServletResponse response;
 
@@ -49,8 +47,8 @@ class QaControllerTest {
     void setUp() {
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
         response = new MockHttpServletResponse();
-        when(pipeline.answer(any())).thenReturn(
-                new AnswerResult(AnswerResult.Source.FAQ, "重置密码请点忘记密码", List.of(), "trace-1", 3));
+        when(pipeline.answer(any()))
+                .thenReturn(new AnswerResult(AnswerResult.Source.FAQ, "重置密码请点忘记密码", List.of(), "trace-1", 3));
     }
 
     @AfterEach
@@ -88,8 +86,7 @@ class QaControllerTest {
     void keyStillInProgressReturnsConflict() {
         assertThat(store.tryLock("demo-app:ask:order-1001", TTL)).isTrue();
 
-        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null),
-                "order-1001", response))
+        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null), "order-1001", response))
                 .isInstanceOf(BizException.class)
                 .extracting(ex -> ((BizException) ex).errorCode())
                 .isEqualTo(ErrorCode.IDEMPOTENT_IN_PROGRESS);
@@ -98,8 +95,7 @@ class QaControllerTest {
 
     @Test
     void illegalKeyRejectedBeforeAnyWork() {
-        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null),
-                "bad key with space", response))
+        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null), "bad key with space", response))
                 .isInstanceOf(BizException.class)
                 .extracting(ex -> ((BizException) ex).errorCode())
                 .isEqualTo(ErrorCode.PARAM_INVALID);
@@ -110,8 +106,7 @@ class QaControllerTest {
     void failureReleasesKeySoClientCanRetry() {
         when(pipeline.answer(any())).thenThrow(new BizException(ErrorCode.SYSTEM_ERROR, "模型超时"));
 
-        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null),
-                "order-1002", response))
+        assertThatThrownBy(() -> controller.ask(new AskRequest("怎么重置密码", 3, null), "order-1002", response))
                 .isInstanceOf(BizException.class);
         // 占位已释放，同一个键可以重新抢到
         assertThat(store.tryLock("demo-app:ask:order-1002", TTL)).isTrue();

@@ -9,5 +9,4 @@ package com.faqplatform.admin.webhook;
  * @param enabled 是否启用，可空（修改时为空保持原值）
  * @param remark  备注
  */
-public record WebhookRequest(String url, String secret, String events, Boolean enabled, String remark) {
-}
+public record WebhookRequest(String url, String secret, String events, Boolean enabled, String remark) {}

@@ -2,9 +2,6 @@ package com.faqplatform.filter.sensitive;
 
 import com.faqplatform.core.model.FilterDecision;
 import com.faqplatform.core.spi.FilterPlugin;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,6 +9,8 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
 import java.util.Locale;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 敏感词过滤器。
@@ -38,6 +37,7 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
 
     /** 当前生效词表，读多写少，用 volatile 保证切换原子可见。 */
     private volatile List<String> activeWords;
+
     private volatile long lastCheckAt;
     private volatile long lastLoadedMtime = Long.MIN_VALUE;
     /** 文件当前是否可读；不可读时继续沿用上一份词表，只是来源不再算作文件。 */

@@ -2,13 +2,12 @@ package com.faqplatform.faq.repository;
 
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.repository.FaqStore;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 基于 JdbcTemplate 的 FAQ 读取实现。
@@ -19,11 +18,11 @@ public class JdbcFaqStore implements FaqStore {
     private static final String COLUMNS =
             "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status";
 
-    private static final String SQL_LIST_PUBLISHED = "SELECT " + COLUMNS
-            + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND status = 'PUBLISHED'";
+    private static final String SQL_LIST_PUBLISHED =
+            "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND status = 'PUBLISHED'";
 
-    private static final String SQL_FIND_BY_ID = "SELECT " + COLUMNS
-            + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_FIND_BY_ID =
+            "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     private static final String SQL_COUNT = "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0";
 
@@ -71,10 +70,13 @@ public class JdbcFaqStore implements FaqStore {
 
     private Map<Long, List<String>> loadSynonyms(Long tenantId) {
         Map<Long, List<String>> result = new HashMap<>();
-        jdbcTemplate.query(SQL_SYNONYMS, rs -> {
-            result.computeIfAbsent(rs.getLong("faq_id"), key -> new ArrayList<>())
-                    .add(rs.getString("synonym"));
-        }, tenantId);
+        jdbcTemplate.query(
+                SQL_SYNONYMS,
+                rs -> {
+                    result.computeIfAbsent(rs.getLong("faq_id"), key -> new ArrayList<>())
+                            .add(rs.getString("synonym"));
+                },
+                tenantId);
         return result;
     }
 }

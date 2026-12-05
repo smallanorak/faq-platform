@@ -4,7 +4,11 @@ import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.faq.service.FaqCategoryService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -12,13 +16,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 租户管理员 FAQ 分类接口。
@@ -50,15 +48,15 @@ public class CategoryController {
     @Operation(summary = "新增分类")
     @PostMapping
     public ApiResponse<Long> create(@Valid @RequestBody CategoryRequest request) {
-        return ApiResponse.ok(categoryService.create(TenantContext.requireTenantId(),
-                request.parentId(), request.name(), request.sortNo(), operator()));
+        return ApiResponse.ok(categoryService.create(
+                TenantContext.requireTenantId(), request.parentId(), request.name(), request.sortNo(), operator()));
     }
 
     @Operation(summary = "编辑分类")
     @PutMapping("/{id}")
     public ApiResponse<Void> update(@PathVariable Long id, @Valid @RequestBody CategoryRequest request) {
-        categoryService.update(TenantContext.requireTenantId(), id,
-                request.parentId(), request.name(), request.sortNo(), operator());
+        categoryService.update(
+                TenantContext.requireTenantId(), id, request.parentId(), request.name(), request.sortNo(), operator());
         return ApiResponse.ok(null);
     }
 

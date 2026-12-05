@@ -10,6 +10,10 @@ package com.faqplatform.core.event;
 public record FaqChangedEvent(Long tenantId, Long faqId, ChangeType type) {
 
     public enum ChangeType {
-        CREATED, UPDATED, PUBLISHED, OFFLINE, DELETED
+        CREATED,
+        UPDATED,
+        PUBLISHED,
+        OFFLINE,
+        DELETED
     }
 }

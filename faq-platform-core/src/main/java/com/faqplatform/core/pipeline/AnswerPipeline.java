@@ -20,15 +20,14 @@ import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.text.TextNormalizer;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 问答编排器：过滤 -> 召回 -> 重排 -> 阈值裁决 -> 生成/兜底。
@@ -51,21 +50,25 @@ public class AnswerPipeline {
         this(registry, properties, null, null, null);
     }
 
-    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
-                          FallbackPhraseResolver fallbackPhraseResolver) {
+    public AnswerPipeline(
+            PluginRegistry registry, PipelineProperties properties, FallbackPhraseResolver fallbackPhraseResolver) {
         this(registry, properties, fallbackPhraseResolver, null, null);
     }
 
-    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
-                          FallbackPhraseResolver fallbackPhraseResolver,
-                          SessionTurnStore sessionTurnStore) {
+    public AnswerPipeline(
+            PluginRegistry registry,
+            PipelineProperties properties,
+            FallbackPhraseResolver fallbackPhraseResolver,
+            SessionTurnStore sessionTurnStore) {
         this(registry, properties, fallbackPhraseResolver, sessionTurnStore, null);
     }
 
-    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
-                          FallbackPhraseResolver fallbackPhraseResolver,
-                          SessionTurnStore sessionTurnStore,
-                          SystemPromptStore systemPromptStore) {
+    public AnswerPipeline(
+            PluginRegistry registry,
+            PipelineProperties properties,
+            FallbackPhraseResolver fallbackPhraseResolver,
+            SessionTurnStore sessionTurnStore,
+            SystemPromptStore systemPromptStore) {
         this.registry = registry;
         this.properties = properties;
         this.fallbackPhraseResolver = fallbackPhraseResolver;
@@ -121,9 +124,7 @@ public class AnswerPipeline {
         String traceId = command.traceId();
         int topK = command.topK() == null || command.topK() <= 0 ? properties.defaultTopK() : command.topK();
         // 开启重排时放大召回池，否则重排只能在 topK 内调序，失去意义
-        int recallK = properties.steps().rerank()
-                ? topK * Math.max(1, properties.recallFactor())
-                : topK;
+        int recallK = properties.steps().rerank() ? topK * Math.max(1, properties.recallFactor()) : topK;
 
         List<LlmTurn> history = loadHistory(command);
 
@@ -132,10 +133,17 @@ public class AnswerPipeline {
             for (FilterPlugin filter : registry.filters()) {
                 FilterDecision decision = filter.check(command.tenantId(), question);
                 if (!decision.allowed()) {
-                    log.info("[tenant={}][trace={}][filter={}] 命中拦截：{}",
-                            command.tenantId(), traceId, filter.name(), decision.reason());
-                    return new AnswerResult(AnswerResult.Source.REJECTED,
-                            "您的问题包含不适宜内容，请调整后重试。", List.of(), traceId,
+                    log.info(
+                            "[tenant={}][trace={}][filter={}] 命中拦截：{}",
+                            command.tenantId(),
+                            traceId,
+                            filter.name(),
+                            decision.reason());
+                    return new AnswerResult(
+                            AnswerResult.Source.REJECTED,
+                            "您的问题包含不适宜内容，请调整后重试。",
+                            List.of(),
+                            traceId,
                             System.currentTimeMillis() - start);
                 }
                 if (decision.text() != null && !decision.text().isBlank()) {
@@ -144,8 +152,8 @@ public class AnswerPipeline {
             }
         }
 
-        SearchRequest request = new SearchRequest(command.tenantId(), question, recallK,
-                properties.defaultThreshold(), null, traceId);
+        SearchRequest request =
+                new SearchRequest(command.tenantId(), question, recallK, properties.defaultThreshold(), null, traceId);
 
         // 2. 召回 + 3. 重排
         List<FaqHit> hits = search(request);
@@ -159,8 +167,12 @@ public class AnswerPipeline {
 
         long cost = System.currentTimeMillis() - start;
         if (cost > properties.timeoutMs()) {
-            log.warn("[tenant={}][trace={}] 问答耗时 {}ms 超过预期上限 {}ms",
-                    command.tenantId(), traceId, cost, properties.timeoutMs());
+            log.warn(
+                    "[tenant={}][trace={}] 问答耗时 {}ms 超过预期上限 {}ms",
+                    command.tenantId(),
+                    traceId,
+                    cost,
+                    properties.timeoutMs());
         }
         result = result.withCostMs(cost);
         appendTurn(command, question, result);
@@ -173,8 +185,13 @@ public class AnswerPipeline {
      * <p>FAQ_FIRST 下零候选不生成：没有参考资料的生成等于让模型自由发挥，与「答案可追溯到
      * 人工审核内容」的定位冲突。HYBRID / LLM_FIRST 才允许零候选生成。</p>
      */
-    private AnswerResult decide(SearchRequest request, AskCommand command, List<FaqHit> hits,
-                                List<LlmTurn> history, String traceId, Consumer<String> onDelta) {
+    private AnswerResult decide(
+            SearchRequest request,
+            AskCommand command,
+            List<FaqHit> hits,
+            List<LlmTurn> history,
+            String traceId,
+            Consumer<String> onDelta) {
         FaqHit top = hits.isEmpty() ? null : hits.get(0);
         boolean direct = top != null && top.score() >= request.threshold();
         boolean llmReady = properties.steps().generate() && registry.llm().isPresent();
@@ -198,15 +215,16 @@ public class AnswerPipeline {
      */
     private AnswerResult fallback(Long tenantId, List<FaqHit> hits, String traceId) {
         String suggestion = hits.isEmpty() ? null : hits.get(0).question();
-        return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(tenantId),
-                hits, traceId, 0, suggestion);
+        return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(tenantId), hits, traceId, 0, suggestion);
     }
 
     /** 取会话最近若干轮。存储异常时按单轮处理，不影响回答。 */
     private List<LlmTurn> loadHistory(AskCommand command) {
         int turns = properties.sessionHistoryTurns();
-        if (sessionTurnStore == null || turns <= 0
-                || command.sessionId() == null || command.sessionId().isBlank()) {
+        if (sessionTurnStore == null
+                || turns <= 0
+                || command.sessionId() == null
+                || command.sessionId().isBlank()) {
             return List.of();
         }
         try {
@@ -220,13 +238,19 @@ public class AnswerPipeline {
 
     /** 记录本轮问答。写失败只记日志：历史是增强项，不能反过来让一次成功的回答变成失败。 */
     private void appendTurn(AskCommand command, String question, AnswerResult result) {
-        if (sessionTurnStore == null || command.sessionId() == null || command.sessionId().isBlank()
+        if (sessionTurnStore == null
+                || command.sessionId() == null
+                || command.sessionId().isBlank()
                 || result.source() == AnswerResult.Source.REJECTED) {
             return;
         }
         try {
-            sessionTurnStore.append(command.tenantId(), command.sessionId(), question,
-                    result.answer(), result.source().name());
+            sessionTurnStore.append(
+                    command.tenantId(),
+                    command.sessionId(),
+                    question,
+                    result.answer(),
+                    result.source().name());
         } catch (RuntimeException ex) {
             log.warn("[tenant={}][trace={}] 写入会话历史失败", command.tenantId(), command.traceId(), ex);
         }
@@ -243,8 +267,7 @@ public class AnswerPipeline {
     private List<FaqHit> search(SearchRequest request) {
         List<SearchPlugin> candidates = registry.searchCandidates(request);
         if (candidates.isEmpty()) {
-            log.warn("[tenant={}][trace={}] 没有可用的召回插件，返回空结果",
-                    request.tenantId(), request.traceId());
+            log.warn("[tenant={}][trace={}] 没有可用的召回插件，返回空结果", request.tenantId(), request.traceId());
             return List.of();
         }
         for (SearchPlugin plugin : candidates) {
@@ -253,11 +276,18 @@ public class AnswerPipeline {
                 if (hits != null && !hits.isEmpty()) {
                     return normalizeHits(hits, request.topK());
                 }
-                log.debug("[tenant={}][trace={}][plugin={}] 召回为空，尝试下一个插件",
-                        request.tenantId(), request.traceId(), plugin.name());
+                log.debug(
+                        "[tenant={}][trace={}][plugin={}] 召回为空，尝试下一个插件",
+                        request.tenantId(),
+                        request.traceId(),
+                        plugin.name());
             } catch (RuntimeException ex) {
-                log.error("[tenant={}][trace={}][plugin={}] 召回失败，尝试下一个插件",
-                        request.tenantId(), request.traceId(), plugin.name(), ex);
+                log.error(
+                        "[tenant={}][trace={}][plugin={}] 召回失败，尝试下一个插件",
+                        request.tenantId(),
+                        request.traceId(),
+                        plugin.name(),
+                        ex);
             }
         }
         return List.of();
@@ -272,25 +302,37 @@ public class AnswerPipeline {
             List<FaqHit> reranked = plugin.rerank(request, hits);
             return reranked == null || reranked.isEmpty() ? hits : normalizeHits(reranked, request.topK());
         } catch (PluginException ex) {
-            log.warn("[tenant={}][trace={}] 重排插件 {} 执行失败，沿用召回顺序",
-                    request.tenantId(), request.traceId(), ex.pluginName());
+            log.warn(
+                    "[tenant={}][trace={}] 重排插件 {} 执行失败，沿用召回顺序",
+                    request.tenantId(),
+                    request.traceId(),
+                    ex.pluginName());
             return hits;
         } catch (RuntimeException ex) {
             // 重排属增强步骤，任何异常都不应让整次问答失败
-            log.error("[tenant={}][trace={}][plugin={}] 重排异常，沿用召回顺序",
-                    request.tenantId(), request.traceId(), plugin.name(), ex);
+            log.error(
+                    "[tenant={}][trace={}][plugin={}] 重排异常，沿用召回顺序",
+                    request.tenantId(),
+                    request.traceId(),
+                    plugin.name(),
+                    ex);
             return hits;
         }
     }
 
-    private AnswerResult generate(SearchRequest request, List<FaqHit> hits, List<LlmTurn> history,
-                                  String traceId, Consumer<String> onDelta) {
+    private AnswerResult generate(
+            SearchRequest request, List<FaqHit> hits, List<LlmTurn> history, String traceId, Consumer<String> onDelta) {
         LlmPlugin plugin = registry.llm().orElse(null);
         if (plugin == null) {
             return fallback(request.tenantId(), hits, traceId);
         }
-        LlmRequest llmRequest = new LlmRequest(systemPrompt(request.tenantId()), request.tenantId(),
-                request.question(), hits, history, properties.generateMaxTokens());
+        LlmRequest llmRequest = new LlmRequest(
+                systemPrompt(request.tenantId()),
+                request.tenantId(),
+                request.question(),
+                hits,
+                history,
+                properties.generateMaxTokens());
         String text;
         LlmUsage usage;
         try {
@@ -298,8 +340,7 @@ public class AnswerPipeline {
             text = completion == null || completion.text() == null ? "" : completion.text();
             usage = completion == null ? null : completion.usage();
         } catch (RuntimeException ex) {
-            log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案",
-                    request.tenantId(), traceId, plugin.name(), ex);
+            log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案", request.tenantId(), traceId, plugin.name(), ex);
             return fallback(request.tenantId(), hits, traceId);
         }
         if (text.isEmpty()) {

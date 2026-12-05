@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.util.List;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,8 +20,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 租户侧 WebHook 订阅接口。租户号一律取自令牌，不接受请求参数指定。
@@ -47,16 +46,28 @@ public class WebhookController {
     @Operation(summary = "新建订阅")
     @PostMapping
     public ApiResponse<Long> create(@RequestBody WebhookRequest request) {
-        return ApiResponse.ok(webhookService.create(TenantContext.requireTenantId(),
-                request.url(), request.secret(), request.events(), request.enabled(),
-                request.remark(), operator()));
+        return ApiResponse.ok(webhookService.create(
+                TenantContext.requireTenantId(),
+                request.url(),
+                request.secret(),
+                request.events(),
+                request.enabled(),
+                request.remark(),
+                operator()));
     }
 
     @Operation(summary = "修改订阅（url/secret/events/enabled 均可只改其一）")
     @PutMapping("/{id}")
     public ApiResponse<Void> update(@PathVariable Long id, @RequestBody WebhookRequest request) {
-        webhookService.update(TenantContext.requireTenantId(), id, request.url(), request.secret(),
-                request.events(), request.enabled(), request.remark(), operator());
+        webhookService.update(
+                TenantContext.requireTenantId(),
+                id,
+                request.url(),
+                request.secret(),
+                request.events(),
+                request.enabled(),
+                request.remark(),
+                operator());
         return ApiResponse.ok(null);
     }
 
@@ -77,7 +88,8 @@ public class WebhookController {
         return ApiResponse.ok(webhookService.deliveries(TenantContext.requireTenantId(), id, status, page, size));
     }
 
-    @Operation(summary = "重投一条未成功的投递记录",
+    @Operation(
+            summary = "重投一条未成功的投递记录",
             description = "重置为 PENDING 并在下一轮扫描（≤15s）发出，记录 ID 与 X-FAQ-Delivery 不变；已 SUCCESS 的记录返回 409")
     @PostMapping("/{id}/deliveries/{deliveryId}/retry")
     public ApiResponse<WebhookService.DeliveryView> retry(@PathVariable Long id, @PathVariable Long deliveryId) {

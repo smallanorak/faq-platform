@@ -24,5 +24,4 @@ public record EsPluginProperties(
         String password,
         @DefaultValue("2000") int timeoutMs,
         @DefaultValue("0.2") double minScore,
-        @DefaultValue("500") int bootstrapBatch) {
-}
+        @DefaultValue("500") int bootstrapBatch) {}

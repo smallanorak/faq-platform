@@ -13,5 +13,4 @@ public record PhraseRequest(
         @NotBlank(message = "话术内容不能为空") @Size(max = 2000, message = "话术内容不能超过 2000 字") String content,
         Integer sortNo,
         Boolean enabled,
-        @Size(max = 255, message = "备注不能超过 255 字") String remark) {
-}
+        @Size(max = 255, message = "备注不能超过 255 字") String remark) {}

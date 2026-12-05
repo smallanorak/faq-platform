@@ -7,11 +7,6 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -21,6 +16,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 接入应用凭据治理：平台端开通/改配额式地管理 appId 与密钥。
@@ -68,9 +67,13 @@ public class AppCredentialService {
 
     private final ApplicationEventPublisher eventPublisher;
 
-    public AppCredentialService(JdbcTemplate jdbc, OpenApiProperties properties, SecretCipher cipher,
-                                TenantGuard tenantGuard, AppCredentialStore store,
-                                ApplicationEventPublisher eventPublisher) {
+    public AppCredentialService(
+            JdbcTemplate jdbc,
+            OpenApiProperties properties,
+            SecretCipher cipher,
+            TenantGuard tenantGuard,
+            AppCredentialStore store,
+            ApplicationEventPublisher eventPublisher) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.cipher = cipher;
@@ -84,19 +87,32 @@ public class AppCredentialService {
         Map<String, AppView> merged = new LinkedHashMap<>();
         for (Map<String, Object> row : jdbc.queryForList(SQL_LIST)) {
             String appId = String.valueOf(row.get("app_id"));
-            merged.put(appId, new AppView(appId,
-                    toLong(row.get("tenant_id")),
-                    row.get("name") == null ? null : row.get("name").toString(),
-                    row.get("status") == null ? null : row.get("status").toString(),
-                    maskedSecret(row),
-                    "DB",
-                    toInstant(row.get("secret_rotated_at")),
-                    toInt(row.get("max_qps")),
-                    toInstant(row.get("expires_at"))));
+            merged.put(
+                    appId,
+                    new AppView(
+                            appId,
+                            toLong(row.get("tenant_id")),
+                            row.get("name") == null ? null : row.get("name").toString(),
+                            row.get("status") == null ? null : row.get("status").toString(),
+                            maskedSecret(row),
+                            "DB",
+                            toInstant(row.get("secret_rotated_at")),
+                            toInt(row.get("max_qps")),
+                            toInstant(row.get("expires_at"))));
         }
         for (OpenApiProperties.AppCredential app : properties.apps()) {
-            merged.putIfAbsent(app.appId(), new AppView(app.appId(), app.tenantId(), null, "ENABLED",
-                    mask(app.appSecret()), "CONFIG", null, app.maxQps(), null));
+            merged.putIfAbsent(
+                    app.appId(),
+                    new AppView(
+                            app.appId(),
+                            app.tenantId(),
+                            null,
+                            "ENABLED",
+                            mask(app.appSecret()),
+                            "CONFIG",
+                            null,
+                            app.maxQps(),
+                            null));
         }
         return new ArrayList<>(merged.values());
     }
@@ -106,22 +122,34 @@ public class AppCredentialService {
         String secret = requireSecret(command.secret());
         requireCipherConfigured();
         if (properties.find(appId).isPresent()) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "appId " + appId + " 由配置文件 faq.openapi.apps 管理，不能在平台端重复创建");
+            throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 由配置文件 faq.openapi.apps 管理，不能在平台端重复创建");
         }
         if (!jdbc.queryForList(SQL_FIND, appId).isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 已存在");
         }
         requireActiveTenant(command.tenantId());
         int maxQps = command.maxQps() == null ? 0 : Math.max(command.maxQps(), 0);
-        jdbc.update(SQL_INSERT, command.tenantId(), appId, cipher.encrypt(secret),
-                command.name(), command.enabled() ? "ENABLED" : "DISABLED",
-                maxQps, toTimestamp(command.expiresAt()));
+        jdbc.update(
+                SQL_INSERT,
+                command.tenantId(),
+                appId,
+                cipher.encrypt(secret),
+                command.name(),
+                command.enabled() ? "ENABLED" : "DISABLED",
+                maxQps,
+                toTimestamp(command.expiresAt()));
         store.invalidate(appId);
-        publish("APP_CREATE", appId, command.tenantId(),
+        publish(
+                "APP_CREATE",
+                appId,
+                command.tenantId(),
                 "name=" + nullToDash(command.name()) + ", status=" + (command.enabled() ? "ENABLED" : "DISABLED")
                         + ", maxQps=" + maxQps
-                        + ", expiresAt=" + nullToDash(command.expiresAt() == null ? null : command.expiresAt().toString()),
+                        + ", expiresAt="
+                        + nullToDash(
+                                command.expiresAt() == null
+                                        ? null
+                                        : command.expiresAt().toString()),
                 operator);
         log.info("平台端创建接入应用：appId={}, tenantId={}, operator={}", appId, command.tenantId(), operator);
         return findView(appId);
@@ -138,9 +166,7 @@ public class AppCredentialService {
         String name = command.name() != null ? command.name() : null;
         String status = command.enabled() != null ? (command.enabled() ? "ENABLED" : "DISABLED") : null;
         // 配额与过期时间均为「不传即不改」：max_qps 传 0 表示显式取消应用级覆盖
-        int maxQps = command.maxQps() == null
-                ? toInt(current.get("max_qps"))
-                : Math.max(command.maxQps(), 0);
+        int maxQps = command.maxQps() == null ? toInt(current.get("max_qps")) : Math.max(command.maxQps(), 0);
         Object expiresAt;
         if (Boolean.TRUE.equals(command.clearExpiresAt())) {
             expiresAt = null;
@@ -149,9 +175,14 @@ public class AppCredentialService {
         } else {
             expiresAt = toTimestamp(toInstant(current.get("expires_at")));
         }
-        jdbc.update(SQL_UPDATE,
+        jdbc.update(
+                SQL_UPDATE,
                 tenantId,
-                name == null ? (current.get("name") == null ? null : current.get("name").toString()) : name,
+                name == null
+                        ? (current.get("name") == null
+                                ? null
+                                : current.get("name").toString())
+                        : name,
                 status == null ? String.valueOf(current.get("status")) : status,
                 maxQps,
                 expiresAt,
@@ -162,7 +193,10 @@ public class AppCredentialService {
             jdbc.update(SQL_ROTATE, cipher.encrypt(requireSecret(command.secret())), appId);
         }
         store.invalidate(appId);
-        publish("APP_UPDATE", appId, tenantId,
+        publish(
+                "APP_UPDATE",
+                appId,
+                tenantId,
                 "status=" + (status == null ? String.valueOf(current.get("status")) : status)
                         + ", maxQps=" + maxQps
                         + (rotated ? ", secret=rotated" : ""),
@@ -189,7 +223,9 @@ public class AppCredentialService {
     }
 
     private AppView findView(String appId) {
-        return list().stream().filter(view -> view.appId().equals(appId)).findFirst()
+        return list().stream()
+                .filter(view -> view.appId().equals(appId))
+                .findFirst()
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId));
     }
 
@@ -200,8 +236,7 @@ public class AppCredentialService {
                 appId);
         if (rows.isEmpty()) {
             if (properties.find(appId).isPresent()) {
-                throw new BizException(ErrorCode.PARAM_INVALID,
-                        "appId " + appId + " 由配置文件管理，平台端不能修改");
+                throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 由配置文件管理，平台端不能修改");
             }
             throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
         }
@@ -219,8 +254,7 @@ public class AppCredentialService {
 
     private void requireCipherConfigured() {
         if (cipher == null) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "未配置 FAQ_APP_SECRET_KEY（64 位十六进制），无法加密存储应用密钥");
+            throw new BizException(ErrorCode.PARAM_INVALID, "未配置 FAQ_APP_SECRET_KEY（64 位十六进制），无法加密存储应用密钥");
         }
     }
 
@@ -237,15 +271,14 @@ public class AppCredentialService {
     private String normalizeAppId(String rawAppId) {
         String appId = rawAppId == null ? null : rawAppId.trim();
         if (appId == null || !APP_ID_PATTERN.matcher(appId).matches()) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "appId 只能是小写字母、数字与中划线，长度 2-64，且以字母或数字开头");
+            throw new BizException(ErrorCode.PARAM_INVALID, "appId 只能是小写字母、数字与中划线，长度 2-64，且以字母或数字开头");
         }
         return appId;
     }
 
     private Long currentTenant(String appId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT tenant_id FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
+        List<Map<String, Object>> rows =
+                jdbc.queryForList("SELECT tenant_id FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
         return rows.isEmpty() ? null : toLong(rows.get(0).get("tenant_id"));
     }
 
@@ -315,8 +348,14 @@ public class AppCredentialService {
      * @param maxQps    应用级 QPS 上限，null 或 0 表示不覆盖租户配额
      * @param expiresAt 凭据过期时间，null 表示永不过期
      */
-    public record CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled,
-                                Integer maxQps, Instant expiresAt) {
+    public record CreateCommand(
+            String appId,
+            Long tenantId,
+            String name,
+            String secret,
+            boolean enabled,
+            Integer maxQps,
+            Instant expiresAt) {
 
         public CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled) {
             this(appId, tenantId, name, secret, enabled, null, null);
@@ -332,8 +371,14 @@ public class AppCredentialService {
      * @param expiresAt      新的过期时间，null 不改
      * @param clearExpiresAt true 表示清成「永不过期」，优先于 expiresAt
      */
-    public record UpdateCommand(Long tenantId, String name, Boolean enabled, String secret,
-                                Integer maxQps, Instant expiresAt, Boolean clearExpiresAt) {
+    public record UpdateCommand(
+            Long tenantId,
+            String name,
+            Boolean enabled,
+            String secret,
+            Integer maxQps,
+            Instant expiresAt,
+            Boolean clearExpiresAt) {
 
         public UpdateCommand(Long tenantId, String name, Boolean enabled, String secret) {
             this(tenantId, name, enabled, secret, null, null, null);
@@ -351,12 +396,25 @@ public class AppCredentialService {
      * @param maxQps          应用级 QPS 上限，0 表示跟随租户配额
      * @param expiresAt       凭据过期时间，null 表示永不过期
      */
-    public record AppView(String appId, Long tenantId, String name, String status,
-                          String secretMasked, String source, Instant secretRotatedAt,
-                          int maxQps, Instant expiresAt) {
+    public record AppView(
+            String appId,
+            Long tenantId,
+            String name,
+            String status,
+            String secretMasked,
+            String source,
+            Instant secretRotatedAt,
+            int maxQps,
+            Instant expiresAt) {
 
-        public AppView(String appId, Long tenantId, String name, String status,
-                       String secretMasked, String source, Instant secretRotatedAt) {
+        public AppView(
+                String appId,
+                Long tenantId,
+                String name,
+                String status,
+                String secretMasked,
+                String source,
+                Instant secretRotatedAt) {
             this(appId, tenantId, name, status, secretMasked, source, secretRotatedAt, 0, null);
         }
     }

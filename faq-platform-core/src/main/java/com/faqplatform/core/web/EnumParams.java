@@ -2,7 +2,6 @@ package com.faqplatform.core.web;
 
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
-
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.stream.Collectors;
@@ -12,8 +11,7 @@ import java.util.stream.Collectors;
  */
 public final class EnumParams {
 
-    private EnumParams() {
-    }
+    private EnumParams() {}
 
     /**
      * @param type  枚举类型

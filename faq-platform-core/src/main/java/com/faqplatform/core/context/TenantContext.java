@@ -8,8 +8,7 @@ public final class TenantContext {
 
     private static final ThreadLocal<TenantInfo> HOLDER = new ThreadLocal<>();
 
-    private TenantContext() {
-    }
+    private TenantContext() {}
 
     public static void set(TenantInfo info) {
         HOLDER.set(info);

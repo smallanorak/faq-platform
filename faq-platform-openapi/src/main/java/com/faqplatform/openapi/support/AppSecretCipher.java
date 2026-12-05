@@ -1,7 +1,6 @@
 package com.faqplatform.openapi.support;
 
 import com.faqplatform.core.crypto.SecretCipher;
-
 import java.util.Optional;
 
 /**

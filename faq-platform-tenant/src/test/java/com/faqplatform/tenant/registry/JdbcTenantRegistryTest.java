@@ -1,20 +1,19 @@
 package com.faqplatform.tenant.registry;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard.TenantPolicy;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-
-import java.sql.Timestamp;
-import java.time.Duration;
-import java.time.Instant;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 租户注册表：状态机、过期判断、缓存窗口与失效、查库失败不缓存。
@@ -31,8 +30,8 @@ class JdbcTenantRegistryTest {
 
     @BeforeEach
     void setUp() {
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
-                "jdbc:h2:mem:tenant_registry;DB_CLOSE_DELAY=-1", "sa", "");
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource("jdbc:h2:mem:tenant_registry;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("DROP TABLE IF EXISTS tenant");
         jdbc.execute(DDL);
@@ -128,8 +127,16 @@ class JdbcTenantRegistryTest {
     }
 
     private void insert(Long id, String status, int maxFaq, int maxQps, Timestamp expireAt, int deleted) {
-        jdbc.update("INSERT INTO tenant (id, code, name, isolation, status, max_faq, max_qps, expire_at, deleted) "
+        jdbc.update(
+                "INSERT INTO tenant (id, code, name, isolation, status, max_faq, max_qps, expire_at, deleted) "
                         + "VALUES (?, ?, ?, 'ROW', ?, ?, ?, ?, ?)",
-                id, "t" + id, "租户" + id, status, maxFaq, maxQps, expireAt, deleted);
+                id,
+                "t" + id,
+                "租户" + id,
+                status,
+                maxFaq,
+                maxQps,
+                expireAt,
+                deleted);
     }
 }

@@ -1,13 +1,12 @@
 package com.faqplatform.core.id;
 
-import org.junit.jupiter.api.Test;
-
-import java.util.HashSet;
-import java.util.Set;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.HashSet;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
 
 class SnowflakeIdGeneratorTest {
 
@@ -32,8 +31,7 @@ class SnowflakeIdGeneratorTest {
         long after = System.currentTimeMillis();
 
         long timestamp = SnowflakeIdGenerator.timestampOf(id);
-        assertTrue(timestamp >= before - 1 && timestamp <= after + 1,
-                "从 ID 还原的时间应落在生成时刻附近，实际=" + timestamp);
+        assertTrue(timestamp >= before - 1 && timestamp <= after + 1, "从 ID 还原的时间应落在生成时刻附近，实际=" + timestamp);
     }
 
     @Test

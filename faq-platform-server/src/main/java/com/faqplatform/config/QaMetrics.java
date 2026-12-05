@@ -5,13 +5,12 @@ import com.faqplatform.core.model.AnswerResult;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
-import org.springframework.context.event.EventListener;
-import org.springframework.stereotype.Component;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
 
 /**
  * 问答业务指标。
@@ -26,8 +25,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public class QaMetrics {
 
     /** 已知答案来源：启动时全部预注册，保证冷启动第一次 scrape 就有指标行。 */
-    private static final List<String> KNOWN_SOURCES =
-            List.of("FAQ", "GENERATED", "FALLBACK", "REJECTED");
+    private static final List<String> KNOWN_SOURCES = List.of("FAQ", "GENERATED", "FALLBACK", "REJECTED");
 
     private final MeterRegistry registry;
     private final Map<String, Counter> counters = new ConcurrentHashMap<>();

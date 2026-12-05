@@ -7,7 +7,6 @@ import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
-
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -35,8 +34,8 @@ public class PluginRegistry {
         this.embeddingPlugins = sorted(plugins, EmbeddingPlugin.class, byOrder);
     }
 
-    private static <T extends FaqPlugin> List<T> sorted(List<FaqPlugin> source, Class<T> type,
-                                                        Comparator<FaqPlugin> comparator) {
+    private static <T extends FaqPlugin> List<T> sorted(
+            List<FaqPlugin> source, Class<T> type, Comparator<FaqPlugin> comparator) {
         return source.stream()
                 .filter(type::isInstance)
                 .map(type::cast)

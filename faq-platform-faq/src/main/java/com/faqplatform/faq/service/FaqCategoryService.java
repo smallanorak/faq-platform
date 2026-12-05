@@ -4,12 +4,6 @@ import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
-
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.sql.Types;
@@ -17,6 +11,11 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 
 /**
  * FAQ 分类：树形结构，租户内隔离。
@@ -27,23 +26,23 @@ public class FaqCategoryService {
     private static final String SQL_LIST = "SELECT id, parent_id, name, sort_no FROM faq_category "
             + "WHERE tenant_id = ? AND deleted = 0 ORDER BY sort_no, id";
 
-    private static final String SQL_FIND = "SELECT id, parent_id, name, sort_no FROM faq_category "
-            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_FIND =
+            "SELECT id, parent_id, name, sort_no FROM faq_category " + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_INSERT = "INSERT INTO faq_category (tenant_id, parent_id, name, sort_no) "
-            + "VALUES (?, ?, ?, ?)";
+    private static final String SQL_INSERT =
+            "INSERT INTO faq_category (tenant_id, parent_id, name, sort_no) " + "VALUES (?, ?, ?, ?)";
 
     private static final String SQL_UPDATE = "UPDATE faq_category SET parent_id = ?, name = ?, sort_no = ? "
             + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_SOFT_DELETE = "UPDATE faq_category SET deleted = 1 "
-            + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_SOFT_DELETE =
+            "UPDATE faq_category SET deleted = 1 " + "WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
-    private static final String SQL_COUNT_CHILDREN = "SELECT COUNT(1) FROM faq_category "
-            + "WHERE tenant_id = ? AND parent_id = ? AND deleted = 0";
+    private static final String SQL_COUNT_CHILDREN =
+            "SELECT COUNT(1) FROM faq_category " + "WHERE tenant_id = ? AND parent_id = ? AND deleted = 0";
 
-    private static final String SQL_COUNT_FAQ = "SELECT COUNT(1) FROM faq_item "
-            + "WHERE tenant_id = ? AND category_id = ? AND deleted = 0";
+    private static final String SQL_COUNT_FAQ =
+            "SELECT COUNT(1) FROM faq_item " + "WHERE tenant_id = ? AND category_id = ? AND deleted = 0";
 
     /** 分类树最大层级，超出即认为数据异常，防止历史脏数据导致死循环。 */
     private static final int MAX_DEPTH = 50;
@@ -66,8 +65,9 @@ public class FaqCategoryService {
         List<CategoryView> flat = list(tenantId);
         Map<Long, CategoryNode> nodes = new LinkedHashMap<>();
         for (CategoryView view : flat) {
-            nodes.put(view.id(), new CategoryNode(view.id(), view.parentId(), view.name(), view.sortNo(),
-                    new ArrayList<>()));
+            nodes.put(
+                    view.id(),
+                    new CategoryNode(view.id(), view.parentId(), view.name(), view.sortNo(), new ArrayList<>()));
         }
         List<CategoryNode> roots = new ArrayList<>();
         for (CategoryNode node : nodes.values()) {
@@ -99,25 +99,26 @@ public class FaqCategoryService {
     public Long create(Long tenantId, Long parentId, String name, Integer sortNo, String operator) {
         validateParent(tenantId, parentId, null);
         KeyHolder keyHolder = new GeneratedKeyHolder();
-        jdbcTemplate.update(connection -> {
-            PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, tenantId);
-            if (parentId == null) {
-                ps.setNull(2, Types.BIGINT);
-            } else {
-                ps.setLong(2, parentId);
-            }
-            ps.setString(3, name);
-            ps.setInt(4, sortNo == null ? 0 : sortNo);
-            return ps;
-        }, keyHolder);
+        jdbcTemplate.update(
+                connection -> {
+                    PreparedStatement ps = connection.prepareStatement(SQL_INSERT, Statement.RETURN_GENERATED_KEYS);
+                    ps.setLong(1, tenantId);
+                    if (parentId == null) {
+                        ps.setNull(2, Types.BIGINT);
+                    } else {
+                        ps.setLong(2, parentId);
+                    }
+                    ps.setString(3, name);
+                    ps.setInt(4, sortNo == null ? 0 : sortNo);
+                    return ps;
+                },
+                keyHolder);
         Number key = keyHolder.getKey();
         if (key == null) {
             throw new BizException(ErrorCode.SYSTEM_ERROR, "创建分类失败：未获取到主键");
         }
         long id = key.longValue();
-        audit(tenantId, AuditAction.CATEGORY_CREATE, id,
-                "name=" + name + ",parentId=" + parentId, operator);
+        audit(tenantId, AuditAction.CATEGORY_CREATE, id, "name=" + name + ",parentId=" + parentId, operator);
         return id;
     }
 
@@ -131,8 +132,12 @@ public class FaqCategoryService {
         if (updated == 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "分类不存在：" + id);
         }
-        audit(tenantId, AuditAction.CATEGORY_UPDATE, id,
-                "name=" + name + ",parentId=" + parentId + ",sortNo=" + sortNo, operator);
+        audit(
+                tenantId,
+                AuditAction.CATEGORY_UPDATE,
+                id,
+                "name=" + name + ",parentId=" + parentId + ",sortNo=" + sortNo,
+                operator);
     }
 
     public void delete(Long tenantId, Long id, String operator) {
@@ -150,8 +155,8 @@ public class FaqCategoryService {
     }
 
     private void audit(Long tenantId, AuditAction action, Long id, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "category:" + id, detail,
-                operator == null ? "admin" : operator));
+        eventPublisher.publishEvent(new FaqAuditEvent(
+                tenantId, action.name(), "category:" + id, detail, operator == null ? "admin" : operator));
     }
 
     private void validateParent(Long tenantId, Long parentId, Long selfId) {
@@ -186,10 +191,8 @@ public class FaqCategoryService {
     };
 
     /** 分类扁平视图，由调用方按 parentId 自行组装树。 */
-    public record CategoryView(Long id, Long parentId, String name, int sortNo) {
-    }
+    public record CategoryView(Long id, Long parentId, String name, int sortNo) {}
 
     /** 分类树节点，children 为空表示叶子。 */
-    public record CategoryNode(Long id, Long parentId, String name, int sortNo, List<CategoryNode> children) {
-    }
+    public record CategoryNode(Long id, Long parentId, String name, int sortNo, List<CategoryNode> children) {}
 }

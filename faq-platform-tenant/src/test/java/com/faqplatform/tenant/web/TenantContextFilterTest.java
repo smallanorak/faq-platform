@@ -1,22 +1,21 @@
 package com.faqplatform.tenant.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import jakarta.servlet.FilterChain;
+import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-
-import java.util.Locale;
-import java.util.concurrent.atomic.AtomicReference;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 通用租户上下文过滤器：谁写上下文、谁清理、哪些路径不信任请求头。
@@ -87,10 +86,16 @@ class TenantContextFilterTest {
         withoutLocale.addHeader("X-Tenant-Id", "7");
 
         AtomicReference<String> localized = new AtomicReference<>();
-        filter.doFilter(withLocale, new MockHttpServletResponse(), (req, res) -> localized.set(TenantContext.get().locale()));
+        filter.doFilter(
+                withLocale,
+                new MockHttpServletResponse(),
+                (req, res) -> localized.set(TenantContext.get().locale()));
 
         AtomicReference<String> fallback = new AtomicReference<>();
-        filter.doFilter(withoutLocale, new MockHttpServletResponse(), (req, res) -> fallback.set(TenantContext.get().locale()));
+        filter.doFilter(
+                withoutLocale,
+                new MockHttpServletResponse(),
+                (req, res) -> fallback.set(TenantContext.get().locale()));
 
         assertThat(localized.get()).isEqualTo("en-US");
         assertThat(fallback.get()).isEqualTo("zh-CN");
@@ -132,7 +137,7 @@ class TenantContextFilterTest {
     @Test
     @DisplayName("/openapi/** 与 /api/** 不信任请求头租户标识")
     void ignoresTenantHeaderOnTrustedBoundaryPaths() throws Exception {
-        for (String uri : new String[]{"/openapi/v1/qa/ask", "/api/v1/tenant/faqs"}) {
+        for (String uri : new String[] {"/openapi/v1/qa/ask", "/api/v1/tenant/faqs"}) {
             MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
             request.addHeader("X-Tenant-Id", "999");
 

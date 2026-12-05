@@ -1,13 +1,12 @@
 package com.faqplatform.plugin.es;
 
+import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.SearchRequest;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.faqplatform.core.model.FaqDoc;
-import com.faqplatform.core.model.FaqHit;
-import com.faqplatform.core.model.SearchRequest;
-
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,8 +44,10 @@ public class EsClient {
         this.indexPrefix = indexPrefix;
         this.authorization = username == null || username.isBlank()
                 ? null
-                : "Basic " + Base64.getEncoder().encodeToString(
-                        (username + ":" + (password == null ? "" : password)).getBytes(StandardCharsets.UTF_8));
+                : "Basic "
+                        + Base64.getEncoder()
+                                .encodeToString((username + ":" + (password == null ? "" : password))
+                                        .getBytes(StandardCharsets.UTF_8));
         this.timeout = Duration.ofMillis(timeoutMs);
         this.http = HttpClient.newBuilder()
                 .connectTimeout(timeout)
@@ -96,8 +97,8 @@ public class EsClient {
     }
 
     public void indexDoc(Long tenantId, FaqDoc doc) throws IOException, InterruptedException {
-        HttpResponse<String> response = send("PUT", "/" + indexName(tenantId) + "/_doc/" + doc.id(),
-                JSON.writeValueAsString(toDocument(doc)));
+        HttpResponse<String> response =
+                send("PUT", "/" + indexName(tenantId) + "/_doc/" + doc.id(), JSON.writeValueAsString(toDocument(doc)));
         if (response.statusCode() >= 300) {
             throw new IOException("写入文档 " + doc.id() + " 失败：" + response.body());
         }
@@ -169,8 +170,8 @@ public class EsClient {
             filter.add(term("categoryId", request.categoryId()));
         }
 
-        HttpResponse<String> response = send("POST", "/" + indexName(tenantId) + "/_search",
-                JSON.writeValueAsString(body));
+        HttpResponse<String> response =
+                send("POST", "/" + indexName(tenantId) + "/_search", JSON.writeValueAsString(body));
         if (response.statusCode() == 404) {
             return List.of();
         }
@@ -186,8 +187,12 @@ public class EsClient {
             if (normalized < minScore) {
                 continue;
             }
-            hits.add(new FaqHit(source.path("faqId").asLong(), source.path("question").asText(),
-                    source.path("answer").asText(), normalized, "es"));
+            hits.add(new FaqHit(
+                    source.path("faqId").asLong(),
+                    source.path("question").asText(),
+                    source.path("answer").asText(),
+                    normalized,
+                    "es"));
         }
         return hits;
     }
@@ -252,16 +257,19 @@ public class EsClient {
 
     private HttpResponse<String> send(String method, String path, String body)
             throws IOException, InterruptedException {
-        HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(baseUri + path)).timeout(timeout);
+        HttpRequest.Builder builder =
+                HttpRequest.newBuilder(URI.create(baseUri + path)).timeout(timeout);
         if (authorization != null) {
             builder.header("Authorization", authorization);
         }
         if (body != null) {
             builder.header("Content-Type", "application/json");
         }
-        builder.method(method, body == null
-                ? HttpRequest.BodyPublishers.noBody()
-                : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+        builder.method(
+                method,
+                body == null
+                        ? HttpRequest.BodyPublishers.noBody()
+                        : HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
         return http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 }

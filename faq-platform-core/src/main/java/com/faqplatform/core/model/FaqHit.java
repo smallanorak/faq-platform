@@ -9,12 +9,7 @@ package com.faqplatform.core.model;
  * @param score      相似度分数，取值 [0,1]
  * @param matchedBy  命中方式：question / synonym / hybrid
  */
-public record FaqHit(
-        Long faqId,
-        String question,
-        String answer,
-        double score,
-        String matchedBy) {
+public record FaqHit(Long faqId, String question, String answer, double score, String matchedBy) {
 
     public FaqHit withScore(double newScore) {
         return new FaqHit(faqId, question, answer, newScore, matchedBy);

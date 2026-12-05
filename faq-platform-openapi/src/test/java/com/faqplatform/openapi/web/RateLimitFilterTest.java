@@ -1,24 +1,23 @@
 package com.faqplatform.openapi.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.InMemoryTenantRateLimiter;
 import com.faqplatform.openapi.support.TenantRateLimiter;
-import com.faqplatform.core.context.TenantContext;
-import com.faqplatform.core.context.TenantInfo;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
-
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
  * 限流过滤器：超出最大 QPS 时返回 429，未超出时放行。
@@ -27,9 +26,19 @@ class RateLimitFilterTest {
 
     private final TenantRateLimiter limiter = new InMemoryTenantRateLimiter();
     private final RateLimitFilter filter = new RateLimitFilter(
-            new OpenApiProperties(List.of(), 300, Duration.ofMinutes(5), 2, "memory",
-                    "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature"),
-            limiter, null, new ObjectMapper());
+            new OpenApiProperties(
+                    List.of(),
+                    300,
+                    Duration.ofMinutes(5),
+                    2,
+                    "memory",
+                    "X-App-Id",
+                    "X-Timestamp",
+                    "X-Nonce",
+                    "X-Signature"),
+            limiter,
+            null,
+            new ObjectMapper());
 
     @AfterEach
     void clearContext() {
@@ -70,9 +79,19 @@ class RateLimitFilterTest {
     void appLevelQpsOverridesTenantDefault() throws Exception {
         // 默认配额 100，应用级 1：应用级优先，第二个请求就该被拒
         RateLimitFilter appFilter = new RateLimitFilter(
-                new OpenApiProperties(List.of(), 300, Duration.ofMinutes(5), 100, "memory",
-                        "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature"),
-                new InMemoryTenantRateLimiter(), null, new ObjectMapper(),
+                new OpenApiProperties(
+                        List.of(),
+                        300,
+                        Duration.ofMinutes(5),
+                        100,
+                        "memory",
+                        "X-App-Id",
+                        "X-Timestamp",
+                        "X-Nonce",
+                        "X-Signature"),
+                new InMemoryTenantRateLimiter(),
+                null,
+                new ObjectMapper(),
                 appId -> Optional.of(new OpenApiProperties.AppCredential(appId, "secret-1234567890", 1L, 1)));
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
         AtomicInteger passed = new AtomicInteger();
@@ -91,14 +110,24 @@ class RateLimitFilterTest {
     @Test
     void appQpsZeroFallsBackToDefault() throws Exception {
         RateLimitFilter appFilter = new RateLimitFilter(
-                new OpenApiProperties(List.of(), 300, Duration.ofMinutes(5), 3, "memory",
-                        "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature"),
-                new InMemoryTenantRateLimiter(), null, new ObjectMapper(),
+                new OpenApiProperties(
+                        List.of(),
+                        300,
+                        Duration.ofMinutes(5),
+                        3,
+                        "memory",
+                        "X-App-Id",
+                        "X-Timestamp",
+                        "X-Nonce",
+                        "X-Signature"),
+                new InMemoryTenantRateLimiter(),
+                null,
+                new ObjectMapper(),
                 appId -> Optional.of(new OpenApiProperties.AppCredential(appId, "secret-1234567890", 1L, 0)));
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
 
         MockHttpServletResponse response = new MockHttpServletResponse();
-        appFilter.doFilter(request(), response, (req, res) -> { });
+        appFilter.doFilter(request(), response, (req, res) -> {});
 
         assertEquals("3", response.getHeader("X-RateLimit-Limit"), "应用级 0 表示不覆盖");
     }

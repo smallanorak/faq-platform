@@ -1,19 +1,18 @@
 package com.faqplatform.tenant.service;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.faqplatform.tenant.service.TenantAdminService.TenantRow;
+import java.time.Duration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-
-import java.time.Duration;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 平台端租户治理：校验前置、重复编码、配额变更后的缓存失效。
@@ -32,8 +31,8 @@ class TenantAdminServiceTest {
 
     @BeforeEach
     void setUp() {
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
-                "jdbc:h2:mem:tenant_admin;DB_CLOSE_DELAY=-1", "sa", "");
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource("jdbc:h2:mem:tenant_admin;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("DROP TABLE IF EXISTS tenant");
         jdbc.execute(DDL);
@@ -140,8 +139,6 @@ class TenantAdminServiceTest {
         service.create("b", "乙", 100, 10);
         jdbc.update("UPDATE tenant SET deleted = 1 WHERE code = 'b'");
 
-        assertThat(service.list())
-                .extracting(TenantRow::code)
-                .containsExactly("a");
+        assertThat(service.list()).extracting(TenantRow::code).containsExactly("a");
     }
 }

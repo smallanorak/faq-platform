@@ -1,23 +1,5 @@
 package com.faqplatform.admin.web;
 
-import com.faqplatform.core.context.TenantContext;
-import com.faqplatform.core.context.TenantInfo;
-import com.faqplatform.core.exception.BizException;
-import com.faqplatform.core.exception.ErrorCode;
-import com.faqplatform.core.model.FaqDoc;
-import com.faqplatform.core.web.ApiResponse;
-import com.faqplatform.faq.service.FaqBatchService;
-import com.faqplatform.faq.service.FaqCommand;
-import com.faqplatform.faq.service.FaqImportExportService;
-import com.faqplatform.faq.service.FaqService;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-import org.springframework.http.ResponseEntity;
-
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -29,6 +11,23 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.faq.service.FaqBatchService;
+import com.faqplatform.faq.service.FaqCommand;
+import com.faqplatform.faq.service.FaqImportExportService;
+import com.faqplatform.faq.service.FaqService;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.http.ResponseEntity;
+
 /**
  * 管理端 FAQ 接口：租户与操作人取自令牌上下文、请求体到命令对象的映射、非法枚举值拒绝。
  * （参数校验与状态机细节分别由 FaqCommand 与 FaqServiceTest 覆盖，这里只管 Controller 自身职责。）
@@ -38,8 +37,7 @@ class FaqAdminControllerTest {
     private final FaqService faqService = mock(FaqService.class);
     private final FaqImportExportService importExportService = mock(FaqImportExportService.class);
     private final FaqBatchService batchService = mock(FaqBatchService.class);
-    private final FaqAdminController controller =
-            new FaqAdminController(faqService, importExportService, batchService);
+    private final FaqAdminController controller = new FaqAdminController(faqService, importExportService, batchService);
 
     @BeforeEach
     void login() {
@@ -54,8 +52,7 @@ class FaqAdminControllerTest {
     @Test
     void createMapsRequestAndClampsWeight() {
         when(faqService.create(eq(7L), any(FaqCommand.class), eq("admin"))).thenReturn(88L);
-        FaqRequest request = new FaqRequest("如何重置密码", "点忘记密码", null, 3L,
-                List.of("账号"), List.of("密码忘了"), 500, null);
+        FaqRequest request = new FaqRequest("如何重置密码", "点忘记密码", null, 3L, List.of("账号"), List.of("密码忘了"), 500, null);
 
         ApiResponse<Long> response = controller.create(request);
 
@@ -80,8 +77,8 @@ class FaqAdminControllerTest {
 
     @Test
     void changeStatusRejectsUnknownValue() {
-        BizException ex = assertThrows(BizException.class,
-                () -> controller.changeStatus(5L, new StatusRequest("ARCHIVED")));
+        BizException ex =
+                assertThrows(BizException.class, () -> controller.changeStatus(5L, new StatusRequest("ARCHIVED")));
         assertEquals(ErrorCode.PARAM_INVALID, ex.errorCode());
     }
 

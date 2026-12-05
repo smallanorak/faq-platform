@@ -11,8 +11,7 @@ public final class TextNormalizer {
 
     private static final Pattern WHITESPACE = Pattern.compile("\\s+");
 
-    private TextNormalizer() {
-    }
+    private TextNormalizer() {}
 
     public static String normalize(String raw) {
         if (raw == null) {

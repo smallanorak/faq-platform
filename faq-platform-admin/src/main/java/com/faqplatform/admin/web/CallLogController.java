@@ -33,15 +33,14 @@ public class CallLogController {
         this.callLogQuery = callLogQuery;
     }
 
-    @Operation(summary = "按 traceId 查询调用明细",
-            description = "返回当时的提问原文、来源、最高分、命中 FAQ、耗时与反馈结论；"
-                    + "不是本租户的记录返回 404")
+    @Operation(summary = "按 traceId 查询调用明细", description = "返回当时的提问原文、来源、最高分、命中 FAQ、耗时与反馈结论；" + "不是本租户的记录返回 404")
     @GetMapping("/{traceId}")
     public ApiResponse<CallLogQuery.CallLogDetail> byTraceId(@PathVariable String traceId) {
         if (traceId == null || traceId.isBlank() || traceId.length() > 64) {
             throw new BizException(ErrorCode.PARAM_INVALID, "traceId 长度必须在 1–64 之间");
         }
-        return ApiResponse.ok(callLogQuery.findByTraceId(TenantContext.requireTenantId(), traceId)
+        return ApiResponse.ok(callLogQuery
+                .findByTraceId(TenantContext.requireTenantId(), traceId)
                 .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "本租户下没有这个 traceId")));
     }
 }

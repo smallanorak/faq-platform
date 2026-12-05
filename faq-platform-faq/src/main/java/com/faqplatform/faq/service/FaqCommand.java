@@ -1,7 +1,6 @@
 package com.faqplatform.faq.service;
 
 import com.faqplatform.core.model.FaqDoc;
-
 import java.util.List;
 
 /**

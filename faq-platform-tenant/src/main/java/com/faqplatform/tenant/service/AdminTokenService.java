@@ -7,11 +7,6 @@ import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.tenant.web.AdminTokenStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -23,6 +18,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 管理端令牌的在线治理：列表、创建、改角色/启停、轮换、吊销。
@@ -47,12 +46,10 @@ public class AdminTokenService {
     private static final String TOKEN_PREFIX = "faq_";
     private static final SecureRandom RANDOM = new SecureRandom();
 
-    private static final String SQL_LIST =
-            "SELECT id, name, tenant_id, role, enabled, remark, created_at, updated_at "
-                    + "FROM admin_token WHERE deleted = 0 ORDER BY id";
-    private static final String SQL_FIND =
-            "SELECT id, name, tenant_id, role, enabled, remark, created_at, updated_at "
-                    + "FROM admin_token WHERE id = ? AND deleted = 0";
+    private static final String SQL_LIST = "SELECT id, name, tenant_id, role, enabled, remark, created_at, updated_at "
+            + "FROM admin_token WHERE deleted = 0 ORDER BY id";
+    private static final String SQL_FIND = "SELECT id, name, tenant_id, role, enabled, remark, created_at, updated_at "
+            + "FROM admin_token WHERE id = ? AND deleted = 0";
     private static final String SQL_INSERT =
             "INSERT INTO admin_token (name, token_hash, tenant_id, role, enabled, remark) VALUES (?, ?, ?, ?, ?, ?)";
     private static final String SQL_UPDATE =
@@ -66,8 +63,11 @@ public class AdminTokenService {
     private final TenantGuard tenantGuard;
     private final ApplicationEventPublisher eventPublisher;
 
-    public AdminTokenService(JdbcTemplate jdbcTemplate, AdminTokenStore store,
-                             TenantGuard tenantGuard, ApplicationEventPublisher eventPublisher) {
+    public AdminTokenService(
+            JdbcTemplate jdbcTemplate,
+            AdminTokenStore store,
+            TenantGuard tenantGuard,
+            ApplicationEventPublisher eventPublisher) {
         this.jdbcTemplate = jdbcTemplate;
         this.store = store;
         this.tenantGuard = tenantGuard;
@@ -95,30 +95,27 @@ public class AdminTokenService {
         requireActiveTenant(tenantId);
         String role = normalizeRole(command.role());
         String rawToken = command.token() == null || command.token().isBlank()
-                ? generateToken() : command.token().trim();
+                ? generateToken()
+                : command.token().trim();
         if (rawToken.length() < 16) {
             throw new BizException(ErrorCode.PARAM_INVALID, "自定义令牌长度不能少于 16 位");
         }
         boolean enabled = command.enabled() == null || command.enabled();
         String hash = AdminTokenStore.sha256(rawToken);
-        jdbcTemplate.update(SQL_INSERT, name, hash, tenantId, role, enabled,
-                trimToNull(command.remark()));
+        jdbcTemplate.update(SQL_INSERT, name, hash, tenantId, role, enabled, trimToNull(command.remark()));
         // 用摘要回查主键，比 LAST_INSERT_ID() 稳：JdbcTemplate 不保证两次操作落在同一条连接上
         Long id = jdbcTemplate.queryForObject(
                 "SELECT id FROM admin_token WHERE token_hash = ? AND deleted = 0", Long.class, hash);
         store.invalidate();
-        publish("TOKEN_CREATE", id, tenantId,
-                "name=" + name + ", role=" + role + ", enabled=" + enabled, operator);
-        log.info("平台端创建管理端令牌：id={}, name={}, tenantId={}, role={}, operator={}",
-                id, name, tenantId, role, operator);
+        publish("TOKEN_CREATE", id, tenantId, "name=" + name + ", role=" + role + ", enabled=" + enabled, operator);
+        log.info("平台端创建管理端令牌：id={}, name={}, tenantId={}, role={}, operator={}", id, name, tenantId, role, operator);
         return new IssuedToken(id, name, rawToken, tenantId, role);
     }
 
     /** 改名字 / 角色 / 启停 / 备注；token 本身不在这里改（轮换走 {@link #rotate}）。 */
     public TokenView update(Long id, UpdateCommand command, String operator) {
         Map<String, Object> current = requireRow(id);
-        String name = command.name() == null ? string(current.get("name"))
-                : requireName(command.name(), id);
+        String name = command.name() == null ? string(current.get("name")) : requireName(command.name(), id);
         String role = command.role() == null ? string(current.get("role")) : normalizeRole(command.role());
         boolean enabled = command.enabled() == null ? toBoolean(current.get("enabled")) : command.enabled();
         String remark = command.remark() == null ? string(current.get("remark")) : trimToNull(command.remark());
@@ -127,10 +124,13 @@ public class AdminTokenService {
         }
         jdbcTemplate.update(SQL_UPDATE, name, role, enabled, remark, id);
         store.invalidate();
-        publish("TOKEN_UPDATE", id, toLong(current.get("tenant_id")),
-                "name=" + name + ", role=" + role + ", enabled=" + enabled, operator);
-        log.info("平台端修改管理端令牌：id={}, name={}, role={}, enabled={}, operator={}",
-                id, name, role, enabled, operator);
+        publish(
+                "TOKEN_UPDATE",
+                id,
+                toLong(current.get("tenant_id")),
+                "name=" + name + ", role=" + role + ", enabled=" + enabled,
+                operator);
+        log.info("平台端修改管理端令牌：id={}, name={}, role={}, enabled={}, operator={}", id, name, role, enabled, operator);
         return toView(requireRow(id));
     }
 
@@ -138,14 +138,24 @@ public class AdminTokenService {
     public IssuedToken rotate(Long id, String operator) {
         Map<String, Object> current = requireRow(id);
         String rawToken = generateToken();
-        jdbcTemplate.update("UPDATE admin_token SET token_hash = ? WHERE id = ? AND deleted = 0",
-                AdminTokenStore.sha256(rawToken), id);
+        jdbcTemplate.update(
+                "UPDATE admin_token SET token_hash = ? WHERE id = ? AND deleted = 0",
+                AdminTokenStore.sha256(rawToken),
+                id);
         store.invalidate();
-        publish("TOKEN_UPDATE", id, toLong(current.get("tenant_id")),
-                "name=" + string(current.get("name")) + ", token=rotated", operator);
+        publish(
+                "TOKEN_UPDATE",
+                id,
+                toLong(current.get("tenant_id")),
+                "name=" + string(current.get("name")) + ", token=rotated",
+                operator);
         log.info("平台端轮换管理端令牌：id={}, name={}, operator={}", id, string(current.get("name")), operator);
-        return new IssuedToken(id, string(current.get("name")), rawToken,
-                toLong(current.get("tenant_id")), string(current.get("role")));
+        return new IssuedToken(
+                id,
+                string(current.get("name")),
+                rawToken,
+                toLong(current.get("tenant_id")),
+                string(current.get("role")));
     }
 
     /** 软删：保留行便于审计追溯；名字可以再用（创建时按 deleted=0 判重）。 */
@@ -158,8 +168,7 @@ public class AdminTokenService {
             throw new BizException(ErrorCode.NOT_FOUND, "令牌不存在：" + id);
         }
         store.invalidate();
-        publish("TOKEN_DELETE", id, toLong(current.get("tenant_id")),
-                "name=" + string(current.get("name")), operator);
+        publish("TOKEN_DELETE", id, toLong(current.get("tenant_id")), "name=" + string(current.get("name")), operator);
         log.info("平台端吊销管理端令牌：id={}, name={}, operator={}", id, string(current.get("name")), operator);
     }
 
@@ -173,9 +182,8 @@ public class AdminTokenService {
         }
         Integer active = jdbcTemplate.queryForObject(SQL_COUNT_ACTIVE_ADMIN, Integer.class, ROLE_ADMIN);
         if (active != null && active <= 1) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "这是最后一个启用中的 TENANT_ADMIN 令牌，吊销/停用会把管理台锁死；"
-                            + "请先创建并启用另一个管理令牌。");
+            throw new BizException(
+                    ErrorCode.PARAM_INVALID, "这是最后一个启用中的 TENANT_ADMIN 令牌，吊销/停用会把管理台锁死；" + "请先创建并启用另一个管理令牌。");
         }
     }
 
@@ -190,11 +198,10 @@ public class AdminTokenService {
     private String requireName(String raw, Long selfId) {
         String name = raw == null ? "" : raw.trim();
         if (!NAME_PATTERN.matcher(name).matches()) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "令牌名只能包含字母、数字、点、下划线、中划线，长度 2-64");
+            throw new BizException(ErrorCode.PARAM_INVALID, "令牌名只能包含字母、数字、点、下划线、中划线，长度 2-64");
         }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id FROM admin_token WHERE name = ? AND deleted = 0", name);
+        List<Map<String, Object>> rows =
+                jdbcTemplate.queryForList("SELECT id FROM admin_token WHERE name = ? AND deleted = 0", name);
         for (Map<String, Object> row : rows) {
             Long existingId = toLong(row.get("id"));
             if (selfId == null || !selfId.equals(existingId)) {
@@ -222,8 +229,7 @@ public class AdminTokenService {
     }
 
     private void publish(String action, Long id, Long tenantId, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action,
-                "admin-token:" + id, detail, operator));
+        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action, "admin-token:" + id, detail, operator));
     }
 
     private static String generateToken() {
@@ -233,9 +239,15 @@ public class AdminTokenService {
     }
 
     private static TokenView toView(Map<String, Object> row) {
-        return new TokenView(toLong(row.get("id")), string(row.get("name")), toLong(row.get("tenant_id")),
-                string(row.get("role")), toBoolean(row.get("enabled")), string(row.get("remark")),
-                toInstant(row.get("created_at")), toInstant(row.get("updated_at")));
+        return new TokenView(
+                toLong(row.get("id")),
+                string(row.get("name")),
+                toLong(row.get("tenant_id")),
+                string(row.get("role")),
+                toBoolean(row.get("enabled")),
+                string(row.get("remark")),
+                toInstant(row.get("created_at")),
+                toInstant(row.get("updated_at")));
     }
 
     private static String string(Object value) {
@@ -296,9 +308,15 @@ public class AdminTokenService {
      * @param createdAt 创建时间
      * @param updatedAt 最后修改时间
      */
-    public record TokenView(Long id, String name, Long tenantId, String role, boolean enabled,
-                            String remark, Instant createdAt, Instant updatedAt) {
-    }
+    public record TokenView(
+            Long id,
+            String name,
+            Long tenantId,
+            String role,
+            boolean enabled,
+            String remark,
+            Instant createdAt,
+            Instant updatedAt) {}
 
     /**
      * @param id      令牌主键
@@ -307,8 +325,7 @@ public class AdminTokenService {
      * @param tenantId 绑定租户
      * @param role    角色
      */
-    public record IssuedToken(Long id, String name, String token, Long tenantId, String role) {
-    }
+    public record IssuedToken(Long id, String name, String token, Long tenantId, String role) {}
 
     /**
      * @param name     令牌名，2-64 位
@@ -318,9 +335,8 @@ public class AdminTokenService {
      * @param enabled  是否立即启用，默认 true
      * @param remark   备注
      */
-    public record CreateCommand(String name, String token, Long tenantId, String role,
-                                Boolean enabled, String remark) {
-    }
+    public record CreateCommand(
+            String name, String token, Long tenantId, String role, Boolean enabled, String remark) {}
 
     /**
      * @param name    新名字，null 不改
@@ -328,6 +344,5 @@ public class AdminTokenService {
      * @param enabled 启停，null 不改
      * @param remark  新备注，null 不改，空串表示清空
      */
-    public record UpdateCommand(String name, String role, Boolean enabled, String remark) {
-    }
+    public record UpdateCommand(String name, String role, Boolean enabled, String remark) {}
 }

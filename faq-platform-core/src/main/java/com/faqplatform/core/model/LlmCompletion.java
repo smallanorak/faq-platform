@@ -6,5 +6,4 @@ package com.faqplatform.core.model;
  * @param text  生成文本；插件返回空串表示没有产出，由 Pipeline 降级为兜底答案
  * @param usage token 用量；服务端未返回时为 null
  */
-public record LlmCompletion(String text, LlmUsage usage) {
-}
+public record LlmCompletion(String text, LlmUsage usage) {}

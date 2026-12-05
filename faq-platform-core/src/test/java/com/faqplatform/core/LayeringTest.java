@@ -1,12 +1,12 @@
 package com.faqplatform.core;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.lang.ArchRule;
 import org.junit.jupiter.api.Test;
-
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
  * 架构约束的可执行版本。
@@ -27,8 +27,11 @@ class LayeringTest {
     @Test
     void coreMustNotDependOnBusinessModules() {
         ArchRule rule = noClasses()
-                .that().resideInAPackage("com.faqplatform.core..")
-                .should().dependOnClassesThat().resideInAnyPackage(
+                .that()
+                .resideInAPackage("com.faqplatform.core..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(
                         "com.faqplatform.tenant..",
                         "com.faqplatform.faq..",
                         "com.faqplatform.filter..",
@@ -47,12 +50,11 @@ class LayeringTest {
     @Test
     void spiMustStayFreeOfWebAndPersistence() {
         ArchRule rule = noClasses()
-                .that().resideInAPackage("com.faqplatform.core.spi..")
-                .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.springframework.web..",
-                        "jakarta.servlet..",
-                        "java.sql..",
-                        "javax.sql..")
+                .that()
+                .resideInAPackage("com.faqplatform.core.spi..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage("org.springframework.web..", "jakarta.servlet..", "java.sql..", "javax.sql..")
                 .because("SPI 是给外部实现方的合同：带上网关或 JDBC 类型，就等于要求所有插件都跑在 Web 容器和关系库上");
 
         rule.check(MAIN_CLASSES);

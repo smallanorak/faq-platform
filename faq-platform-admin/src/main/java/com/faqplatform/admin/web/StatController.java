@@ -8,19 +8,18 @@ import com.faqplatform.core.web.Limits;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
 import com.faqplatform.statistic.QaStatTrend;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
 
 /**
  * 租户问答概览：命中率、未命中问题、负反馈数；以及历史区间补算。
@@ -91,9 +90,10 @@ public class StatController {
 
     @Operation(summary = "Top 榜（高频问题 / 高命中 FAQ）", description = "source 可选 FAQ/FALLBACK/GENERATED/REJECTED")
     @GetMapping("/top")
-    public ApiResponse<QaStatTrend.TopReport> top(@RequestParam(defaultValue = "7") int days,
-                                                  @RequestParam(defaultValue = "10") int limit,
-                                                  @RequestParam(required = false) String source) {
+    public ApiResponse<QaStatTrend.TopReport> top(
+            @RequestParam(defaultValue = "7") int days,
+            @RequestParam(defaultValue = "10") int limit,
+            @RequestParam(required = false) String source) {
         Limits.requireDays(days, Limits.MAX_WINDOW_DAYS, "days");
         return ApiResponse.ok(trendService.top(TenantContext.requireTenantId(), days, limit, source));
     }
@@ -104,6 +104,5 @@ public class StatController {
      * @param days  实际处理的天数
      * @param rows  写入/更新的租户日统计行数（没有数据的日期不计）
      */
-    public record AggregateResult(LocalDate from, LocalDate to, int days, int rows) {
-    }
+    public record AggregateResult(LocalDate from, LocalDate to, int days, int rows) {}
 }

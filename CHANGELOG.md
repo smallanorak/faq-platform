@@ -3,22 +3,6 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
-
-### Added
-
-- 平台端用量视图补充生成口径：`GET /api/v1/platform/usage` 的租户行新增 `generated`、`promptTokens`、`completionTokens`，管理台「租户用量」增加生成次数与两列 token，便于按租户核对模型消耗。
-- 管理台新增「生成设置」页签，直接读写当前租户的系统提示词，`available=false` 的 Lite 部署只读并提示原因。
-
-### Fixed
-
-- 流式问答线程池改为有界队列（`faq.openapi.stream-threads` 默认 4，`faq.openapi.stream-queue` 默认 64）：队列满时立即回 `error` 事件说明排队已满，避免请求排到 60s 超时后拿到空响应。
-- 流式问答处理异常时记录租户、traceId 与堆栈，之前只回通用错误文案，排障时无日志可查。
-
-### Docs
-
-- 修正差异化表中「模型按租户装配」的表述：插件是实例级装配，租户级可覆盖的是系统提示词。
-
 ## [0.3.0] - 2026-12-05
 
 ### Added
@@ -33,7 +17,14 @@
 - 能力矩阵新增 `streaming`，与 `generate` 一起反映当前实例真实可用的能力。
 - 同义问法补全：`GET /api/v1/tenant/faq/synonym-gaps` 列出已发布但别名偏少的 FAQ，并用真实未命中问句生成候选（按相似度排序、带出现次数）；`POST /api/v1/tenant/faq/{id}/synonyms` 只追加不覆盖，单条上限 20 条。管理台新增第 11 个页签「同义问法」，勾选后批量采纳。
 - 静态演示页（GitHub Pages）：用 500 条演示 FAQ 在浏览器内回放召回与阈值裁决，算法与 `memory-search` 插件一致，无需部署即可查看命中效果。
-- Release 附件：`faq-platform-quickstart-0.2.1.zip`（服务端 jar、最小配置、启动脚本与 500 条演示数据）与 `docker-compose-ghcr.yml`。
+- Release 附件：`faq-platform-quickstart-0.3.0.zip`（服务端 jar、启动脚本、导入脚本与 500 条演示数据）与 `docker-compose-ghcr.yml`，由 `release.yml` 在打 tag 后自动构建并发布。
+- 平台端用量视图补充生成口径：`GET /api/v1/platform/usage` 的租户行新增 `generated`、`promptTokens`、`completionTokens`，管理台「租户用量」增加生成次数与两列 token，便于按租户核对模型消耗。
+- 管理台新增「生成设置」页签，直接读写当前租户的系统提示词，`available=false` 的部署只读并提示原因。
+
+### Fixed
+
+- 流式问答线程池改为有界队列（`faq.openapi.stream-threads` 默认 4，`faq.openapi.stream-queue` 默认 64）：队列满时立即回 `error` 事件说明排队已满，避免请求排到 60s 超时后拿到空响应。
+- 流式问答处理异常时记录租户、traceId 与堆栈，之前只回通用错误文案，排障时无日志可查。
 
 ### Changed
 
@@ -56,6 +47,8 @@
 - README 新增「适合谁」与「三种角色的第一小时」，补充在线演示入口与快速启动包下载链接。
 - README 新增「测试与质量」章节，用例数与覆盖率按当前构建校准；「已知限制」与「Roadmap」改为陈述式表述。
 - 分支与发布流程、接入指南、benchmark、前端方案、演示部署与部署总览同步修订。
+- 修正差异化表中「模型按租户装配」的表述：插件是实例级装配，租户级可覆盖的是系统提示词。
+- 新增 `release.yml` 发布自动化：打 tag 后构建 jar、组装 quickstart 包并附 CHANGELOG 对应段落作为发布说明。
 
 ## [0.2.1] - 2026-12-05
 

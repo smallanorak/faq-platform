@@ -1,14 +1,5 @@
 package com.faqplatform.openapi.web;
 
-import com.faqplatform.core.context.TenantContext;
-import com.faqplatform.core.context.TenantInfo;
-import com.faqplatform.openapi.service.AppCredentialService;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
-
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -16,6 +7,14 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.openapi.service.AppCredentialService;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 /**
  * 平台端凭据接口：缺省启用、operator 取平台令牌名、参数原样透传。
@@ -36,8 +35,8 @@ class AppAdminControllerTest {
         TenantContext.set(new TenantInfo(null, "local-platform", "trace-1", "zh-CN"));
         when(service.create(any(), eq("local-platform"))).thenReturn(view());
 
-        controller.create(new AppAdminController.CreateRequest(
-                "crm-portal", 1L, "CRM 门户", "crm-portal-secret-2026", null));
+        controller.create(
+                new AppAdminController.CreateRequest("crm-portal", 1L, "CRM 门户", "crm-portal-secret-2026", null));
 
         ArgumentCaptor<AppCredentialService.CreateCommand> captor =
                 ArgumentCaptor.forClass(AppCredentialService.CreateCommand.class);
@@ -51,8 +50,8 @@ class AppAdminControllerTest {
     void createRespectsExplicitDisabled() {
         when(service.create(any(), any())).thenReturn(view());
 
-        controller.create(new AppAdminController.CreateRequest(
-                "crm-portal", 1L, null, "crm-portal-secret-2026", false));
+        controller.create(
+                new AppAdminController.CreateRequest("crm-portal", 1L, null, "crm-portal-secret-2026", false));
 
         ArgumentCaptor<AppCredentialService.CreateCommand> captor =
                 ArgumentCaptor.forClass(AppCredentialService.CreateCommand.class);
@@ -90,7 +89,6 @@ class AppAdminControllerTest {
     }
 
     private AppCredentialService.AppView view() {
-        return new AppCredentialService.AppView("crm-portal", 1L, "CRM 门户", "ENABLED",
-                "crm-****2026", "DB", null);
+        return new AppCredentialService.AppView("crm-portal", 1L, "CRM 门户", "ENABLED", "crm-****2026", "DB", null);
     }
 }

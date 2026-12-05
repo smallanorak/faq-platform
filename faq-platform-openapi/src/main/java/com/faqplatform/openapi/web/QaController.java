@@ -1,7 +1,5 @@
 package com.faqplatform.openapi.web;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.event.AnswerCompletedEvent;
@@ -13,27 +11,17 @@ import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.openapi.support.IdempotencyStore;
-import jakarta.annotation.PreDestroy;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.validation.Valid;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.http.MediaType;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.web.bind.annotation.RestController;
-
+import jakarta.annotation.PreDestroy;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
@@ -45,6 +33,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 /**
  * 对外开放问答接口。租户上下文由签名过滤器写入，Controller 不再解析任何租户参数。
@@ -77,13 +76,14 @@ public class QaController {
     /** 流式生成专用线程池：不能用请求线程，否则 SseEmitter 返回后无法继续写。 */
     private final ExecutorService streamExecutor;
 
-    public QaController(AnswerPipeline pipeline,
-                        ApplicationEventPublisher eventPublisher,
-                        IdempotencyStore idempotencyStore,
-                        ObjectMapper objectMapper,
-                        @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
-                        @Value("${faq.openapi.stream-threads:4}") int streamThreads,
-                        @Value("${faq.openapi.stream-queue:64}") int streamQueue) {
+    public QaController(
+            AnswerPipeline pipeline,
+            ApplicationEventPublisher eventPublisher,
+            IdempotencyStore idempotencyStore,
+            ObjectMapper objectMapper,
+            @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
+            @Value("${faq.openapi.stream-threads:4}") int streamThreads,
+            @Value("${faq.openapi.stream-queue:64}") int streamQueue) {
         this.pipeline = pipeline;
         this.eventPublisher = eventPublisher;
         this.idempotencyStore = idempotencyStore;
@@ -93,8 +93,11 @@ public class QaController {
         // 有界队列 + 拒绝策略：模型变慢时排队会无限增长，最终先到的请求在 60s 超时后拿到空响应。
         // 队列满直接拒绝，调用方收到明确的 busy 事件，可以退避重试或走普通问答接口。
         this.streamExecutor = new ThreadPoolExecutor(
-                Math.max(1, streamThreads), Math.max(1, streamThreads),
-                60L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(Math.max(1, streamQueue)),
+                Math.max(1, streamThreads),
+                Math.max(1, streamThreads),
+                60L,
+                TimeUnit.SECONDS,
+                new ArrayBlockingQueue<>(Math.max(1, streamQueue)),
                 runnable -> {
                     Thread thread = new Thread(runnable, "qa-stream-" + seq.incrementAndGet());
                     thread.setDaemon(true);
@@ -108,29 +111,41 @@ public class QaController {
         streamExecutor.shutdownNow();
     }
 
-    @Operation(summary = "问答（HMAC-SHA256 签名 + 可选幂等）",
+    @Operation(
+            summary = "问答（HMAC-SHA256 签名 + 可选幂等）",
             description = "签名串六段：appId\\nPOST\\n/openapi/v1/qa/ask\\ntimestamp\\nnonce\\nbody，"
                     + "HMAC-SHA256 后转小写十六进制放 X-Signature。四个签名头每次都变，Swagger 里逐次填写。"
                     + "带 Idempotency-Key 时同一 key 只处理一次：重复请求直接回放首次结果并带响应头 "
                     + "Idempotent-Replay: true；首次仍在处理中返回 409；结果保留 24 小时。"
                     + "注意幂等键与签名 nonce 是两件事：客户端重试要换 nonce，但必须复用同一个 Idempotency-Key。")
     @Parameters({
-            @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true,
-                    description = "应用标识，平台端签发"),
-            @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true,
-                    description = "秒（10 位）或毫秒（13 位）Unix 时间戳，容差 ±300s"),
-            @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true,
-                    description = "一次性随机串，重试必须换新值，5 分钟内不可重复"),
-            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true,
-                    description = "按六段签名串计算的 HMAC-SHA256 小写十六进制"),
-            @Parameter(name = "Idempotency-Key", in = ParameterIn.HEADER, required = false,
-                    description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同 key 重复请求只处理一次，结果保留 24 小时")
+        @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识，平台端签发"),
+        @Parameter(
+                name = "X-Timestamp",
+                in = ParameterIn.HEADER,
+                required = true,
+                description = "秒（10 位）或毫秒（13 位）Unix 时间戳，容差 ±300s"),
+        @Parameter(
+                name = "X-Nonce",
+                in = ParameterIn.HEADER,
+                required = true,
+                description = "一次性随机串，重试必须换新值，5 分钟内不可重复"),
+        @Parameter(
+                name = "X-Signature",
+                in = ParameterIn.HEADER,
+                required = true,
+                description = "按六段签名串计算的 HMAC-SHA256 小写十六进制"),
+        @Parameter(
+                name = "Idempotency-Key",
+                in = ParameterIn.HEADER,
+                required = false,
+                description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同 key 重复请求只处理一次，结果保留 24 小时")
     })
     @PostMapping("/qa/ask")
-    public ApiResponse<AnswerResult> ask(@Valid @RequestBody AskRequest request,
-                                         @RequestHeader(value = "Idempotency-Key", required = false)
-                                         String idempotencyKey,
-                                         HttpServletResponse response) {
+    public ApiResponse<AnswerResult> ask(
+            @Valid @RequestBody AskRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletResponse response) {
         TenantInfo info = requireTenant();
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             response.setHeader(REPLAY_HEADER, "false");
@@ -138,7 +153,8 @@ public class QaController {
         }
         String key = idempotencyKey(info, idempotencyKey, "ask");
         if (!idempotencyStore.tryLock(key, idempotencyTtl)) {
-            return idempotencyStore.result(key)
+            return idempotencyStore
+                    .result(key)
                     .map(json -> replay(json, response))
                     .orElseThrow(() -> new BizException(ErrorCode.IDEMPOTENT_IN_PROGRESS));
         }
@@ -155,7 +171,8 @@ public class QaController {
         return ApiResponse.ok(result);
     }
 
-    @Operation(summary = "流式问答（SSE）",
+    @Operation(
+            summary = "流式问答（SSE）",
             description = "签名规则与 /qa/ask 相同，签名串第三段为 /openapi/v1/qa/ask/stream。"
                     + "返回 text/event-stream，依次推送 start（traceId）、若干 delta（增量文本）、"
                     + "done（完整结果，含 source/traceId/costMs/suggestion/hits）。"
@@ -163,10 +180,10 @@ public class QaController {
                     + "直接命中 FAQ 或走兜底时只有一个 delta（整段答案）；只有 GENERATED 才会有多个增量。"
                     + "本接口不支持 Idempotency-Key：流式响应无法回放，重试请用普通问答接口。")
     @Parameters({
-            @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
-            @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
-            @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
-            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名")
+        @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
+        @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
+        @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
+        @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名")
     })
     @PostMapping(value = "/qa/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter askStream(@Valid @RequestBody AskRequest request) {
@@ -179,8 +196,13 @@ public class QaController {
                 try {
                     send(emitter, closed, "start", Map.of("traceId", info.traceId()));
                     AnswerResult result = pipeline.streamAnswer(
-                            new AskCommand(info.tenantId(), info.appId(), request.question(),
-                                    request.topK(), request.sessionId(), info.traceId()),
+                            new AskCommand(
+                                    info.tenantId(),
+                                    info.appId(),
+                                    request.question(),
+                                    request.topK(),
+                                    request.sessionId(),
+                                    info.traceId()),
                             delta -> {
                                 emitted.append(delta);
                                 send(emitter, closed, "delta", Map.of("text", delta));
@@ -190,8 +212,8 @@ public class QaController {
                         send(emitter, closed, "delta", Map.of("text", result.answer()));
                     }
                     send(emitter, closed, "done", result);
-                    eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
-                            request.question(), result));
+                    eventPublisher.publishEvent(
+                            new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
                     emitter.complete();
                 } catch (RuntimeException ex) {
                     log.error("[tenant={}][trace={}] 流式问答失败", info.tenantId(), info.traceId(), ex);
@@ -222,23 +244,27 @@ public class QaController {
         }
     }
 
-    @Operation(summary = "反馈（有用/无用 + 备注）",
+    @Operation(
+            summary = "反馈（有用/无用 + 备注）",
             description = "traceId 传 ask 响应里的 traceId，负反馈进入租户的待优化列表；签名规则同问答接口，"
                     + "签名串第二段为 POST、第三段为 /openapi/v1/qa/feedback。"
                     + "可选 Idempotency-Key：同键重复提交只记一次反馈，避免用户连点把负反馈放大。")
     @Parameters({
-            @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
-            @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
-            @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
-            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名"),
-            @Parameter(name = "Idempotency-Key", in = ParameterIn.HEADER, required = false,
-                    description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同键只记一次反馈，与 ask 的键空间相互独立")
+        @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
+        @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
+        @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
+        @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名"),
+        @Parameter(
+                name = "Idempotency-Key",
+                in = ParameterIn.HEADER,
+                required = false,
+                description = "幂等键，1–64 位 [A-Za-z0-9._:-]；同键只记一次反馈，与 ask 的键空间相互独立")
     })
     @PostMapping("/qa/feedback")
-    public ApiResponse<Void> feedback(@Valid @RequestBody FeedbackRequest request,
-                                      @RequestHeader(value = "Idempotency-Key", required = false)
-                                      String idempotencyKey,
-                                      HttpServletResponse response) {
+    public ApiResponse<Void> feedback(
+            @Valid @RequestBody FeedbackRequest request,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            HttpServletResponse response) {
         TenantInfo info = requireTenant();
         if (idempotencyKey == null || idempotencyKey.isBlank()) {
             response.setHeader(REPLAY_HEADER, "false");
@@ -266,26 +292,34 @@ public class QaController {
     }
 
     private void publishFeedback(TenantInfo info, FeedbackRequest request) {
-        String traceId = request.traceId() == null || request.traceId().isBlank()
-                ? info.traceId() : request.traceId();
+        String traceId = request.traceId() == null || request.traceId().isBlank() ? info.traceId() : request.traceId();
         Long faqId = request.faqId();
-        eventPublisher.publishEvent(new FeedbackEvent(info.tenantId(), info.appId(), traceId, faqId,
-                Boolean.TRUE.equals(request.useful()), request.remark()));
+        eventPublisher.publishEvent(new FeedbackEvent(
+                info.tenantId(),
+                info.appId(),
+                traceId,
+                faqId,
+                Boolean.TRUE.equals(request.useful()),
+                request.remark()));
     }
 
     private AnswerResult answer(TenantInfo info, AskRequest request) {
-        AnswerResult result = pipeline.answer(new AskCommand(info.tenantId(), info.appId(),
-                request.question(), request.topK(), request.sessionId(), info.traceId()));
-        eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
-                request.question(), result));
+        AnswerResult result = pipeline.answer(new AskCommand(
+                info.tenantId(),
+                info.appId(),
+                request.question(),
+                request.topK(),
+                request.sessionId(),
+                info.traceId()));
+        eventPublisher.publishEvent(
+                new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
         return result;
     }
 
     /** 幂等键按「应用 + 端点」隔离：同一串 key 在两个应用、或 ask 与 feedback 之间互不影响。 */
     private String idempotencyKey(TenantInfo info, String rawKey, String endpoint) {
         if (!IDEMPOTENCY_KEY.matcher(rawKey).matches()) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "Idempotency-Key 只能由 1–64 位字母、数字、点、下划线、冒号、短横线组成");
+            throw new BizException(ErrorCode.PARAM_INVALID, "Idempotency-Key 只能由 1–64 位字母、数字、点、下划线、冒号、短横线组成");
         }
         String appId = info.appId() == null ? "unknown" : info.appId();
         return appId + ":" + endpoint + ":" + rawKey;

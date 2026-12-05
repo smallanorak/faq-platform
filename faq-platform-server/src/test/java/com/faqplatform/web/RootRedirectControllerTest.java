@@ -1,10 +1,10 @@
 package com.faqplatform.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 根路径跳转的两个分支：管理台开着就 302 到演示页，关着就 404。

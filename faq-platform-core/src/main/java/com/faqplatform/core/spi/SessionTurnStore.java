@@ -1,7 +1,6 @@
 package com.faqplatform.core.spi;
 
 import com.faqplatform.core.model.LlmTurn;
-
 import java.util.List;
 
 /**

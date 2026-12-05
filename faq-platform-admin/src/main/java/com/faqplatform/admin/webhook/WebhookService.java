@@ -7,16 +7,6 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.web.Limits;
 import com.faqplatform.core.web.PageResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.jdbc.support.GeneratedKeyHolder;
-import org.springframework.jdbc.support.KeyHolder;
-
-import javax.crypto.Mac;
-import javax.crypto.spec.SecretKeySpec;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -35,6 +25,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
 
 /**
  * WebHook 订阅与投递。
@@ -63,6 +62,7 @@ public class WebhookService {
     public static final int MAX_URL_LENGTH = 500;
     /** 密钥长度区间：短于 16 位做 HMAC 没有意义。 */
     public static final int MIN_SECRET_LENGTH = 16;
+
     public static final int MAX_SECRET_LENGTH = 128;
     /** 备注上限。 */
     public static final int MAX_REMARK_LENGTH = 200;
@@ -71,8 +71,14 @@ public class WebhookService {
 
     /** 支持订阅的事件；faq.* / feedback.* 前缀也在匹配规则里。 */
     public static final Set<String> KNOWN_EVENTS = Set.of(
-            "faq.created", "faq.updated", "faq.published", "faq.offline", "faq.deleted",
-            "feedback", "feedback.negative", "feedback.positive");
+            "faq.created",
+            "faq.updated",
+            "faq.published",
+            "faq.offline",
+            "faq.deleted",
+            "feedback",
+            "feedback.negative",
+            "feedback.positive");
 
     /** 退避秒数：30s / 2m / 10m / 1h / 6h。 */
     private static final long[] BACKOFF_SECONDS = {30, 120, 600, 3600, 21600};
@@ -111,9 +117,13 @@ public class WebhookService {
     /** 可为 null：主密钥没配时密钥只能明文存，仅适合本地开发。 */
     private final SecretCipher cipher;
 
-    public WebhookService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper,
-                          ApplicationEventPublisher eventPublisher, int maxAttempts, int timeoutSeconds,
-                          SecretCipher cipher) {
+    public WebhookService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            ApplicationEventPublisher eventPublisher,
+            int maxAttempts,
+            int timeoutSeconds,
+            SecretCipher cipher) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.eventPublisher = eventPublisher;
@@ -134,25 +144,30 @@ public class WebhookService {
         return jdbcTemplate.query(SQL_SELECT_HOOKS, hookMapper(), tenantId);
     }
 
-    public Long create(Long tenantId, String url, String secret, String events, Boolean enabled,
-                       String remark, String operator) {
+    public Long create(
+            Long tenantId, String url, String secret, String events, Boolean enabled, String remark, String operator) {
         String cleanUrl = requireUrl(url);
         String cleanSecret = requireSecret(secret);
         String cleanEvents = normalizeEvents(events);
         String cleanRemark = trimTo(remark, MAX_REMARK_LENGTH);
         KeyHolder keyHolder = new GeneratedKeyHolder();
-        jdbcTemplate.update(connection -> {
-            PreparedStatement ps = connection.prepareStatement(SQL_INSERT_HOOK, Statement.RETURN_GENERATED_KEYS);
-            ps.setLong(1, tenantId);
-            ps.setString(2, cleanUrl);
-            ps.setString(3, storeSecret(cleanSecret));
-            ps.setString(4, cleanEvents);
-            ps.setInt(5, enabled == null || enabled ? 1 : 0);
-            ps.setString(6, cleanRemark);
-            return ps;
-        }, keyHolder);
+        jdbcTemplate.update(
+                connection -> {
+                    PreparedStatement ps =
+                            connection.prepareStatement(SQL_INSERT_HOOK, Statement.RETURN_GENERATED_KEYS);
+                    ps.setLong(1, tenantId);
+                    ps.setString(2, cleanUrl);
+                    ps.setString(3, storeSecret(cleanSecret));
+                    ps.setString(4, cleanEvents);
+                    ps.setInt(5, enabled == null || enabled ? 1 : 0);
+                    ps.setString(6, cleanRemark);
+                    return ps;
+                },
+                keyHolder);
         Map<String, Object> keys = keyHolder.getKeys();
-        Object raw = keys == null ? null : (keys.size() == 1 ? keys.values().iterator().next() : keys.get("ID"));
+        Object raw = keys == null
+                ? null
+                : (keys.size() == 1 ? keys.values().iterator().next() : keys.get("ID"));
         Number key = raw instanceof Number number ? number : null;
         if (key == null) {
             throw new BizException(ErrorCode.SYSTEM_ERROR, "WebHook 创建失败：未拿到主键");
@@ -162,8 +177,15 @@ public class WebhookService {
         return id;
     }
 
-    public void update(Long tenantId, Long id, String url, String secret, String events, Boolean enabled,
-                       String remark, String operator) {
+    public void update(
+            Long tenantId,
+            Long id,
+            String url,
+            String secret,
+            String events,
+            Boolean enabled,
+            String remark,
+            String operator) {
         WebhookView current = require(tenantId, id);
         String cleanUrl = url == null ? current.url() : requireUrl(url);
         String plainSecret = secret == null || secret.isBlank() ? null : requireSecret(secret);
@@ -171,25 +193,43 @@ public class WebhookService {
         String cleanEvents = events == null ? current.events() : normalizeEvents(events);
         String cleanRemark = remark == null ? current.remark() : trimTo(remark, MAX_REMARK_LENGTH);
         if (storedSecret == null) {
-            jdbcTemplate.update("UPDATE tenant_webhook SET url = ?, events = ?, enabled = ?, remark = ?, "
+            jdbcTemplate.update(
+                    "UPDATE tenant_webhook SET url = ?, events = ?, enabled = ?, remark = ?, "
                             + "updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND id = ?",
-                    cleanUrl, cleanEvents, enabled == null ? current.enabled() : enabled,
-                    cleanRemark, tenantId, id);
+                    cleanUrl,
+                    cleanEvents,
+                    enabled == null ? current.enabled() : enabled,
+                    cleanRemark,
+                    tenantId,
+                    id);
         } else {
-            jdbcTemplate.update("UPDATE tenant_webhook SET url = ?, secret = ?, events = ?, enabled = ?, "
+            jdbcTemplate.update(
+                    "UPDATE tenant_webhook SET url = ?, secret = ?, events = ?, enabled = ?, "
                             + "remark = ?, updated_at = CURRENT_TIMESTAMP WHERE tenant_id = ? AND id = ?",
-                    cleanUrl, storedSecret, cleanEvents, enabled == null ? current.enabled() : enabled,
-                    cleanRemark, tenantId, id);
+                    cleanUrl,
+                    storedSecret,
+                    cleanEvents,
+                    enabled == null ? current.enabled() : enabled,
+                    cleanRemark,
+                    tenantId,
+                    id);
         }
-        audit(tenantId, "WEBHOOK_UPDATE", id,
+        audit(
+                tenantId,
+                "WEBHOOK_UPDATE",
+                id,
                 "url=" + cleanUrl + ", enabled=" + (enabled == null ? current.enabled() : enabled)
-                        + (plainSecret == null ? "" : ", secret=rotated"), operator);
+                        + (plainSecret == null ? "" : ", secret=rotated"),
+                operator);
     }
 
     public void delete(Long tenantId, Long id, String operator) {
         WebhookView current = require(tenantId, id);
-        jdbcTemplate.update("UPDATE tenant_webhook SET deleted = 1, updated_at = CURRENT_TIMESTAMP "
-                + "WHERE tenant_id = ? AND id = ?", tenantId, id);
+        jdbcTemplate.update(
+                "UPDATE tenant_webhook SET deleted = 1, updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE tenant_id = ? AND id = ?",
+                tenantId,
+                id);
         audit(tenantId, "WEBHOOK_DELETE", id, "url=" + current.url(), operator);
     }
 
@@ -217,14 +257,17 @@ public class WebhookService {
             where.append(" AND status = ?");
             args.add(clean);
         }
-        Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM webhook_delivery" + where, Long.class,
-                args.toArray());
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM webhook_delivery" + where, Long.class, args.toArray());
         List<Object> pageArgs = new ArrayList<>(args);
         pageArgs.add(safeSize);
         pageArgs.add((safePage - 1) * safeSize);
-        List<DeliveryView> rows = jdbcTemplate.query("SELECT id, event_type, status, attempts, response_code, "
+        List<DeliveryView> rows = jdbcTemplate.query(
+                "SELECT id, event_type, status, attempts, response_code, "
                         + "last_error, created_at, delivered_at FROM webhook_delivery" + where
-                        + " ORDER BY id DESC LIMIT ? OFFSET ?", DELIVERY_MAPPER, pageArgs.toArray());
+                        + " ORDER BY id DESC LIMIT ? OFFSET ?",
+                DELIVERY_MAPPER,
+                pageArgs.toArray());
         return PageResult.of(total == null ? 0 : total, safePage, safeSize, rows);
     }
 
@@ -236,10 +279,14 @@ public class WebhookService {
      */
     public DeliveryView retry(Long tenantId, Long webhookId, Long deliveryId, String operator) {
         require(tenantId, webhookId);
-        List<DeliveryView> rows = jdbcTemplate.query("SELECT id, event_type, status, attempts, response_code, "
-                + "last_error, created_at, delivered_at FROM webhook_delivery "
-                + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?", DELIVERY_MAPPER,
-                tenantId, webhookId, deliveryId);
+        List<DeliveryView> rows = jdbcTemplate.query(
+                "SELECT id, event_type, status, attempts, response_code, "
+                        + "last_error, created_at, delivered_at FROM webhook_delivery "
+                        + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?",
+                DELIVERY_MAPPER,
+                tenantId,
+                webhookId,
+                deliveryId);
         if (rows.isEmpty()) {
             throw new BizException(ErrorCode.NOT_FOUND, "投递记录不存在");
         }
@@ -252,14 +299,17 @@ public class WebhookService {
             throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "该记录正在投递中，请稍后再试");
         }
         // 与入队同样的「提前 1 秒」处理：MySQL TIMESTAMP 秒级精度会四舍五入，写当前时刻可能被舍到下一秒
-        jdbcTemplate.update("UPDATE webhook_delivery SET status = 'PENDING', attempts = 0, "
+        jdbcTemplate.update(
+                "UPDATE webhook_delivery SET status = 'PENDING', attempts = 0, "
                         + "response_code = NULL, last_error = NULL, next_retry_at = ?, locked_at = NULL "
                         + "WHERE tenant_id = ? AND webhook_id = ? AND id = ?",
-                Timestamp.from(Instant.now().minusSeconds(1)), tenantId, webhookId, deliveryId);
+                Timestamp.from(Instant.now().minusSeconds(1)),
+                tenantId,
+                webhookId,
+                deliveryId);
         audit(tenantId, "WEBHOOK_RETRY", webhookId, "delivery=" + deliveryId, operator);
         log.info("[tenant={}] 手工重投 WebHook delivery={}（原状态 {}）", tenantId, deliveryId, current.status());
-        return new DeliveryView(deliveryId, current.eventType(), "PENDING", 0, null, null,
-                current.createdAt(), null);
+        return new DeliveryView(deliveryId, current.eventType(), "PENDING", 0, null, null, current.createdAt(), null);
     }
 
     /**
@@ -267,13 +317,16 @@ public class WebhookService {
      */
     public TestResult test(Long tenantId, Long webhookId) {
         WebhookView hook = require(tenantId, webhookId);
-        String secret = plainSecret(jdbcTemplate.queryForObject("SELECT secret FROM tenant_webhook "
-                + "WHERE tenant_id = ? AND id = ? AND deleted = 0", String.class, tenantId, webhookId));
+        String secret = plainSecret(jdbcTemplate.queryForObject(
+                "SELECT secret FROM tenant_webhook " + "WHERE tenant_id = ? AND id = ? AND deleted = 0",
+                String.class,
+                tenantId,
+                webhookId));
         if (secret == null) {
             return new TestResult(false, 0, 0, "订阅密钥不可用（主密钥未配置或密文损坏），无法签名");
         }
-        Map<String, Object> payload = envelope("webhook.test", tenantId,
-                Map.of("webhookId", hook.id(), "message", "这是一条测试投递"));
+        Map<String, Object> payload =
+                envelope("webhook.test", tenantId, Map.of("webhookId", hook.id(), "message", "这是一条测试投递"));
         long start = System.currentTimeMillis();
         Attempt attempt = send(hook.url(), secret, payload, "webhook.test", null);
         long cost = System.currentTimeMillis() - start;
@@ -345,13 +398,12 @@ public class WebhookService {
      * @return 本轮实际投递条数（不是扫到的条数）
      */
     public int deliverDue() {
-        int reclaimed = jdbcTemplate.update(SQL_RELEASE_STALE,
-                Timestamp.from(Instant.now().minus(claimLease)));
+        int reclaimed = jdbcTemplate.update(
+                SQL_RELEASE_STALE, Timestamp.from(Instant.now().minus(claimLease)));
         if (reclaimed > 0) {
             log.warn("WebHook 回收僵尸占用 {} 条（SENDING 超过 {}s）", reclaimed, claimLease.toSeconds());
         }
-        List<DueDelivery> due = jdbcTemplate.query(SQL_DUE_DELIVERIES, DUE_MAPPER,
-                Timestamp.from(Instant.now()));
+        List<DueDelivery> due = jdbcTemplate.query(SQL_DUE_DELIVERIES, DUE_MAPPER, Timestamp.from(Instant.now()));
         int handled = 0;
         for (DueDelivery d : due) {
             if (!claim(d.id())) {
@@ -361,22 +413,38 @@ public class WebhookService {
             int attempts = d.attempts() + 1;
             Attempt attempt = sendRaw(d.url(), plainSecret(d.secret()), d.payload(), d.eventType(), d.id());
             if (attempt.ok()) {
-                jdbcTemplate.update("UPDATE webhook_delivery SET status = 'SUCCESS', attempts = ?, "
+                jdbcTemplate.update(
+                        "UPDATE webhook_delivery SET status = 'SUCCESS', attempts = ?, "
                                 + "response_code = ?, last_error = NULL, delivered_at = CURRENT_TIMESTAMP, "
-                                + "locked_at = NULL WHERE id = ?", attempts, attempt.code(), d.id());
+                                + "locked_at = NULL WHERE id = ?",
+                        attempts,
+                        attempt.code(),
+                        d.id());
             } else if (attempts >= maxAttempts) {
-                jdbcTemplate.update("UPDATE webhook_delivery SET status = 'FAILED', attempts = ?, "
+                jdbcTemplate.update(
+                        "UPDATE webhook_delivery SET status = 'FAILED', attempts = ?, "
                                 + "response_code = ?, last_error = ?, locked_at = NULL WHERE id = ?",
-                        attempts, attempt.code(), trimTo(attempt.error(), 480), d.id());
-                log.warn("[tenant={}] WebHook 投递最终失败 delivery={} attempts={}：{}",
-                        d.tenantId(), d.id(), attempts, attempt.error());
+                        attempts,
+                        attempt.code(),
+                        trimTo(attempt.error(), 480),
+                        d.id());
+                log.warn(
+                        "[tenant={}] WebHook 投递最终失败 delivery={} attempts={}：{}",
+                        d.tenantId(),
+                        d.id(),
+                        attempts,
+                        attempt.error());
             } else {
                 long delay = BACKOFF_SECONDS[Math.min(attempts - 1, BACKOFF_SECONDS.length - 1)];
-                jdbcTemplate.update("UPDATE webhook_delivery SET status = 'PENDING', attempts = ?, "
+                jdbcTemplate.update(
+                        "UPDATE webhook_delivery SET status = 'PENDING', attempts = ?, "
                                 + "response_code = ?, last_error = ?, next_retry_at = ?, locked_at = NULL "
                                 + "WHERE id = ?",
-                        attempts, attempt.code(), trimTo(attempt.error(), 480),
-                        Timestamp.from(Instant.now().plusSeconds(delay)), d.id());
+                        attempts,
+                        attempt.code(),
+                        trimTo(attempt.error(), 480),
+                        Timestamp.from(Instant.now().plusSeconds(delay)),
+                        d.id());
             }
         }
         return handled;
@@ -414,8 +482,8 @@ public class WebhookService {
             builder.header("X-FAQ-Delivery", String.valueOf(deliveryId));
         }
         try {
-            HttpResponse<String> response = httpClient.send(builder.build(),
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    httpClient.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             int code = response.statusCode();
             boolean ok = code >= 200 && code < 300;
             return new Attempt(ok, code, ok ? null : "HTTP " + code);
@@ -441,8 +509,11 @@ public class WebhookService {
         if (message == null || message.isBlank()) {
             message = root.getClass().getSimpleName();
         }
-        return (root == ex ? ex.getClass().getSimpleName() : ex.getClass().getSimpleName() + " <- "
-                + root.getClass().getSimpleName()) + ": " + message;
+        return (root == ex
+                        ? ex.getClass().getSimpleName()
+                        : ex.getClass().getSimpleName() + " <- "
+                                + root.getClass().getSimpleName())
+                + ": " + message;
     }
 
     /**
@@ -497,8 +568,8 @@ public class WebhookService {
     static String requireSecret(String secret) {
         String raw = secret == null ? "" : secret.trim();
         if (raw.length() < MIN_SECRET_LENGTH || raw.length() > MAX_SECRET_LENGTH) {
-            throw new BizException(ErrorCode.PARAM_INVALID,
-                    "secret 长度需在 " + MIN_SECRET_LENGTH + "-" + MAX_SECRET_LENGTH + " 之间");
+            throw new BizException(
+                    ErrorCode.PARAM_INVALID, "secret 长度需在 " + MIN_SECRET_LENGTH + "-" + MAX_SECRET_LENGTH + " 之间");
         }
         return raw;
     }
@@ -514,8 +585,10 @@ public class WebhookService {
             if (t.isEmpty()) {
                 continue;
             }
-            boolean known = "*".equals(t) || KNOWN_EVENTS.contains(t)
-                    || (t.endsWith(".*") && KNOWN_EVENTS.stream().anyMatch(e -> e.startsWith(t.substring(0, t.length() - 1))));
+            boolean known = "*".equals(t)
+                    || KNOWN_EVENTS.contains(t)
+                    || (t.endsWith(".*")
+                            && KNOWN_EVENTS.stream().anyMatch(e -> e.startsWith(t.substring(0, t.length() - 1))));
             if (!known) {
                 throw new BizException(ErrorCode.PARAM_INVALID, "未知事件：" + t + "，可选 " + KNOWN_EVENTS);
             }
@@ -538,23 +611,39 @@ public class WebhookService {
 
     // ---------------- record ----------------
 
-    public record WebhookView(Long id, String url, String secretMasked, String events, boolean enabled,
-                              String remark, Instant createdAt, Instant updatedAt) {
-    }
+    public record WebhookView(
+            Long id,
+            String url,
+            String secretMasked,
+            String events,
+            boolean enabled,
+            String remark,
+            Instant createdAt,
+            Instant updatedAt) {}
 
-    public record DeliveryView(Long id, String eventType, String status, int attempts, Integer responseCode,
-                               String lastError, Instant createdAt, Instant deliveredAt) {
-    }
+    public record DeliveryView(
+            Long id,
+            String eventType,
+            String status,
+            int attempts,
+            Integer responseCode,
+            String lastError,
+            Instant createdAt,
+            Instant deliveredAt) {}
 
-    public record TestResult(boolean ok, int responseCode, long costMs, String error) {
-    }
+    public record TestResult(boolean ok, int responseCode, long costMs, String error) {}
 
-    record Attempt(boolean ok, int code, String error) {
-    }
+    record Attempt(boolean ok, int code, String error) {}
 
-    record DueDelivery(Long id, Long tenantId, Long webhookId, String eventType, String payload, int attempts,
-                       String url, String secret) {
-    }
+    record DueDelivery(
+            Long id,
+            Long tenantId,
+            Long webhookId,
+            String eventType,
+            String payload,
+            int attempts,
+            String url,
+            String secret) {}
 
     private static String mask(String secret) {
         if (secret == null || secret.length() < 8) {
@@ -565,9 +654,14 @@ public class WebhookService {
 
     private RowMapper<WebhookView> hookMapper() {
         return (rs, rowNum) -> new WebhookView(
-                rs.getLong("id"), rs.getString("url"), mask(plainSecret(rs.getString("secret"))),
-                rs.getString("events"), rs.getInt("enabled") == 1, rs.getString("remark"),
-                toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("updated_at")));
+                rs.getLong("id"),
+                rs.getString("url"),
+                mask(plainSecret(rs.getString("secret"))),
+                rs.getString("events"),
+                rs.getInt("enabled") == 1,
+                rs.getString("remark"),
+                toInstant(rs.getTimestamp("created_at")),
+                toInstant(rs.getTimestamp("updated_at")));
     }
 
     /** 入库前加密；主密钥未配置时原样存明文（构造时已告警，只适合本地开发）。 */
@@ -593,13 +687,24 @@ public class WebhookService {
     }
 
     private static final RowMapper<DeliveryView> DELIVERY_MAPPER = (rs, rowNum) -> new DeliveryView(
-            rs.getLong("id"), rs.getString("event_type"), rs.getString("status"), rs.getInt("attempts"),
-            (Integer) rs.getObject("response_code"), rs.getString("last_error"),
-            toInstant(rs.getTimestamp("created_at")), toInstant(rs.getTimestamp("delivered_at")));
+            rs.getLong("id"),
+            rs.getString("event_type"),
+            rs.getString("status"),
+            rs.getInt("attempts"),
+            (Integer) rs.getObject("response_code"),
+            rs.getString("last_error"),
+            toInstant(rs.getTimestamp("created_at")),
+            toInstant(rs.getTimestamp("delivered_at")));
 
     private static final RowMapper<DueDelivery> DUE_MAPPER = (rs, rowNum) -> new DueDelivery(
-            rs.getLong("id"), rs.getLong("tenant_id"), rs.getLong("webhook_id"), rs.getString("event_type"),
-            rs.getString("payload"), rs.getInt("attempts"), rs.getString("url"), rs.getString("secret"));
+            rs.getLong("id"),
+            rs.getLong("tenant_id"),
+            rs.getLong("webhook_id"),
+            rs.getString("event_type"),
+            rs.getString("payload"),
+            rs.getInt("attempts"),
+            rs.getString("url"),
+            rs.getString("secret"));
 
     /** MySQL 驱动可能把 TIMESTAMP 读成 LocalDateTime，统一转 Instant。 */
     private static Instant toInstant(Timestamp ts) {

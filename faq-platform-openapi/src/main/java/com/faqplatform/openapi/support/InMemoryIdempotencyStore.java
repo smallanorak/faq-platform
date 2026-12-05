@@ -17,8 +17,7 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
 
     private static final int CLEAN_THRESHOLD = 10_000;
 
-    private record Entry(String value, boolean done, Instant expireAt) {
-    }
+    private record Entry(String value, boolean done, Instant expireAt) {}
 
     private final Map<String, Entry> store = new ConcurrentHashMap<>();
     private final AtomicInteger counter = new AtomicInteger();
@@ -70,8 +69,8 @@ public class InMemoryIdempotencyStore implements IdempotencyStore {
         // clear() 会连同进行中（done=false）的锁一起丢掉，让同键请求被重复处理，
         // 等于在最需要幂等的时刻把幂等关掉。
         List<String> victims = store.entrySet().stream()
-                .sorted(Comparator
-                        .comparing((Map.Entry<String, Entry> e) -> !e.getValue().done())
+                .sorted(Comparator.comparing(
+                                (Map.Entry<String, Entry> e) -> !e.getValue().done())
                         .thenComparing(e -> e.getValue().expireAt()))
                 .limit(overflow)
                 .map(Map.Entry::getKey)

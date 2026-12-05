@@ -1,16 +1,15 @@
 package com.faqplatform.plugin.llm.openai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.spi.LlmPlugin;
-
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
@@ -51,8 +50,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
 
     /** 允许 base-url 直接写到 {@code /chat/completions}，也允许只写到版本段。 */
     private static String resolveEndpoint(String baseUrl) {
-        String base = baseUrl == null || baseUrl.isBlank()
-                ? "https://api.openai.com/v1" : baseUrl.trim();
+        String base = baseUrl == null || baseUrl.isBlank() ? "https://api.openai.com/v1" : baseUrl.trim();
         while (base.endsWith("/")) {
             base = base.substring(0, base.length() - 1);
         }
@@ -151,8 +149,12 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 JsonNode reported = node.path("usage");
                 if (reported.isObject()) {
                     usage = new LlmUsage(
-                            reported.hasNonNull("prompt_tokens") ? reported.get("prompt_tokens").asInt() : null,
-                            reported.hasNonNull("completion_tokens") ? reported.get("completion_tokens").asInt() : null);
+                            reported.hasNonNull("prompt_tokens")
+                                    ? reported.get("prompt_tokens").asInt()
+                                    : null,
+                            reported.hasNonNull("completion_tokens")
+                                    ? reported.get("completion_tokens").asInt()
+                                    : null);
                 }
             }
         } catch (IOException ex) {
@@ -196,7 +198,8 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 continue;
             }
             messages.addObject().put("role", "user").put("content", turn.question());
-            messages.addObject().put("role", "assistant")
+            messages.addObject()
+                    .put("role", "assistant")
                     .put("content", truncate(turn.answer(), properties.historyChars()));
         }
         messages.addObject().put("role", "user").put("content", request.question());
@@ -205,7 +208,8 @@ public class OpenAiLlmPlugin implements LlmPlugin {
 
     private String systemMessage(LlmRequest request) {
         String base = request.systemPrompt() != null && !request.systemPrompt().isBlank()
-                ? request.systemPrompt() : configuredSystemPrompt();
+                ? request.systemPrompt()
+                : configuredSystemPrompt();
         List<FaqHit> context = request.context();
         if (context.isEmpty()) {
             return base;
@@ -216,8 +220,12 @@ public class OpenAiLlmPlugin implements LlmPlugin {
             if (count >= properties.maxContextItems()) {
                 break;
             }
-            builder.append("\n").append(count + 1).append(". 问：").append(hit.question())
-                    .append("\n   答：").append(truncate(hit.answer(), properties.maxContextChars()));
+            builder.append("\n")
+                    .append(count + 1)
+                    .append(". 问：")
+                    .append(hit.question())
+                    .append("\n   答：")
+                    .append(truncate(hit.answer(), properties.maxContextChars()));
             count++;
         }
         return builder.toString();
@@ -226,8 +234,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
     /** 配置为空（yml 用环境变量占位且未设值）时用内置默认，避免提示词整体为空。 */
     private String configuredSystemPrompt() {
         String configured = properties.systemPrompt();
-        return configured == null || configured.isBlank()
-                ? OpenAiLlmProperties.DEFAULT_SYSTEM_PROMPT : configured;
+        return configured == null || configured.isBlank() ? OpenAiLlmProperties.DEFAULT_SYSTEM_PROMPT : configured;
     }
 
     private static String truncate(String text, int max) {

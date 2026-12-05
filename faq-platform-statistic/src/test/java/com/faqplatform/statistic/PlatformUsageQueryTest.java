@@ -1,16 +1,15 @@
 package com.faqplatform.statistic;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-
-import java.sql.Timestamp;
-import java.time.LocalDateTime;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 平台端跨租户用量：调用量与命中率按租户聚合，没有调用的租户也要有行。
@@ -30,8 +29,8 @@ class PlatformUsageQueryTest {
 
     @BeforeEach
     void setUp() {
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
-                "jdbc:h2:mem:platform_usage;DB_CLOSE_DELAY=-1", "sa", "");
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource("jdbc:h2:mem:platform_usage;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("DROP TABLE IF EXISTS tenant");
         jdbc.execute("DROP TABLE IF EXISTS qa_call_log");
@@ -49,14 +48,23 @@ class PlatformUsageQueryTest {
     }
 
     private void call(long tenantId, String source, int costMs, LocalDateTime at) {
-        jdbc.update("INSERT INTO qa_call_log (tenant_id, source, cost_ms, created_at) VALUES (?, ?, ?, ?)",
-                tenantId, source, costMs, Timestamp.valueOf(at));
+        jdbc.update(
+                "INSERT INTO qa_call_log (tenant_id, source, cost_ms, created_at) VALUES (?, ?, ?, ?)",
+                tenantId,
+                source,
+                costMs,
+                Timestamp.valueOf(at));
     }
 
     private void generatedCall(long tenantId, int costMs, int promptTokens, int completionTokens) {
-        jdbc.update("INSERT INTO qa_call_log (tenant_id, source, cost_ms, prompt_tokens, completion_tokens, created_at) "
+        jdbc.update(
+                "INSERT INTO qa_call_log (tenant_id, source, cost_ms, prompt_tokens, completion_tokens, created_at) "
                         + "VALUES (?, 'GENERATED', ?, ?, ?, ?)",
-                tenantId, costMs, promptTokens, completionTokens, Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)));
+                tenantId,
+                costMs,
+                promptTokens,
+                completionTokens,
+                Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)));
     }
 
     @Test
@@ -70,7 +78,8 @@ class PlatformUsageQueryTest {
         PlatformUsageQuery.Report report = query.report(7);
 
         assertThat(report.days()).isEqualTo(7);
-        assertThat(report.tenants()).extracting(PlatformUsageQuery.TenantUsage::code)
+        assertThat(report.tenants())
+                .extracting(PlatformUsageQuery.TenantUsage::code)
                 .containsExactly("acme", "idle");
 
         PlatformUsageQuery.TenantUsage acme = report.tenants().get(0);

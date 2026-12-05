@@ -2,7 +2,6 @@ package com.faqplatform.admin.web;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 import java.util.List;
 
 /**
@@ -16,5 +15,4 @@ public record FaqRequest(
         List<String> tags,
         List<String> synonyms,
         Integer weight,
-        Boolean publish) {
-}
+        Boolean publish) {}

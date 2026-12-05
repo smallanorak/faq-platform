@@ -6,15 +6,14 @@ import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-
-import java.sql.Timestamp;
-import java.time.Instant;
-import java.util.List;
 
 /**
  * 平台端租户治理：开通、改配额、启停、失效缓存。
@@ -25,24 +24,29 @@ public class TenantAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(TenantAdminService.class);
 
-    private static final String SQL_LIST = "SELECT id, code, name, status, max_faq, max_qps, expire_at "
-            + "FROM tenant WHERE deleted = 0 ORDER BY id";
+    private static final String SQL_LIST =
+            "SELECT id, code, name, status, max_faq, max_qps, expire_at " + "FROM tenant WHERE deleted = 0 ORDER BY id";
 
-    private static final String SQL_FIND = "SELECT id, code, name, status, max_faq, max_qps, expire_at "
-            + "FROM tenant WHERE id = ? AND deleted = 0";
+    private static final String SQL_FIND =
+            "SELECT id, code, name, status, max_faq, max_qps, expire_at " + "FROM tenant WHERE id = ? AND deleted = 0";
 
     private static final String SQL_INSERT = "INSERT INTO tenant "
             + "(id, code, name, isolation, status, max_faq, max_qps) VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?)";
 
-    private static final String SQL_UPDATE_QUOTA = "UPDATE tenant SET max_faq = ?, max_qps = ? "
-            + "WHERE id = ? AND deleted = 0";
+    private static final String SQL_UPDATE_QUOTA =
+            "UPDATE tenant SET max_faq = ?, max_qps = ? " + "WHERE id = ? AND deleted = 0";
 
     private static final String SQL_UPDATE_STATUS = "UPDATE tenant SET status = ? WHERE id = ? AND deleted = 0";
 
     private static final RowMapper<TenantRow> ROW_MAPPER = (rs, rowNum) -> {
         Timestamp expireAt = rs.getTimestamp("expire_at");
-        return new TenantRow(rs.getLong("id"), rs.getString("code"), rs.getString("name"),
-                rs.getString("status"), rs.getInt("max_faq"), rs.getInt("max_qps"),
+        return new TenantRow(
+                rs.getLong("id"),
+                rs.getString("code"),
+                rs.getString("name"),
+                rs.getString("status"),
+                rs.getInt("max_faq"),
+                rs.getInt("max_qps"),
                 expireAt == null ? null : expireAt.toInstant());
     };
 
@@ -133,8 +137,12 @@ public class TenantAdminService {
      * @param maxQps   每秒请求上限
      * @param expireAt 到期时间，空表示长期有效
      */
-    public record TenantRow(@JsonSerialize(using = ToStringSerializer.class) Long id,
-                            String code, String name, String status,
-                            int maxFaq, int maxQps, Instant expireAt) {
-    }
+    public record TenantRow(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String code,
+            String name,
+            String status,
+            int maxFaq,
+            int maxQps,
+            Instant expireAt) {}
 }

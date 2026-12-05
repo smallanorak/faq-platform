@@ -1,10 +1,9 @@
 package com.faqplatform.openapi.support;
 
-import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
-
-import static org.assertj.core.api.Assertions.assertThat;
+import org.junit.jupiter.api.Test;
 
 /**
  * 进程内幂等存储的行为约定：占位互斥、结果回放、失败可重试、过期可重新占位。
@@ -69,13 +68,9 @@ class IdempotencyStoreTest {
         }
         store.complete("keep-me", "OK", TTL);
         for (int i = 0; i < 1_000; i++) {
-            store.tryLock("probe-" + i, TTL);   // 累计到 1000 次写入时触发一次清理
+            store.tryLock("probe-" + i, TTL); // 累计到 1000 次写入时触发一次清理
         }
-        assertThat(store.tryLock("keep-me", TTL))
-                .as("清理不应清空整表，最新条目必须还在")
-                .isFalse();
-        assertThat(store.tryLock("bulk-0", TTL))
-                .as("最旧的条目应被淘汰")
-                .isTrue();
+        assertThat(store.tryLock("keep-me", TTL)).as("清理不应清空整表，最新条目必须还在").isFalse();
+        assertThat(store.tryLock("bulk-0", TTL)).as("最旧的条目应被淘汰").isTrue();
     }
 }

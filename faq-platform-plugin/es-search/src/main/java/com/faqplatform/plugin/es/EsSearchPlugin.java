@@ -8,14 +8,13 @@ import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.SearchIndexInvalidator;
 import com.faqplatform.core.spi.SearchPlugin;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-
-import java.util.List;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Elasticsearch 召回插件。
@@ -68,9 +67,7 @@ public class EsSearchPlugin implements SearchPlugin, SearchIndexInvalidator {
 
     @Override
     public boolean supports(SearchRequest request) {
-        return request.question() != null
-                && !request.question().isBlank()
-                && System.currentTimeMillis() >= downUntil;
+        return request.question() != null && !request.question().isBlank() && System.currentTimeMillis() >= downUntil;
     }
 
     @Override

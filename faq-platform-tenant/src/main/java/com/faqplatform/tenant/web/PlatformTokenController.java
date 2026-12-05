@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -16,8 +17,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 平台端管理端令牌治理（{@code X-Platform-Token}）。
@@ -45,24 +44,31 @@ public class PlatformTokenController {
         return ApiResponse.ok(adminTokenService.list());
     }
 
-    @Operation(summary = "签发管理端令牌",
-            description = "token 不传则自动生成（faq_ + 32 字节）；明文只在本次响应出现。"
-                    + "ReadOnly 角色只允许 GET，且不能执行任何写操作。")
+    @Operation(
+            summary = "签发管理端令牌",
+            description = "token 不传则自动生成（faq_ + 32 字节）；明文只在本次响应出现。" + "ReadOnly 角色只允许 GET，且不能执行任何写操作。")
     @PostMapping
     public ApiResponse<AdminTokenService.IssuedToken> create(@Valid @RequestBody CreateRequest request) {
-        return ApiResponse.ok(adminTokenService.create(new AdminTokenService.CreateCommand(
-                        request.name(), request.token(), request.tenantId(), request.role(),
-                        request.enabled(), request.remark()),
+        return ApiResponse.ok(adminTokenService.create(
+                new AdminTokenService.CreateCommand(
+                        request.name(),
+                        request.token(),
+                        request.tenantId(),
+                        request.role(),
+                        request.enabled(),
+                        request.remark()),
                 AdminTokenService.currentOperator()));
     }
 
-    @Operation(summary = "修改令牌或启停",
-            description = "name/role/enabled/remark 为 null 时不改；remark 传空串表示清空。"
-                    + "不允许停用最后一个启用中的 TENANT_ADMIN。")
+    @Operation(
+            summary = "修改令牌或启停",
+            description = "name/role/enabled/remark 为 null 时不改；remark 传空串表示清空。" + "不允许停用最后一个启用中的 TENANT_ADMIN。")
     @PutMapping("/{id}")
-    public ApiResponse<AdminTokenService.TokenView> update(@PathVariable Long id,
-                                                           @Valid @RequestBody UpdateRequest request) {
-        return ApiResponse.ok(adminTokenService.update(id, new AdminTokenService.UpdateCommand(
+    public ApiResponse<AdminTokenService.TokenView> update(
+            @PathVariable Long id, @Valid @RequestBody UpdateRequest request) {
+        return ApiResponse.ok(adminTokenService.update(
+                id,
+                new AdminTokenService.UpdateCommand(
                         request.name(), request.role(), request.enabled(), request.remark()),
                 AdminTokenService.currentOperator()));
     }
@@ -88,9 +94,8 @@ public class PlatformTokenController {
      * @param enabled  是否立即启用，默认 true
      * @param remark   备注
      */
-    public record CreateRequest(@NotBlank String name, String token, @NotNull Long tenantId,
-                                String role, Boolean enabled, String remark) {
-    }
+    public record CreateRequest(
+            @NotBlank String name, String token, @NotNull Long tenantId, String role, Boolean enabled, String remark) {}
 
     /**
      * @param name    新名字，null 不改
@@ -98,6 +103,5 @@ public class PlatformTokenController {
      * @param enabled 启停，null 不改
      * @param remark  新备注，null 不改，空串清空
      */
-    public record UpdateRequest(String name, String role, Boolean enabled, String remark) {
-    }
+    public record UpdateRequest(String name, String role, Boolean enabled, String remark) {}
 }
