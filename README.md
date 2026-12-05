@@ -2,6 +2,7 @@
 
 [![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](https://smallanorak.github.io/faq-platform/)
 
 **给 ERP / OA / 工单系统补一个能维护、能审核、能审计的 FAQ 问答接口。只要有 MySQL，2C4G 就能跑。**
 
@@ -10,6 +11,8 @@
 > **能力边界**：内置召回为字符二元组相似度 + 同义问法精确命中——字面相近的问题可以召回，换一种说法的近义句会落到兜底话术，需人工维护同义问法补齐。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 60 秒看到效果
+
+不装环境：[在线演示](https://smallanorak.github.io/faq-platform/) 用 500 条演示 FAQ 在浏览器里回放召回效果。
 
 有 Docker 时不用装 JDK，镜像已在 GHCR，本地不编译：
 
@@ -20,6 +23,8 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 ```
 
 约 40 秒后打开 `http://localhost:8080/`（根路径会跳到演示页）。
+
+不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.2.1.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、最小配置与 500 条演示 FAQ。
 
 没有 Docker，用本机 JDK 17：
 
