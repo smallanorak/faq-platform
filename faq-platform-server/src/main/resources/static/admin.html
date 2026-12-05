@@ -364,6 +364,7 @@
       <button class="tab" role="tab" id="tabbtn-phrase" data-tab="phrase" aria-selected="false" aria-controls="tab-phrase">常用语</button>
       <button class="tab" role="tab" id="tabbtn-stat" data-tab="stat" aria-selected="false" aria-controls="tab-stat">统计</button>
       <button class="tab" role="tab" id="tabbtn-todo" data-tab="todo" aria-selected="false" aria-controls="tab-todo">未命中待办</button>
+    <button class="tab" role="tab" id="tabbtn-synonym" data-tab="synonym" aria-selected="false" aria-controls="tab-synonym">同义问法</button>
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
       <button class="tab" role="tab" id="tabbtn-tenant" data-tab="tenant" aria-selected="false" aria-controls="tab-tenant">租户管理</button>
@@ -482,6 +483,29 @@
         </div>
       </div>
       <div id="todo-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 同义问法 -->
+    <section id="tab-synonym" class="card" role="tabpanel" aria-labelledby="tabbtn-synonym" hidden>
+      <div class="toolbar">
+        <select id="syn-max">
+          <option value="1">别名少于 1 条</option>
+          <option value="3">别名少于 3 条</option>
+          <option value="5" selected>别名少于 5 条</option>
+        </select>
+        <select id="syn-days">
+          <option value="7">近 7 天的未命中</option>
+          <option value="14">近 14 天</option>
+          <option value="30" selected>近 30 天</option>
+        </select>
+        <span class="muted">候选是近期真实没命中的问法，勾选后追加到对应 FAQ；只加不覆盖，已存在的说法会跳过</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-syn">刷新</button>
+        </div>
+      </div>
+      <div id="syn-body">
         <div class="loading">加载中…</div>
       </div>
     </section>
@@ -771,6 +795,7 @@
       selected: {}, tags: [] },
     stat: { days: 7, source: '' },
     todo: { days: 7 },
+    synonym: { maxSynonyms: 5, days: 30 },
     audit: { page: 1, size: 20, total: 0, rows: [] },
     webhook: { rows: [] },
     tenant: { rows: [] },
@@ -839,6 +864,7 @@
     document.querySelector('[data-tab="usage"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="todo"]').hidden = !S.adminToken;
+    document.querySelector('[data-tab="synonym"]').hidden = !S.adminToken;
     $('#audit-tenant').disabled = !S.platformToken;
     $('#audit-tenant').placeholder = S.platformToken ? '租户 ID（空=全部）' : '仅平台令牌可跨租户';
     if (!S.adminToken) {
@@ -889,6 +915,7 @@
     $('#tab-phrase').hidden = name !== 'phrase';
     $('#tab-stat').hidden = name !== 'stat';
     $('#tab-todo').hidden = name !== 'todo';
+    $('#tab-synonym').hidden = name !== 'synonym';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-tenant').hidden = name !== 'tenant';
@@ -903,6 +930,7 @@
     if (name === 'usage') loadUsage();
     if (name === 'stat') loadStat();
     if (name === 'todo') loadTodo();
+    if (name === 'synonym') loadSynonymGaps();
     if (name === 'audit') loadAudit(1);
   }
 
@@ -912,6 +940,7 @@
       if (name === 'faq' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'todo' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'synonym' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'tenant' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
@@ -2015,37 +2044,167 @@
 
   /**
    * 把未命中问题并入已有 FAQ 的同义问法。
-   * 走的是常规编辑接口：读详情 → 追加 → 整体 PUT，避免为这件事再开一个只做追加的接口。
+   * 走追加接口而不是「读详情 → 整体 PUT」：整体更新会覆盖掉别人刚改的答案，
+   * 而追加只影响同义问法这一张表。
    */
   async function addSynonym(faqId, standardQuestion, missQuestion, btn) {
     btn.disabled = true;
     try {
-      var doc = await api('/api/v1/tenant/faq/' + faqId);
-      var synonyms = (doc.synonyms || []).slice();
-      if (synonyms.indexOf(missQuestion) >= 0) {
+      var r = await api('/api/v1/tenant/faq/' + faqId + '/synonyms', {
+        method: 'POST',
+        body: { synonyms: [missQuestion] }
+      });
+      if (r.added === 0) {
         toast('该问法已在这条 FAQ 的同义里');
         return;
       }
-      synonyms.push(missQuestion);
-      await api('/api/v1/tenant/faq/' + faqId, {
-        method: 'PUT',
-        body: {
-          question: doc.question,
-          answer: doc.answer,
-          answerType: doc.answerType,
-          categoryId: doc.categoryId,
-          tags: doc.tags,
-          synonyms: synonyms,
-          weight: doc.weight
-        }
-      });
-      toast('已加进 #' + faqId + '「' + standardQuestion + '」的同义问法', 'ok');
+      toast('已加进 #' + faqId + '「' + standardQuestion + '」的同义问法，当前共 ' + r.total + ' 条', 'ok');
       loadTodo();
     } catch (e) {
       btn.disabled = false;
       toast('并入失败：' + e.message, 'err');
     }
   }
+
+  // ============ 同义问法补全 ============
+  /**
+   * 缺口清单来自「已发布但别名不足」的 FAQ，候选来自真实的未命中问法。
+   * 这一页不写答案，只决定「用户这么说，是不是就在问这一条」。
+   */
+  async function loadSynonymGaps() {
+    var box = $('#syn-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var data = await api('/api/v1/tenant/faq/synonym-gaps?maxSynonyms=' + S.synonym.maxSynonyms
+        + '&days=' + S.synonym.days + '&limit=30');
+      renderSynonymGaps(box, data || []);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderSynonymGaps(box, gaps) {
+    clear(box);
+    var withSuggest = gaps.filter(function (g) { return (g.suggestions || []).length; }).length;
+
+    var summary = make('div', 'muted');
+    summary.style.marginBottom = '12px';
+    summary.textContent = gaps.length
+      ? '有 ' + gaps.length + ' 条已发布 FAQ 的同义问法不足 ' + S.synonym.maxSynonyms + ' 条，其中 '
+        + withSuggest + ' 条能从近 ' + S.synonym.days + ' 天的未命中里找到候选说法。'
+        + '候选按相似度排序，勾选后点「采纳」追加；拿不准就先去「未命中待办」看上下文。'
+      : '没有别名不足的已发布 FAQ，这一项已经补齐。';
+    box.appendChild(summary);
+
+    if (!gaps.length) {
+      box.appendChild(make('div', 'empty', '条件放宽一点试试：把「别名少于」调大，或拉长统计窗口'));
+      return;
+    }
+
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['标准问题', '现有别名', '候选说法（勾选采纳）', '操作'].forEach(function (h) {
+      trh.appendChild(make('th', null, h));
+    });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+
+    var tbody = make('tbody');
+    gaps.forEach(function (g) {
+      var tr = make('tr');
+
+      var tdQ = make('td');
+      tdQ.appendChild(document.createTextNode(g.question));
+      tdQ.title = g.question;
+      var idTag = make('div', 'muted', '#' + g.faqId);
+      idTag.style.fontSize = '12px';
+      tdQ.appendChild(idTag);
+      tr.appendChild(tdQ);
+
+      tr.appendChild(make('td', 'mono', g.synonymCount));
+
+      var tdSug = make('td');
+      var suggestions = g.suggestions || [];
+      if (!suggestions.length) {
+        tdSug.appendChild(make('span', 'muted', '近期没有相关问法'));
+      } else {
+        suggestions.forEach(function (s) {
+          var label = make('label');
+          label.style.display = 'inline-flex';
+          label.style.alignItems = 'center';
+          label.style.gap = '5px';
+          label.style.marginRight = '12px';
+          label.style.cursor = 'pointer';
+          var cb = make('input');
+          cb.type = 'checkbox';
+          cb.setAttribute('data-syn', '1');
+          cb.value = s.question;
+          label.appendChild(cb);
+          var text = make('span', null, s.question);
+          label.appendChild(text);
+          var meta = make('span', 'muted',
+            Math.round(s.score * 100) + '%' + (s.asks > 1 ? ' · 问过 ' + s.asks + ' 次' : ''));
+          meta.style.fontSize = '12px';
+          label.appendChild(meta);
+          tdSug.appendChild(label);
+        });
+      }
+      tr.appendChild(tdSug);
+
+      var tdAct = make('td');
+      var acts = make('div');
+      acts.style.display = 'flex';
+      acts.style.gap = '6px';
+      var adopt = make('button', 'btn sm primary', '采纳');
+      adopt.onclick = function () { adoptSuggestions(g, tr, adopt); };
+      var edit = make('button', 'btn sm', '去编辑');
+      edit.onclick = function () { switchTab('faq'); openFaqEditor(g.faqId); };
+      acts.appendChild(adopt);
+      acts.appendChild(edit);
+      tdAct.appendChild(acts);
+      tr.appendChild(tdAct);
+
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  async function adoptSuggestions(gap, tr, btn) {
+    var boxes = tr.querySelectorAll('input[data-syn]:checked');
+    var picks = Array.prototype.map.call(boxes, function (b) { return b.value; });
+    if (!picks.length) {
+      toast('先勾选要采纳的说法', 'err');
+      return;
+    }
+    btn.disabled = true;
+    try {
+      var r = await api('/api/v1/tenant/faq/' + gap.faqId + '/synonyms', {
+        method: 'POST',
+        body: { synonyms: picks }
+      });
+      toast(r.added
+        ? '已新增 ' + r.added + ' 条，该 FAQ 现有 ' + r.total + ' 条同义问法'
+        : '这些说法本来就已存在', r.added ? 'ok' : undefined);
+      loadSynonymGaps();
+    } catch (e) {
+      btn.disabled = false;
+      toast('采纳失败：' + e.message, 'err');
+    }
+  }
+
+  $('#btn-refresh-syn').onclick = loadSynonymGaps;
+  $('#syn-max').onchange = function () {
+    S.synonym.maxSynonyms = Number(this.value);
+    loadSynonymGaps();
+  };
+  $('#syn-days').onchange = function () {
+    S.synonym.days = Number(this.value);
+    loadSynonymGaps();
+  };
 
   // ============ 统计 ============
   function pct(v) { return (v * 100).toFixed(1) + '%'; }

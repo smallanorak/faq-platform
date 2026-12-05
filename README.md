@@ -8,7 +8,7 @@
 
 底层是一个多租户、可插拔的 FAQ 问答中台：不做又一个智能客服页面，也不做 RAG 编排，而是把「问答能力」做成一个能被多个业务系统调用的 HTTP 接口——租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 都按插件叠加。
 
-> **能力边界**：内置召回为字符二元组相似度 + 同义问法精确命中——字面相近的问题可以召回，换一种说法的近义句会落到兜底话术，需人工维护同义问法补齐。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中——换个说法、但用词有交叠的问题可以召回；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）仍会落到兜底话术，需补同义问法或接入语义召回。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 60 秒看到效果
 
@@ -104,7 +104,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | `faq-platform-tenant` | 租户请求头过滤器、隔离策略（行级） | 内置 |
 | `faq-platform-faq` | FAQ 增删改查、状态流转、同义问法、变更事件 | 内置 |
 | `faq-platform-filter` | 敏感词过滤插件 | 内置（包含匹配，词库大时换 DFA） |
-| `faq-platform-plugin/memory-search` | 内存召回（字符二元组相似度） | 内置 |
+| `faq-platform-plugin/memory-search` | 内存召回（单字 IDF 余弦 + 字符二元组 Dice 加权） | 内置 |
 | `faq-platform-plugin/es-search` | Elasticsearch 召回（REST 直连，索引按租户拆分，ES 不可用自动回退内存） | 内置，默认关闭 |
 | `faq-platform-statistic` | 调用日志、反馈落库、日聚合、审计查询 | 内置 |
 | `faq-platform-admin` | 租户端 FAQ 管理接口、能力查询、导入导出 | 内置（含中文 OpenAPI 注解） |
@@ -242,6 +242,12 @@ http://localhost:8080/admin.html
 
 ![未命中待办](docs/assets/admin-todo.png)
 
+**同义问法** —— 补同义问法的工作台。左侧选「别名少于 1 / 3 / 5 条」（默认 5），右侧选统计窗口（近 7 / 14 / 30 天），列出同义问法偏少、且答案本身没问题的条目；每条下面挂的是真实没命中的问法（按与它的相似度排序，带百分比和「被问 N 次」），勾选后一次提交，只追加不覆盖已有答案。候选按「最近被问」取，只被问过一次的新说法也会出现；同一句话被问多次会合并成一条，已经能答上的说法不会再推荐。
+
+候选只是线索，不是结论：相似度 30% 上下的问法常常只是「话题相邻」而不是「同一个问题」，采纳前看一眼问的是不是同一件事，拿不准就点「去编辑」或去「未命中待办」看上下文。没有真实漏招的条目不会硬塞候选，页面会显示「近期没有相关问法」。
+
+![同义问法](docs/assets/admin-synonym.png)
+
 **租户管理** —— 开通、配额、启停，操作列四按钮单行不溢出；改配额会失效本实例缓存，多实例下其他节点等 TTL 过期。
 
 ![租户管理](docs/assets/admin-tenant.png)
@@ -368,6 +374,8 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 | GET | `/api/v1/tenant/faq/tags` | 标签云：`[{tag,count}]`，按使用次数倒序、同次数按名称排序 |
 | POST | `/api/v1/tenant/faq/batch/status` | 批量流转，body `{"ids":[1,2,3],"status":"PUBLISHED"}`；单次最多 200 条 |
 | POST | `/api/v1/tenant/faq/batch/tags` | 批量打标签，body `{"ids":[1,2],"tags":["财务"],"mode":"ADD"}`，`mode` 取 `ADD`/`REMOVE`/`REPLACE` |
+| GET | `/api/v1/tenant/faq/synonym-gaps?maxSynonyms=3&limit=20&days=30` | 同义问法缺口：已发布且别名少于 `maxSynonyms` 的 FAQ，每条附最多 3 个来自真实未命中问句的候选（`question`/`score`/`asks`），有候选的排前面 |
+| POST | `/api/v1/tenant/faq/{id}/synonyms` | 追加同义问法，body `{"synonyms":["云打印怎么配置"]}`；只追加不覆盖，与标准问题重复的跳过，单条 FAQ 上限 20 条、单条 200 字，返回 `{added,total}` |
 
 状态机：`DRAFT → PENDING/PUBLISHED`、`PENDING → PUBLISHED/DRAFT`、`PUBLISHED → OFFLINE`、`OFFLINE → PENDING/PUBLISHED`；其余流转返回 `409 FAQ409S`。
 
@@ -647,7 +655,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-自动化测试共 **373 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.3%、分支 64.6%**，各模块明细见下文。
+自动化测试共 **385 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.3%、分支 64.6%**，各模块明细见下文。
 
 覆盖范围按能力划分：
 
@@ -661,7 +669,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 373 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
+`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 385 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
 
 **覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准——server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 
@@ -696,7 +704,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
-- 召回使用字符二元组 Jaccard 相似度，默认阈值 **0.55** 面向 8–15 字的短问句调优。自然长问句（如「入职要带什么材料」「年假可以跨年吗」）与库内标准问句的相似度通常只有 0.1–0.3，会被判为未命中并进入待办。上线前应用真实问法抽样验证，按 `faq.match.threshold` 调整，或为高频 FAQ 补充同义问法；阈值下调会带来误命中，不建议低于 0.4，需要更强召回时改用 `es-search` 插件。
+- 内置召回为「单字 IDF 加权余弦（0.55）+ 字符二元组 Dice（0.45）」，默认阈值 **0.35**。以 500 条标准问题 / 296 条未登记同义问法做跨类目负样本校准：阈值 0.30 时召回 68.9%、跨主题误命中 1.0%；0.35 时 58.1% / 0.3%；0.55 时 24.7% / 0.0%。负样本分位 p90 约 18%、p99 约 32%，0.35 是「换主题」与「同主题换说法」的分界。字面完全不重合的换词型近义（如库里只有「请假怎么提交」时问「年假可以跨年吗」）仍会给出偏题结果，这类问题要靠补同义问法或 `es-search` 插件解决——管理台「同义问法」页签用真实未命中问句生成候选，采纳后立即生效。
 - 多实例能力（Redis nonce、共享限流、索引失效广播）由单测覆盖，`docker-compose-cluster.yml` 尚未端到端验证；单容器运行已验证（非 root、healthy、`/actuator/prometheus` 可抓）。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚生成新版本，不回退版本指针。
 - 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。任务漏跑或历史数据晚到时，用 `POST /api/v1/tenant/stat/aggregate?from=&to=` 手动补算。
@@ -741,7 +749,7 @@ faq:
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
   pipeline:                      # 召回参数，可在不重新打包的情况下调整
     default-top-k: ${FAQ_PIPELINE_TOP_K:5}
-    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.55}   # 命中阈值，低于则兜底或走生成
+    default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.35}   # 命中阈值，低于则兜底或走生成
     recall-factor: ${FAQ_PIPELINE_RECALL_FACTOR:3}      # 开启 rerank 时召回池放大倍数
     timeout-ms: ${FAQ_PIPELINE_TIMEOUT_MS:3000}
     max-question-length: ${FAQ_PIPELINE_MAX_QUESTION:500}
@@ -817,7 +825,7 @@ faq:
 | Redis | `FAQ_REDIS_HOST` / `FAQ_REDIS_PORT` / `FAQ_REDIS_PASSWORD` / `FAQ_REDIS_HEALTH` | localhost / 6379 / 空 / false | 仅 `store=redis` 或 `cluster.enabled=true` 时必需 |
 | WebHook | `FAQ_WEBHOOK_ENABLED` / `FAQ_WEBHOOK_MAX_ATTEMPTS` / `FAQ_WEBHOOK_TIMEOUT_SECONDS` | true / 5 / 5 | 关掉即「只记录不投递」 |
 | 运维 | `FAQ_BUILD_VERSION` | 空（读构建产物） | 留空时回显 `版本@构建时间`；填了则覆盖 |
-| 召回旋钮 | `FAQ_PIPELINE_TOP_K` / `FAQ_PIPELINE_THRESHOLD` / `FAQ_PIPELINE_RECALL_FACTOR` / `FAQ_PIPELINE_TIMEOUT_MS` / `FAQ_PIPELINE_MAX_QUESTION` | 5 / 0.55 / 3 / 3000 / 500 | 私有化现场最常调的一组，改完重启生效 |
+| 召回旋钮 | `FAQ_PIPELINE_TOP_K` / `FAQ_PIPELINE_THRESHOLD` / `FAQ_PIPELINE_RECALL_FACTOR` / `FAQ_PIPELINE_TIMEOUT_MS` / `FAQ_PIPELINE_MAX_QUESTION` | 5 / 0.35 / 3 / 3000 / 500 | 私有化现场最常调的一组，改完重启生效 |
 | 召回旋钮 | `FAQ_MEMORY_MIN_SCORE` | 0.2 | 低于该分值直接丢弃候选 |
 | 敏感词 | `FAQ_SENSITIVE_ENABLED` / `FAQ_SENSITIVE_WORDS_FILE` / `FAQ_FILTER_SENSITIVE_WORDS` | true / 空 / 空 | 填 `words-file` 后词表按 mtime 热加载，改词不用重启；文件不可读时沿用旧词表 |
 | 开放接口 | `FAQ_OPENAPI_TIMESTAMP_TOLERANCE` / `FAQ_OPENAPI_NONCE_TTL` | 300s / 5m | 容差放宽时 `nonce-ttl` 必须同步放大，否则窗口外重放会漏过 |

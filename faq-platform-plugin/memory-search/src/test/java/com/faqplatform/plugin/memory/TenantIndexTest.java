@@ -82,9 +82,10 @@ class TenantIndexTest {
 
     @Test
     void weightIsClampedToHundredSoItCannotDominate() {
-        double atHundred = bestScore(new TenantIndex(List.of(doc(1L, "如何重置密码", 100))), "重置密码");
-        double atFiveHundred = bestScore(new TenantIndex(List.of(doc(1L, "如何重置密码", 500))), "重置密码");
-        double negative = bestScore(new TenantIndex(List.of(doc(1L, "如何重置密码", -30))), "重置密码");
+        // 用部分命中而非完全相同：归一化后完全相同的两串直接给 1.0，权重无从体现
+        double atHundred = bestScore(new TenantIndex(List.of(doc(1L, "如何重置企业邮箱密码", 100))), "重置密码");
+        double atFiveHundred = bestScore(new TenantIndex(List.of(doc(1L, "如何重置企业邮箱密码", 500))), "重置密码");
+        double negative = bestScore(new TenantIndex(List.of(doc(1L, "如何重置企业邮箱密码", -30))), "重置密码");
 
         assertEquals(atHundred, atFiveHundred, 1e-9, "越界权重按 100 收敛");
         assertTrue(negative < atHundred);
@@ -99,5 +100,39 @@ class TenantIndexTest {
 
         assertEquals(1, index.search("如何重置密码", 9L).size());
         assertEquals(2, index.search("如何重置密码", null).size());
+    }
+
+    @Test
+    void longNaturalQuestionStillClearsDefaultThreshold() {
+        // 长问句与库内问句共用主题词（入职、材料），只差问句骨架，应该过 0.35 默认阈值
+        TenantIndex index = new TenantIndex(List.of(
+                doc(1L, "入职需要哪些材料", 0),
+                doc(2L, "报销单提交后多久到账", 0),
+                doc(3L, "年假可以跨年使用吗", 0)));
+
+        assertTrue(bestScore(index, "入职要带什么材料") >= 0.35,
+                "长问句应命中同主题 FAQ，实际 " + bestScore(index, "入职要带什么材料"));
+        assertTrue(bestScore(index, "年假可以跨年吗") >= 0.35,
+                "去掉问句骨架后应命中，实际 " + bestScore(index, "年假可以跨年吗"));
+    }
+
+    @Test
+    void unrelatedTopicsStayBelowThreshold() {
+        TenantIndex index = new TenantIndex(List.of(
+                doc(1L, "报销单提交后多久到账", 0),
+                doc(2L, "年假可以跨年使用吗", 0)));
+
+        assertTrue(bestScore(index, "工资什么时候发") < 0.35,
+                "发薪与报销是两个主题，不该互相命中，实际 " + bestScore(index, "工资什么时候发"));
+        assertTrue(bestScore(index, "社保怎么交") < 0.35,
+                "无关问题不该命中，实际 " + bestScore(index, "社保怎么交"));
+    }
+
+    @Test
+    void questionFrameDifferenceIs_ExactMatch() {
+        TenantIndex index = new TenantIndex(List.of(doc(1L, "忘记密码怎么办", 0)));
+
+        assertEquals(1.0, bestScore(index, "忘记密码"), 1e-9,
+                "只有问句骨架不同，归一化后应视为同一条");
     }
 }

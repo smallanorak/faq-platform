@@ -33,13 +33,16 @@ import java.sql.Timestamp;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * FAQ 维护服务：新增、修改、状态流转、版本快照、回滚与查询。
@@ -101,6 +104,37 @@ public class FaqService {
 
     private static final String SQL_SYNONYMS = "SELECT synonym FROM faq_synonym "
             + "WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
+
+    private static final String SQL_MAX_SYNONYM_SORT = "SELECT COALESCE(MAX(sort_no), -1) FROM faq_synonym "
+            + "WHERE tenant_id = ? AND faq_id = ?";
+
+    /** 批量取同义问法：占位符个数由调用方按 id 个数拼出，id 走预编译参数。 */
+    private static final String SQL_SYNONYMS_BY_IDS = "SELECT faq_id, synonym FROM faq_synonym "
+            + "WHERE tenant_id = ? AND deleted = 0 AND faq_id IN (%s) ORDER BY faq_id, sort_no, id";
+
+    /** 同义问法缺口：已发布且别名不足的 FAQ。走 idx_tenant_faq(tenant_id, faq_id, deleted) 的关联。 */
+    private static final String SQL_SYNONYM_GAPS = "SELECT f.id, f.question, COUNT(s.id) AS synonym_count "
+            + "FROM faq_item f LEFT JOIN faq_synonym s "
+            + "ON s.tenant_id = f.tenant_id AND s.faq_id = f.id AND s.deleted = 0 "
+            + "WHERE f.tenant_id = ? AND f.status = 'PUBLISHED' AND f.deleted = 0 "
+            + "GROUP BY f.id, f.question HAVING COUNT(s.id) < ? "
+            + "ORDER BY COUNT(s.id) ASC, f.id ASC LIMIT ?";
+
+    /** 单条 FAQ 的同义问法上限。超过这个数说明该问题本身该拆成多条，而不是继续堆别名。 */
+    private static final int MAX_SYNONYMS_PER_FAQ = 20;
+
+    /** 按 id 反查缺口时的 in 列表上限：候选来自一次未命中扫描，正常远小于这个数。 */
+    private static final int MAX_GAP_LOOKUP = 500;
+
+    /** 按 id 反查缺口：占位符数量由调用方按 id 个数拼出来，id 本身走预编译参数。 */
+    private static final String SQL_SYNONYM_GAPS_BY_IDS = "SELECT f.id, f.question, COUNT(s.id) AS synonym_count "
+            + "FROM faq_item f LEFT JOIN faq_synonym s "
+            + "ON s.tenant_id = f.tenant_id AND s.faq_id = f.id AND s.deleted = 0 "
+            + "WHERE f.tenant_id = ? AND f.status = 'PUBLISHED' AND f.deleted = 0 AND f.id IN (%s) "
+            + "GROUP BY f.id, f.question HAVING COUNT(s.id) < ?";
+
+    /** 单条同义问法长度上限，与 {@code faq_synonym.synonym VARCHAR(500)} 留出余量。 */
+    private static final int MAX_SYNONYM_LENGTH = 200;
 
     private static final String SQL_EXISTS_QUESTION = "SELECT COUNT(1) FROM faq_item "
             + "WHERE tenant_id = ? AND question_hash = ? AND deleted = 0";
@@ -447,6 +481,31 @@ public class FaqService {
     }
 
     /**
+     * 批量取同义问法，用于一次判断多条候选里哪些已经登记过。
+     *
+     * <p>逐条 {@link #synonymsOf} 也能做，但一页几十条 FAQ 就是几十次往返；管理端补别名是批量动作，
+     * 一次取完更省事。</p>
+     */
+    public Map<Long, List<String>> synonymsOfMany(Long tenantId, Collection<Long> faqIds) {
+        if (faqIds == null || faqIds.isEmpty()) {
+            return Map.of();
+        }
+        List<Long> ids = faqIds.stream().filter(Objects::nonNull).distinct().limit(MAX_GAP_LOOKUP).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>(ids.size() + 1);
+        args.add(tenantId);
+        args.addAll(ids);
+        Map<Long, List<String>> result = new HashMap<>(ids.size() * 2);
+        jdbcTemplate.query(SQL_SYNONYMS_BY_IDS.formatted(placeholders), rs -> {
+            result.computeIfAbsent(rs.getLong("faq_id"), key -> new ArrayList<>()).add(rs.getString("synonym"));
+        }, args.toArray());
+        return result;
+    }
+
+    /**
      * 租户标签云：扫本租户未删除条目，按出现次数倒序返回。
      *
      * <p>不单独建标签表：标签是 FAQ 的从属属性，独立表要引入增删同步与孤儿清理，
@@ -683,6 +742,111 @@ public class FaqService {
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("SHA-256 不可用", ex);
         }
+    }
+
+    /**
+     * 追加同义问法，不覆盖已有条目。
+     *
+     * <p>与 {@link #update} 的区别：编辑接口整组替换同义问法，前端少传一条就等于删掉一条；
+     * 补全场景只往上加，已有说法一律保留。</p>
+     *
+     * <p>去重按 {@link TextNormalizer#normalize} 归一化后比较，因此「怎么重置密码？」与
+     * 「如何重置密码」不会被当成两条；与该 FAQ 的标准问题重复的也会跳过。</p>
+     *
+     * @return 实际新增的条数（被去重或超出上限的条目不计）
+     */
+    @Transactional
+    public int appendSynonyms(Long tenantId, Long faqId, List<String> synonyms, String operator) {
+        FaqDoc doc = require(tenantId, faqId);
+        if (synonyms == null || synonyms.isEmpty()) {
+            return 0;
+        }
+        List<String> existing = synonymsOf(tenantId, faqId);
+        Set<String> seen = new HashSet<>();
+        for (String synonym : existing) {
+            seen.add(TextNormalizer.normalize(synonym));
+        }
+        seen.add(TextNormalizer.normalize(doc.question()));
+
+        int room = MAX_SYNONYMS_PER_FAQ - existing.size();
+        if (room <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID,
+                    "同义问法已达上限 " + MAX_SYNONYMS_PER_FAQ + " 条");
+        }
+        Integer maxSort = jdbcTemplate.queryForObject(SQL_MAX_SYNONYM_SORT, Integer.class, tenantId, faqId);
+        int sortNo = (maxSort == null ? -1 : maxSort) + 1;
+        List<Object[]> batch = new ArrayList<>();
+        for (String raw : synonyms) {
+            if (batch.size() >= room) {
+                break;
+            }
+            String text = raw == null ? "" : raw.trim();
+            if (text.isEmpty() || text.length() > MAX_SYNONYM_LENGTH) {
+                continue;
+            }
+            String key = TextNormalizer.normalize(text);
+            if (key.isEmpty() || !seen.add(key)) {
+                continue;
+            }
+            batch.add(new Object[]{tenantId, faqId, text, sortNo++});
+        }
+        if (batch.isEmpty()) {
+            return 0;
+        }
+        jdbcTemplate.batchUpdate(SQL_INSERT_SYNONYM, batch);
+        eventPublisher.publishEvent(new FaqChangedEvent(tenantId, faqId, FaqChangedEvent.ChangeType.UPDATED));
+        audit(tenantId, AuditAction.FAQ_UPDATE, faqId,
+                detailOfQuestion(doc.question()) + " synonyms+=" + batch.size(), operator);
+        return batch.size();
+    }
+
+    /**
+     * 已发布且同义问法少于 {@code maxSynonyms} 条的 FAQ，按缺口从小到大返回。
+     * 只取已发布的：草稿和待审条目还没进索引，补了也不影响线上召回。
+     */
+    public List<SynonymGap> synonymGaps(Long tenantId, int maxSynonyms, int limit) {
+        if (maxSynonyms <= 0 || limit <= 0) {
+            return List.of();
+        }
+        return jdbcTemplate.query(SQL_SYNONYM_GAPS, (rs, rowNum) -> new SynonymGap(
+                rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count")),
+                tenantId, maxSynonyms, limit);
+    }
+
+    /**
+     * 按 id 批量确认缺口：只返回「已发布 + 同义问法少于 {@code maxSynonyms}」的那部分。
+     *
+     * <p>候选是从未命中问句反查出来的，命中哪条 FAQ 事先并不知道，不能先用 {@link #synonymGaps}
+     * 取一页再去匹配——被截断在页外的条目永远等不到候选。这里按候选 id 直接问库，命中几条查几条。</p>
+     */
+    public Map<Long, SynonymGap> synonymGapsByIds(Long tenantId, Collection<Long> faqIds, int maxSynonyms) {
+        if (faqIds == null || faqIds.isEmpty() || maxSynonyms <= 0) {
+            return Map.of();
+        }
+        List<Long> ids = faqIds.stream().filter(Objects::nonNull).distinct().limit(MAX_GAP_LOOKUP).toList();
+        if (ids.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        String sql = SQL_SYNONYM_GAPS_BY_IDS.formatted(placeholders);
+        List<Object> args = new ArrayList<>(ids.size() + 2);
+        args.add(tenantId);
+        args.addAll(ids);
+        args.add(maxSynonyms);
+        Map<Long, SynonymGap> result = new HashMap<>(ids.size() * 2);
+        jdbcTemplate.query(sql, rs -> {
+            SynonymGap gap = new SynonymGap(rs.getLong("id"), rs.getString("question"), rs.getInt("synonym_count"));
+            result.put(gap.faqId(), gap);
+        }, args.toArray());
+        return result;
+    }
+
+    /**
+     * @param faqId         FAQ 主键
+     * @param question      标准问题
+     * @param synonymCount  当前同义问法条数
+     */
+    public record SynonymGap(Long faqId, String question, int synonymCount) {
     }
 
     /**
