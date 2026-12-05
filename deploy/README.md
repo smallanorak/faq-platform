@@ -97,7 +97,7 @@ systemctl enable --now faq-platform
 journalctl -u faq-platform -f
 ```
 
-单元里几个看着多余、其实都是踩过的点：
+以下配置项的作用并不直观：
 
 - `ExecStart=/bin/sh -c 'exec /usr/bin/java $JAVA_OPTS ...'`：systemd 不做变量展开，`$JAVA_OPTS` 必须由 shell 拆词；`exec` 让 JVM 成为 1 号进程，否则 SIGTERM 只杀掉 shell，JVM 变孤儿进程，优雅停机不生效。
 - `SuccessExitStatus=143`：JVM 正常响应 SIGTERM 时退出码是 143，不写这条 systemd 会认为失败并触发重启循环。
