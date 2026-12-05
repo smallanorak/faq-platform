@@ -2,6 +2,8 @@ package com.faqplatform.core.web;
 
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import jakarta.validation.ConstraintViolation;
+import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -45,6 +47,26 @@ public class GlobalExceptionHandler {
                 ? ErrorCode.PARAM_INVALID.message()
                 : fieldError.getField() + " " + fieldError.getDefaultMessage();
         return ResponseEntity.badRequest().body(ApiResponse.fail(ErrorCode.PARAM_INVALID, message));
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConstraint(ConstraintViolationException ex) {
+        String message = ex.getConstraintViolations().stream()
+                .findFirst()
+                .map(violation -> lastNode(violation) + " " + violation.getMessage())
+                .orElse(ErrorCode.PARAM_INVALID.message());
+        log.info("参数约束不满足：{}", message);
+        return ResponseEntity.badRequest().body(ApiResponse.fail(ErrorCode.PARAM_INVALID, message));
+    }
+
+    /**
+     * 取属性路径的最后一段。{@code page.size} 这类路径直接给调用方看可读性最好，
+     * 完整路径里含类名与方法名，对调用方没有意义。
+     */
+    private static String lastNode(ConstraintViolation<?> violation) {
+        String path = violation.getPropertyPath().toString();
+        int dot = path.lastIndexOf('.');
+        return dot < 0 ? path : path.substring(dot + 1);
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)

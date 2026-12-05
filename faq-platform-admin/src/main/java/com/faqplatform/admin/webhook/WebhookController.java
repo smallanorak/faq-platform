@@ -7,6 +7,9 @@ import com.faqplatform.core.web.PageResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,6 +29,7 @@ import java.util.List;
 @SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/webhook")
+@Validated
 public class WebhookController {
 
     private final WebhookService webhookService;
@@ -67,8 +71,8 @@ public class WebhookController {
     @GetMapping("/{id}/deliveries")
     public ApiResponse<PageResult<WebhookService.DeliveryView>> deliveries(
             @PathVariable Long id,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
             @RequestParam(required = false) String status) {
         return ApiResponse.ok(webhookService.deliveries(TenantContext.requireTenantId(), id, status, page, size));
     }

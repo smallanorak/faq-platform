@@ -5,30 +5,75 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-04
+
+第一个「可被外部安全试用」的版本：镜像可直接拉、根路径不再 404、能力矩阵与实现对齐，
+并补上了一个真正可插拔的第二召回实现。
+
+### 破坏性变更
+
+- 管理端分页参数改为强校验：`page < 1`、`size < 1`、`size > 200` 返回 400。此前会静默返回空列表，调用方无法区分「没有数据」和「参数写错」。
+- 开源协议由 Apache-2.0 改为 MIT（`LICENSE`、`NOTICE`、各 `pom.xml` 的 `licenses` 同步）。
+- 项目版本号 `0.1.0-SNAPSHOT` → `0.2.0`。
+
 ### Added
 
-- JaCoCo 0.8.12 接入构建：各模块出覆盖率报告，server 模块聚合出全仓真实口径（行 82.8% / 分支 67.3%），`verify` 阶段按行 55% / 分支 45% 设门禁，只拦回退。
-- 三个「零测试」关键类补测：`TenantContextFilter`（7 例）、`JdbcTenantRegistry`（7 例）、`TenantAdminService`（8 例）。
-- `MemorySearchPlugin` 补测 11 例，模块行覆盖 54.2% → 89.7%。
-- SPI 默认行为与租户隔离策略的契约测试：`PluginContractDefaultsTest`（5 例）、`RowIsolationStrategyTest`（6 例），`core.spi` 与 `tenant.isolation` 均由 18% / 25% 补到 100% 行。
-- `V12__call_log_fallback_index.sql`：`qa_call_log` 增加 `(tenant_id, source, created_at)` 复合索引，支撑反馈待办的未命中问题聚合。
+**召回与插件**
+
+- `faq-platform-plugin/es-search`：Elasticsearch 召回插件。REST 直连不引官方客户端，索引名 `前缀-t租户ID`，索引为空时首次查询自动全量导入，写操作事务提交后增量同步；ES 报错后进入 30 秒冷却期，`supports()` 返回 false，由 Pipeline 自动落到内存插件。
+- 召回链路由「择一」改为「按 order 依次尝试」：前一个插件返回空或抛异常时尝试下一个（`PluginRegistry.searchCandidates`）。
+- `docker/docker-compose-es.yml`：MySQL + ES + 应用的完整组合。
+
+**架构与测试**
+
+- ArchUnit 分层约束（`LayeringTest`）：`core` 不得依赖任何业务模块，`core.spi` 不得依赖 Web 容器与 JDBC 类型，违反即构建失败。
+- `es-search` 8 个用例，用 JDK 自带 `HttpServer` 冒充 ES，不引入桩框架。
+- 全仓 365 个用例（`core` 51、`tenant` 47、`faq` 43、`filter` 11、`memory-search` 17、`es-search` 8、`statistic` 51、`admin` 42、`openapi` 79、`server` 16）；其中 5 个 Testcontainers 集成用例在无 Docker 环境自动跳过。
+
+**平台治理**
+
+- traceId 反查调用明细：`GET /api/v1/tenant/call-log/{traceId}`、`GET /api/v1/platform/call-log/{traceId}`（后者跨租户，返回带 tenantId）。
+- 平台端只读查看指定租户 FAQ：`GET /api/v1/platform/tenant/{tenantId}/faq[/{id}]`，每次查询写 `PLATFORM_VIEW_FAQ` 审计，不提供任何写操作。
+- 审核流转留痕：`submitted_by/submitted_at`、`published_by/published_at`（`V15__faq_status_actors.sql`），详情接口返回提交人与发布人。
+- 租户管理、未命中待办、管理令牌、租户用量四个页签；`AUDIT_ACTIONS` 补 `PLATFORM_VIEW_FAQ`。
+- 租户级场景话术（开场白 / 兜底 / 转人工 / 结束语），兜底话术直接用于未命中回答。
+- 平台端跨租户用量视图；管理令牌在线签发 / 轮换 / 停用。
+
+**交付与运维**
+
+- GHCR 镜像发布：`main` 每次合入推送 `ghcr.io/smallanorak/faq-platform:{latest,<sha>}`；新增 `docker/docker-compose-ghcr.yml`（不本地编译，40 秒起）。
+- `scripts/demo-up.sh`：Linux/macOS 等价入口。
+- `scripts/bench/Bench.java`：零依赖压测，复用 SDK 的签名实现；结果见 [docs/benchmark.md](docs/benchmark.md)。
+- 管理台三张截图（FAQ 管理 / 未命中待办 / 租户管理）。
+- MySQL 备份与两段式回滚脚本；Linux 裸机 systemd 部署物。
+- `sdk/faq-client`：独立可复用的 Java 客户端工程（连接复用、退避重试、幂等键）。
+
+### Changed
+
+- `GET /` 返回 302 到 `/demo.html`，与 `faq.admin-ui.enabled` 联动（关闭时两者都 404）。
+- `/api/v1/tenant/capabilities` 增加 `embedding` 字段；`buildVersion` 读取构建产物而非硬编码。
+- 召回阈值 / topK / 超时 / 敏感词 / 时间戳容差全部外置为环境变量。
+- README 的能力矩阵、用例数、覆盖率口径按实测校准；删除从未存在的「Standard / RAG 两套 compose」承诺。
+- CI 覆盖 `develop` 分支；`main` 推送镜像，其它分支只做本地冒烟。
 
 ### Fixed
 
-- 反馈待办「未命中问题」聚合走全表扫描：`source = 'FALLBACK'` 只能靠回表判断，优化器放弃 `idx_tenant_time`。补索引后单次查询由 71.4ms 降到 8.3ms（20 万行、单租户 4 万行、2031 条 FALLBACK 的实测口径）。
-- WebHook 队列水位每次 scrape 发两条 `COUNT(1)`：改为一次 `GROUP BY status` 同时取 PENDING / FAILED，加 5 秒短缓存，一次 scrape 只查一次库。
-- `/demo.html` 未受 `faq.admin-ui.enabled` 控制：关掉管理台后它仍返回 200，且内置演示凭据可直接签名调接口。现在两者一起收口。
-- `faq.openapi.default-qps` 写死为 20，只能改 jar 内配置。改为 `FAQ_OPENAPI_DEFAULT_QPS`，默认值不变。
-- 内存幂等存储在超过 1 万条时整表清空，会连带丢弃进行中的锁，导致同键请求重复处理。改为按「已完成优先、最早过期优先」淘汰。
-- 新增 `prod` profile 启动校验：命中仓库内置的默认令牌 / 默认密钥直接拒绝启动，日志列出具体配置键。
-- WebHook 投递改为原子占用（`PENDING → SENDING`）：发送前条件更新抢占，只有拿到该行的实例发 HTTP。此前两个实例会同时扫到同一条 `PENDING` 并各发一次，接入方收到重复回调。
-- `SENDING` 超过租约（`max(60s, 超时×3)`）视为持有者崩溃，由调度任务回收成 `PENDING`；回收不清零 `attempts`，避免反复崩溃导致无限重试。
-- 手工重投拒绝 `SENDING` 状态的记录（`FAQ409S`），避免和正在投递的实例争抢同一条记录。
+- `mvn verify` 卡死：`FaqPlatformApplicationTests` 起完整上下文后 WebHook 扫描与统计聚合常驻，测试上下文缓存不关闭导致 surefire fork 无法退出。关闭两个调度后 `verify` 从 20 分钟不返回变为 98 秒。
+- `/demo.html` 未受 `faq.admin-ui.enabled` 控制，关掉管理台后仍可打开且内置演示凭据可签名调接口。
+- 反馈待办「未命中问题」聚合全表扫描：补 `(tenant_id, source, created_at)` 索引后单次查询 71.4ms → 8.3ms（20 万行实测）。
+- WebHook 队列水位每次 scrape 两条 `COUNT(1)`，改为一次 `GROUP BY` + 5 秒缓存。
+- WebHook 投递改为原子占用（`PENDING → SENDING`），消除多副本重复回调；租约超时回收不清零 `attempts`。
+- `SENDING` 状态拒绝手工重投（`FAQ409S`）。
+- 内存幂等存储在超过 1 万条时整表清空，会丢弃进行中的锁；改为「已完成优先、最早过期优先」淘汰。
+- `faq.openapi.default-qps` 写死 20，改为 `FAQ_OPENAPI_DEFAULT_QPS`。
+- 新增 `prod` profile 启动校验：命中仓库内置默认令牌 / 默认密钥直接拒绝启动。
+- nonce key 双重前缀；分页越界；审计动作下拉缺 `PLATFORM_VIEW_FAQ`。
 
 ### Planned
 
-- 检索插件层面接入 Elasticsearch / 向量库
-- `admin` 模块覆盖率（60.8% 行，当前最低点）
+- `ollama` / `bge-embedding` / `rerank` 三个插件实现与对应的 compose
+- `admin` 模块覆盖率（当前最低点）
+- Vue3 管理后台（方案 C）与 Starter 嵌入模式
 
 ## [0.1.0] - 2026-12-04
 
@@ -77,5 +122,6 @@
 - WebHook 投递扫描没有原子占用，多副本部署可能重复投递，当前固定单副本
 - 集群模式（Redis 共享 nonce / 限流 / 缓存）需要显式开启，Lite 模式下仅适用单实例
 
-[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/smallanorak/faq-platform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/smallanorak/faq-platform/releases/tag/v0.1.0

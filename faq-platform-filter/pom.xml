@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.faqplatform</groupId>
         <artifactId>faq-platform</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.2.0</version>
     </parent>
 
     <artifactId>faq-platform-filter</artifactId>
