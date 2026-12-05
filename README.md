@@ -912,7 +912,6 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 - 多语言 SDK：目前只有 Java 客户端，Python / Node 按实际接入需求补齐
 - 跨时区租户的日界切分（当前统一按 `Asia/Shanghai` 统计）
 
-
 ## License
 
 [MIT](LICENSE)。商用、闭源二次开发、SaaS 分发都不需要额外授权，只要求随分发保留版权声明与许可副本。
