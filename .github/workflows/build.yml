@@ -100,6 +100,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Smoke check
+      - name: Smoke check (branch build, image loaded locally)
         if: github.ref != 'refs/heads/main'
         run: docker run --rm --entrypoint java ghcr.io/${{ github.repository }}:latest -version
+
+      # main 上 push=true、load=false，本地没有镜像；从 registry 拉回来再验，
+      # 否则「镜像推成功了」和「镜像能启动」之间没有任何人验证过
+      - name: Smoke check (main, pull back from GHCR)
+        if: github.ref == 'refs/heads/main'
+        run: |
+          docker pull ghcr.io/${{ github.repository }}:${{ github.sha }}
+          docker run --rm --entrypoint java ghcr.io/${{ github.repository }}:${{ github.sha }} -version
