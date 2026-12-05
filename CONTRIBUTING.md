@@ -27,7 +27,7 @@ export FAQ_IT_JDBC_URL='jdbc:mysql://127.0.0.1:3306/faq_platform_it?...'
 mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.failIfNoSpecifiedTests=false
 ```
 
-两者都没有时集成测试会整类跳过，不会让 `mvn test` 变红——这是刻意设计，本地开发和 CI 用同一套命令。
+两者都没有时集成测试整类跳过，`mvn test` 仍然通过；本地开发与 CI 使用同一套命令。
 
 ## 分支与提交
 

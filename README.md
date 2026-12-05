@@ -7,7 +7,7 @@
 
 底层是一个多租户、可插拔的 FAQ 问答中台：不做又一个智能客服页面，也不做 RAG 编排，而是把「问答能力」做成一个能被多个业务系统调用的 HTTP 接口——租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 都按插件叠加。
 
-> **能力边界**：内置召回是字符二元组相似度 + 同义问法精确命中——字面相近的问题可以召回，换一种说法的近义句会落到兜底话术，需要人工维护同义问法补齐。`rerank` 与 `generate` 是插件位，默认关闭，仓库内暂无实现。因此当前版本的准确定位是「字面匹配的 FAQ 检索与治理平台」；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入，编排与降级路径已就绪。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为字符二元组相似度 + 同义问法精确命中——字面相近的问题可以召回，换一种说法的近义句会落到兜底话术，需人工维护同义问法补齐。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 60 秒看到效果
 
@@ -57,34 +57,34 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 ## 模块
 
-| 模块 | 说明 | 当前状态 |
+| 模块 | 说明 | 状态 |
 | --- | --- | --- |
-| `faq-platform-core` | SPI、DTO、租户上下文、错误码、Pipeline、统一返回体与全局异常 | 已完成 |
-| `faq-platform-tenant` | 租户请求头过滤器、隔离策略（行级） | 已完成 |
-| `faq-platform-faq` | FAQ 增删改查、状态流转、同义问法、变更事件 | 已完成 |
-| `faq-platform-filter` | 敏感词过滤插件 | 已完成（包含匹配，词库大时换 DFA） |
-| `faq-platform-plugin/memory-search` | 内存召回（字符二元组相似度） | 已完成 |
-| `faq-platform-plugin/es-search` | Elasticsearch 召回（REST 直连，索引按租户拆分，ES 不可用自动回退内存） | 已完成，默认关闭 |
-| `faq-platform-statistic` | 调用日志、反馈落库、日聚合、审计查询 | 已完成 |
-| `faq-platform-admin` | 租户端 FAQ 管理接口、能力查询、导入导出 | 已完成（含中文 OpenAPI 注解） |
-| `faq-platform-openapi` | 签名校验、问答 / 反馈接口、接入凭据签发与加密 | 已完成 |
-| `faq-platform-server` | 装配、配置、Flyway 迁移、actuator | 已完成 |
-| `ollama-llm` / `bge-embedding` / `rerank` | 生成、向量化、重排插件 | 待实现 |
+| `faq-platform-core` | SPI、DTO、租户上下文、错误码、Pipeline、统一返回体与全局异常 | 内置 |
+| `faq-platform-tenant` | 租户请求头过滤器、隔离策略（行级） | 内置 |
+| `faq-platform-faq` | FAQ 增删改查、状态流转、同义问法、变更事件 | 内置 |
+| `faq-platform-filter` | 敏感词过滤插件 | 内置（包含匹配，词库大时换 DFA） |
+| `faq-platform-plugin/memory-search` | 内存召回（字符二元组相似度） | 内置 |
+| `faq-platform-plugin/es-search` | Elasticsearch 召回（REST 直连，索引按租户拆分，ES 不可用自动回退内存） | 内置，默认关闭 |
+| `faq-platform-statistic` | 调用日志、反馈落库、日聚合、审计查询 | 内置 |
+| `faq-platform-admin` | 租户端 FAQ 管理接口、能力查询、导入导出 | 内置（含中文 OpenAPI 注解） |
+| `faq-platform-openapi` | 签名校验、问答 / 反馈接口、接入凭据签发与加密 | 内置 |
+| `faq-platform-server` | 装配、配置、Flyway 迁移、actuator | 内置 |
+| `ollama-llm` / `bge-embedding` / `rerank` | 生成、向量化、重排插件 | 未提供实现 |
 
 ## 运行模式与能力
 
-没有 `faq.mode` 开关（早期三档配置从未被读取，已删除）。**实例能力由「装配了哪些插件」+「pipeline 步骤开关」共同决定**，不再靠一份声明式的档位承诺。
+**实例能力由「装配了哪些插件」与「pipeline 步骤开关」共同决定**，运行时以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
-| 能力 | 来源 | 当前状态 |
+| 能力 | 来源 | 状态 |
 | --- | --- | --- |
 | 召回（recall） | `SearchPlugin` 实现，内置 `memory`，可选 `es` | 可用 |
 | 内容过滤（filters） | `FilterPlugin` 实现，内置 `sensitive-word` | 可用（`pipeline.steps.filter`） |
 | 统计（statistics） | 调用日志、反馈落库、日聚合 | 可用 |
-| 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已注册、Pipeline 未消费，`embedding=false` |
+| 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已定义，Pipeline 未使用（`embedding=false`） |
 | 重排（rerank） | `RerankPlugin` 实现 | 未装配，`rerank=false` |
 | 生成（generate） | `LlmPlugin` 实现 | 未装配，`generate=false` |
 
-启动后直接问实例自己：
+启动后可通过能力接口确认运行时配置：
 
 ```bash
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
@@ -93,7 +93,7 @@ curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-a
 #  "buildVersion":"0.2.1"}
 ```
 
-接入方判断「能不能做 RAG」不用猜文档，读这个接口即可；插件清单里带 `(disabled)` 后缀表示已装配但被开关关闭。
+插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
 
 ## 快速开始
 
@@ -149,9 +149,9 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 
 用法：点右上角 **Authorize**，按分组填对应令牌（本地默认 `local-admin-token` / `local-platform-token`），之后该组所有接口自动带上请求头；页面刷新不丢。每个请求会显示服务端耗时。
 
-两点限制要知道：
+使用限制：
 
-- 开放接口的 `X-Signature` 是 HMAC 签名，在页面上手算不现实，**联调用 `scripts/qa-demo.ps1` 或 `docs/接入指南-外部系统.md` 里的三语言示例**，Swagger 只用来看结构。
+- 开放接口的 `X-Signature` 是 HMAC 签名，无法在页面上手工计算，**联调请用 `scripts/qa-demo.ps1` 或 `docs/接入指南-外部系统.md` 中的三语言示例**。
 - 文档地址随 `springdoc.api-docs.enabled` 开关控制，生产环境建议关掉。
 
 对应的 OpenAPI 规范文件：`/v3/api-docs/{admin-租户管理|platform-平台治理|openapi-外部接入}`，可直接喂给 `openapi-typescript` 或各类 SDK 生成器。
@@ -182,14 +182,14 @@ http://localhost:8080/admin.html
 - **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存
 - **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
 - **租户用量**：按租户看窗口内调用量、命中率、兜底与拦截次数、平均耗时、FAQ 存量；一次 `GET /api/v1/platform/usage?days=N` 拿全
-- **键盘可达性**：页签是 `role="tab"` + `aria-selected`，弹窗是 `role="dialog" aria-modal`（打开即聚焦、Tab 在框内循环、Esc 关闭、关闭后焦点还原），提示条带 `aria-live`。过安全评审时这一项会被问
+- **键盘可达性**：页签是 `role="tab"` + `aria-selected`，弹窗是 `role="dialog" aria-modal`（打开即聚焦、Tab 在框内循环、Esc 关闭、关闭后焦点还原），提示条带 `aria-live`
 
-设计上有意保留的边界：
+功能边界：
 
 - **关键词走子串匹配**：`keyword` 同时匹配问题与答案，用 `LIKE '%x%'`，用不上索引，适合单租户千级 FAQ；上万级要换全文索引或搜索引擎插件。用户输入里的 `%`、`_` 按字面处理（转义符用 `!`，避免反斜杠在 MySQL 与 H2 语义不一致）。
 - **导入是贴 CSV 文本**：不走文件选择器，避免再引一个上传接口；导出的文件可以直接贴回去。
 - **无权限细分**：两个令牌都填就能看到两个菜单，没做角色互斥。真要分权得先有账号体系。
-- **页面本身不鉴权**：`/admin.html` 是公开静态资源，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404（页面仍在 jar 里，不占额外产物），也可以放在内网或网关后面。
+- **页面本身不鉴权**：`/admin.html` 是公开静态资源，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
 
 三张实拍（1440 宽，默认演示数据）：
 
@@ -385,11 +385,11 @@ curl -X POST "http://localhost:8080/api/v1/tenant/faq/import?dryRun=true" \
 
 CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`tags`/`synonyms` 用 `|` 分隔，已存在的问题按内容更新（不改状态），单行失败不影响其他行，错误按行号返回。
 
-导入语义有三条是刻意这么设计的：
+导入语义：
 
-1. **逐行独立事务**：整批不包在一个大事务里。5000 行中途失败时，前面的行已经真实入库——报告说你导成功了 3200 行，库里就正好是 3200 行。查重改为导入前**一次批量预取**该租户的问题指纹（`FaqService.idsByQuestion`），把原来的 N 次 `findIdByQuestion` 压成 1 次；写入仍是逐行走 `FaqService`，保留审计、事件与索引刷新。再往下要提速就得绕开 service 自写 `addBatch`，代价是丢掉这些副作用，因此保留逐行写入（4 行数据实测 28–44ms）。
-2. **写入前配额预检**：先算「本批新增条数 + 现有条数」是否超 `max_faq`，超了在**第一行落库之前**就返回 `TENANT429`，不会出现"导到一半才发现配额不够"的半截数据。
-3. **`dryRun` 默认 true**：只解析与校验，不写库；要真导必须显式 `?dryRun=false`。
+1. **逐行独立事务**：每行单独提交，中途失败不影响已成功的行，导入报告的成功行数即库中实际行数。查重在导入前批量预取该租户的问题指纹，写入仍经 `FaqService`，保留审计、事件与索引刷新。
+2. **写入前配额预检**：先计算「本批新增条数 + 现有条数」是否超过 `max_faq`，超限在第一行落库前返回 `TENANT429`，不产生部分数据。
+3. **`dryRun` 默认 true**：只解析与校验，不写库；要实际导入需显式传 `?dryRun=false`。
 
 导入收尾会写一条 `FAQ_IMPORT` 审计（成功/失败行数），逐行操作本身不再单独刷审计，避免 5000 行把审计表写爆。
 
@@ -399,11 +399,11 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 `FAQ_CREATE`、`FAQ_CREATE_PUBLISHED`、`FAQ_UPDATE`、`FAQ_PUBLISH`、`FAQ_OFFLINE`、`FAQ_SUBMIT`、`FAQ_REJECT`、`FAQ_ROLLBACK`、`FAQ_DELETE`、`FAQ_IMPORT`、`FAQ_BATCH_STATUS`、`FAQ_BATCH_TAG`、`FAQ_TAG_UPDATE`、`CATEGORY_CREATE`、`CATEGORY_UPDATE`、`CATEGORY_DELETE`、`APP_CREATE`、`APP_UPDATE`、`APP_DELETE`、`TOKEN_CREATE`、`TOKEN_UPDATE`、`TOKEN_DELETE`、`WEBHOOK_CREATE`、`WEBHOOK_UPDATE`、`WEBHOOK_DELETE`、`WEBHOOK_RETRY`、`PHRASE_CREATE`、`PHRASE_UPDATE`、`PHRASE_DELETE`、`PHRASE_TEMPLATE_APPLY`、`PLATFORM_VIEW_FAQ`
 
-`PLATFORM_VIEW_FAQ` 只在平台端调 `/api/v1/platform/tenant/{tenantId}/faq` 时写入——平台能看租户内容这件事本身要留痕，否则「只读」就成了一条没人知道的旁路。
+`PLATFORM_VIEW_FAQ` 在平台端调用 `/api/v1/platform/tenant/{tenantId}/faq` 时写入，平台端读取租户内容同样留痕。
 
 ### WebHook 回调
 
-业务系统不必轮询——订阅后平台把变更推过去。设计上有三条硬约束：
+业务系统订阅后由平台推送变更，无需轮询。投递机制有三条约束：
 
 1. **不在业务事务里发 HTTP**。事件先按订阅落 `webhook_delivery` 的 `PENDING` 行，业务事务提交后 `WebhookDeliveryJob` 再扫表投递（每 15s 一轮、单轮 20 条）。下游挂了、慢了、超时了都拖不住审核和提问，事件也不会因为事务回滚而误发（`@TransactionalEventListener(AFTER_COMMIT)`）。
 2. **重试是有上限的退避**。失败后 `attempts+1`，按 30s / 2m / 10m / 1h / 6h 退避，累计 5 次仍失败置 `FAILED` 并留 `lastError`。`PENDING` 表示还在队列里，不是丢了。
@@ -418,7 +418,7 @@ CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`
 
 `data` 按事件不同：FAQ 类是 `{faqId, changeType}`，反馈类是 `{traceId, appId, faqId, useful, remark}`。`X-FAQ-Delivery` 是投递记录 ID，重试时不变，对方可以据此做幂等。
 
-失败记录不必等退避走完、也不必手工改库：管理台「WebHook」→「投递记录」里对非 `SUCCESS` 的行点「重投 / 立即重试」，或直接调 `POST /{id}/deliveries/{deliveryId}/retry`。它只把记录重置成待投递，HTTP 由下一轮扫描发出——重投是运维动作，不该让管理端请求线程卡在下游超时上。注意重投复用原 `X-FAQ-Delivery`，所以对方按这个头做过幂等的话，重投会被识别为同一条事件而不是新事件。
+失败记录不必等退避走完、也不必手工改库：管理台「WebHook」→「投递记录」里对非 `SUCCESS` 的行点「重投 / 立即重试」，或直接调 `POST /{id}/deliveries/{deliveryId}/retry`。重投仅把记录重置为待投递，HTTP 由下一轮扫描执行，管理端请求不等待下游响应。注意重投复用原 `X-FAQ-Delivery`，所以对方按这个头做过幂等的话，重投会被识别为同一条事件而不是新事件。
 
 ```bash
 # 先建订阅，再点一次测试，确认网络与签名都对
@@ -434,7 +434,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 
 ### 常用语（场景话术）
 
-「没命中 FAQ 时回一句什么」以前只能改配置 `faq.pipeline.fallback-answer`：全局一条、所有租户共用、改完还要重启。V14 起按租户入库，管理台「常用语」页签可直接维护。
+未命中 FAQ 时的兜底话术按租户维护，可在管理台「常用语」页签直接编辑，修改后立即生效，无需重启。配置项 `faq.pipeline.fallback-answer` 作为库中取不到话术时的回落值。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -446,15 +446,15 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | GET | `/api/v1/tenant/phrase/templates` | 通用模板预览（四场景各一条，不落库） |
 | POST | `/api/v1/tenant/phrase/templates/apply` | 一键套用模板 |
 
-**通用模板**：四个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则只有一条：**该场景一条未删记录都没有才创建**——已有记录（哪怕停用、哪怕被改过）一律跳过，所以它不会覆盖你自己写的文案，重复点也不会造重复数据。返回 `{"created":3,"skippedScenes":["FALLBACK"]}`。
+**通用模板**：四个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则：**该场景没有任何未删除记录时才创建**。已有记录（包括停用或被修改过的）一律跳过，重复执行不会产生重复数据。返回 `{"created":3,"skippedScenes":["FALLBACK"]}`。
 
-模板只解决"从零开始不知道写什么"，不解决"新租户自动拥有话术"：开通租户时不会自动插数据，需要管理员点一次（或调一次 `apply`）。
+模板仅在该场景为空时写入记录，开通租户时不会自动插入话术，需要管理员主动套用一次。
 
-场景枚举四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）。其中**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余三个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会自动把它们拼进答案，开放接口这一版也没有暴露。
+场景枚举四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）。其中**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余三个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会将这些场景拼入答案，开放接口也不提供。
 
-**同一租户同一场景最多一条启用**，由业务层校验——软删加启停的组合没法用一个唯一索引表达，这种约束写进 DDL 只能靠生成列之类的技巧，不值得。再启用一条会返回 400 并提示"该场景已有启用的话术，请先停用再启用本条"。
+**同一租户同一场景最多一条启用**，由业务层校验，数据库不设唯一索引。再启用一条会返回 400，提示先停用已启用的话术。
 
-兜底话术每次问答都要读，因此按租户做了 **30 秒 TTL 缓存**，任何写操作清掉本租户缓存。多实例下其他实例最多滞后一个 TTL，这是已知限制：要强一致得接 Redis 广播，或者把 `TenantPhraseService.DEFAULT_CACHE_TTL_MS` 改小（改成 0 等于不走缓存、每次问答都查一次库）。
+兜底话术按租户做 **30 秒 TTL 缓存**，写操作会清除本租户缓存。多实例部署时其他实例最多滞后一个 TTL；需要即时一致可接入 Redis 广播，或调小 `TenantPhraseService.DEFAULT_CACHE_TTL_MS`（设为 0 表示不使用缓存）。
 
 ## 平台端接口（跨租户治理）
 
@@ -482,7 +482,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | POST | `/api/v1/platform/token/{id}/rotate` | 轮换，返回新明文，旧令牌立即失效 |
 | DELETE | `/api/v1/platform/token/{id}` | 软删 |
 
-防呆：**不允许停用或吊销最后一个启用中的 `TENANT_ADMIN`**（400 明确提示），避免把管理台锁死；`READONLY` 令牌不参与该判断。恢复路径是把软删的同名令牌重新建出来——启动时 `seed()` 会复活该行并写入新的摘要。
+防呆：**不允许停用或吊销最后一个启用中的 `TENANT_ADMIN`**（400 明确提示），避免把管理台锁死；`READONLY` 令牌不参与该判断。恢复方式是用同名令牌重新创建：启动时 `seed()` 会重建该行并写入新的摘要。
 
 **跨租户用量视图**
 
@@ -510,7 +510,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 
 **跨租户排障（按 traceId 反查）**
 
-客户报障时手里只有一串 traceId（前端提示文案或浏览器控制台里那个）。聚合数字回答不了「这一次到底发生了什么」，所以给了按 traceId 取单条明细的通道：
+按 traceId 可查询单次调用明细，用于定位具体一次问答的执行情况：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -520,18 +520,18 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 
 **平台只读查看租户内容**
 
-平台运营以前只能看到「这个租户有 8 条 FAQ」这类数字，内容本身看不到，排查「客户说某条答案不对」时只能让对方截图。现在可以只读查看，但只给了看：
+平台端可只读查看指定租户的 FAQ 内容，用于核对具体条目：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/platform/tenant/{tenantId}/faq?page=1&size=20&status=PUBLISHED&keyword=密码` | 该租户的 FAQ 分页，参数与租户侧列表一致；不需要该租户的任何令牌 |
 | GET | `/api/v1/platform/tenant/{tenantId}/faq/{id}` | 单条详情，含 `submittedBy/submittedAt/publishedBy/publishedAt` 留痕 |
 
-三条边界是明确的：
+权限边界：
 
-1. **只读**。这两个接口所在 Controller 没有任何写方法，平台不能替客户改内容——那是一条不该存在的权限。
-2. **不是 impersonation**。不签发临时租户令牌、不把请求伪装成租户操作，只在响应里带上 `tenantId`；审计 `operator` 仍是平台令牌的 `name`。
-3. **留痕**。每次查询都写一条 `PLATFORM_VIEW_FAQ` 审计（列表记 `faq:*` 与查询条件，详情记 `faq:{id}`），事后能查出谁在什么时候看了哪个租户的什么。
+1. **只读**。相关接口不提供写操作，平台端不能修改租户内容。
+2. **不代租户操作**。不签发临时租户令牌，响应中带 `tenantId`；审计里的 `operator` 记录平台令牌的 `name`。
+3. **留痕**。每次查询写入一条 `PLATFORM_VIEW_FAQ` 审计（列表记 `faq:*` 与查询条件，详情记 `faq:{id}`）。
 
 
 ```bash
@@ -540,9 +540,9 @@ curl -X POST http://localhost:8080/api/v1/platform/app \
   -d '{"appId":"crm-portal","tenantId":1,"name":"CRM 门户","secret":"crm-portal-secret-2026","maxQps":30}'
 ```
 
-凭据解析规则：**表优先、配置文件兜底**。表里存在的 appId 以表为准（停用后不会被 yml 里的同名应用复活），表里查不到才读 `faq.openapi.apps`。命中结果缓存 `faq.openapi.credential-cache-ttl`（默认 60s），停用/轮换的最长生效延迟就是这个值，平台端写操作会立即失效本实例缓存。
+凭据解析规则：**表优先、配置文件兜底**。表中存在的 appId 以表为准（停用状态不会被配置文件覆盖），表中查不到才读 `faq.openapi.apps`。命中结果缓存 `faq.openapi.credential-cache-ttl`（默认 60s），停用/轮换的最长生效延迟就是这个值，平台端写操作会立即失效本实例缓存。
 
-**配额与到期**：限流配额优先级是「应用 `max_qps` → 租户 `max_qps` → `faq.openapi.default-qps`」，应用级为 0 表示不覆盖，所以历史数据行为不变；响应头 `X-RateLimit-Limit` 回显的是实际生效的配额。`expires_at` 到期后该 appId 直接按不可用处理（401，不回落配置文件），缓存条目也不会被"续命"过期时间之外。
+**配额与到期**：限流配额优先级是「应用 `max_qps` → 租户 `max_qps` → `faq.openapi.default-qps`」，应用级为 0 表示不覆盖；响应头 `X-RateLimit-Limit` 回显实际生效的配额。`expires_at` 到期后该 appId 按不可用处理（401，不回落配置文件），缓存条目不会超出过期时间继续生效。
 
 > **外部系统怎么接**：见 [`docs/接入指南-外部系统.md`](docs/接入指南-外部系统.md)（租户归属决策、三种语言的签名示例、错误矩阵、重试与限流、上线检查清单）。
 
@@ -552,11 +552,11 @@ curl -X POST http://localhost:8080/api/v1/platform/app \
 curl http://localhost:8080/api/v1/platform/tenant -H "X-Platform-Token: local-platform-token"
 ```
 
-> **凭据在线轮换已支持**：`PUT /api/v1/platform/app/{appId}` 传新 `secret` 即完成轮换，旧密钥在下一次缓存过期（或调用 `invalidate` 后）失效。V7 之前的库内明文密钥会在下次轮换时转成密文，`tenant_app.app_secret` 列保留但不再写入。
+> **凭据在线轮换**：`PUT /api/v1/platform/app/{appId}` 传新 `secret` 即完成轮换，旧密钥在下一次缓存过期（或调用 `invalidate` 后）失效。库内密钥以 AES-256-GCM 密文存储。
 
 ## 接口契约
 
-OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带中文 `@Tag`、69 个方法全部带 `@Operation(summary)`，接入方看 Swagger 即可，不必对着代码猜。三种鉴权怎么填见上文「接口文档（Swagger UI）」。
+OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带中文 `@Tag`、69 个方法全部带 `@Operation(summary)`，接入方可直接参考 Swagger 文档。三种鉴权怎么填见上文「接口文档（Swagger UI）」。
 
 - Swagger UI：`http://localhost:8080/swagger-ui.html`
 - 分组 JSON：`/v3/api-docs/admin-租户管理`、`/v3/api-docs/platform-平台治理`、`/v3/api-docs/openapi-外部接入`
@@ -588,8 +588,8 @@ OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带�
 | `TENANT429` | 429 | 租户配额已用尽 | FAQ 条数达 `max_faq`（导入会在写入前预检并失败） |
 | `RATE429` | 429 | 请求过于频繁 | 超 `max_qps` |
 | `PAYLOAD413` | 413 | 请求体超过 1MB | 验签之前拦截 |
-| `PLUGIN503` | 503 | 插件不可用 | 预留状态码，当前无抛出点：没有可用召回插件时按兜底回答，不报错 |
-| `SYS500` | 500 | 系统异常 | 只有真正未预期异常才出现 |
+| `PLUGIN503` | 503 | 插件不可用 | 保留状态码；没有可用召回插件时按兜底回答，正常流程不会返回 |
+| `SYS500` | 500 | 系统异常 | 未预期异常时返回 |
 
 
 
@@ -606,7 +606,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-自动化测试共 **373 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过，不会让只有 JDK 的环境误报失败。覆盖率按 JaCoCo 聚合口径：**行 80.3%、分支 64.6%**，各模块明细见「质量门禁」。
+自动化测试共 **373 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.3%、分支 64.6%**，各模块明细见下文。
 
 覆盖范围按能力划分：
 
@@ -639,7 +639,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 | openapi | 82.5% | 66.8% |
 | server（单模块口径，不进聚合） | 60.4% | 28.8% |
 
-门禁绑在 `verify` 上：行 **55%**、分支 **45%**，按当前实测值下浮两个百分点设定，用于防止覆盖率回退。server 模块只包含启动与装配代码，`check` 单独跳过（聚合报告仍包含其数据）。低于阈值时构建失败并打印 `Rule violated`。
+门禁绑在 `verify` 上：行 **55%**、分支 **45%**，按当前基线低两个百分点设定，用于防止覆盖率回退。server 模块只包含启动与装配代码，`check` 单独跳过（聚合报告仍包含其数据）。低于阈值时构建失败并打印 `Rule violated`。
 
 覆盖率较低的三个模块是 `admin`（65.7% 行 / 50.0% 分支）、`es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）与 `server`（60.4%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
 
@@ -655,31 +655,31 @@ mvn -Pqa spotless:apply    # 自动格式化
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
-- 多实例能力（Redis nonce、共享限流、索引失效广播）由单测覆盖，`docker-compose-cluster.yml` 未做端到端验证；单容器运行已实测（非 root、healthy、`/actuator/prometheus` 可抓）。
-- 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚会生成一个新版本而不是移动指针。
+- 多实例能力（Redis nonce、共享限流、索引失效广播）由单测覆盖，`docker-compose-cluster.yml` 尚未端到端验证；单容器运行已验证（非 root、healthy、`/actuator/prometheus` 可抓）。
+- 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚生成新版本，不回退版本指针。
 - 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。任务漏跑或历史数据晚到时，用 `POST /api/v1/tenant/stat/aggregate?from=&to=` 手动补算。
-- 问答埋点改为异步写库（线程池 `qaEventListener`，核心 2 / 上限 4 / 队列 2000）：正常停机有 5s 排空，但 `kill -9` 或数据库长时间不可用时队列里未执行的事件会丢（队列满只 `WARN` 丢弃，绝不阻塞问答）。需要「一条都不能丢」的租户应改为 MQ 投递。
-- 索引失效广播的消息格式已带 faqId，滚动发布时新旧实例混跑会解析失败——旧实例按整租户失效处理（安全降级，只多一次重建），新实例收到旧格式消息时同样整体失效。建议同版本一起发布。
+- 问答埋点异步写库（线程池 `qaEventListener`，核心 2 / 上限 4 / 队列 2000）：正常停机有 5s 排空；`kill -9` 或数据库长时间不可用时，队列中未执行的事件会丢失（队列满时丢弃并记录 `WARN`，不阻塞问答）。对事件完整性有严格要求的场景应接入 MQ。
+- 索引失效广播的消息带 `faqId`。滚动发布期间新旧实例混跑时，无法解析的消息按整租户失效处理（安全降级，仅多一次重建），建议同版本发布。
 - `spring.data.redis.lettuce.pool` 未配置：classpath 没有 `commons-pool2`，Lettuce 默认使用共享单连接（Netty 异步复用），普通 QPS 下无需连接池；确有需要时再引入 `commons-pool2` 并显式开启。
-- 开放接口请求体上限固定 **1MB**（`CachedBodyRequestWrapper.MAX_BODY_BYTES`），超限在验签之前直接返回 `413 PAYLOAD413`。问答请求远小于该值；如确有更大的批量接口，另开路径而不是放大这个上限。
-- 被安全策略拦截的提问（`source=REJECTED`）在 `qa_call_log.question` 中记为 `[已拦截] 长度=N`，不保存原文。因此历史数据中早期那批拦截记录的原文仍存在，如需清理需手工处理；`topMissed` 统计不受影响（只统计兜底问题）。
-- 签名协议为六段（`appId\nmethod\npath\ntimestamp\nnonce\nbody`），旧五段签名直接拒绝。当前无第三方接入，未做双签过渡；若日后已有外部调用方，再按 `X-Signature-Version` 之类的头做灰度。
-- `traceId` 从 32 位十六进制 UUID 改为 18–19 位十进制雪花 ID（字段类型仍是字符串，契约不变）。若有外部系统按"32 位长度"校验 traceId，需要放宽。雪花节点号由 `FAQ_INSTANCE_ID` 决定，多实例必须配置不同的数字，否则同一毫秒内可能生成重复 ID。
+- 开放接口请求体上限固定 **1MB**（`CachedBodyRequestWrapper.MAX_BODY_BYTES`），超限在验签之前直接返回 `413 PAYLOAD413`。问答请求远小于该值；更大的批量场景应另开接口。
+- 被安全策略拦截的提问（`source=REJECTED`）在 `qa_call_log.question` 中记为 `[已拦截] 长度=N`，不保存原文。库中已存在的拦截记录仍含原文，如需清理需手工处理；`topMissed` 统计不受影响。
+- 签名协议为六段（`appId\nmethod\npath\ntimestamp\nnonce\nbody`），五段签名直接拒绝。协议变更新旧并存时需按 `X-Signature-Version` 一类的方式过渡，当前不提供双签兼容。
+- `traceId` 为 18–19 位十进制雪花 ID，字段类型为字符串。外部系统不应按固定长度校验。雪花节点号由 `FAQ_INSTANCE_ID` 决定，多实例必须配置不同值，否则同一毫秒内可能生成重复 ID。
 - **单一时区**：统计的「今天」按 JVM 时区、日聚合按 DB 会话时区（连接串固定 `serverTimezone=Asia/Shanghai`）计算，不按租户所在地。跨时区租户看到的「今日」是北京时间今日；要按租户本地日界切分，得给 `tenant` 加时区字段并改聚合分组键，属独立改造。部署时务必让 JVM 时区与 DB 会话时区一致，否则聚合行会落到错误日期。
-- 审计 `operator` 从「请求头 `X-App-Id`」改为「令牌配置的 `name`」。这是安全修正（请求头可伪造），但历史审计记录仍是旧口径，按 operator 过滤时要意识到这个断点。
-- 导入查重已改为一次批量预取，写入仍逐行走 `FaqService`（保留审计、事件与索引刷新）；再提速需要绕开 service 做 `addBatch`，会丢失这些副作用，因此暂不提供。
-- 平台端可启停租户、改配额、失效缓存，并签发 / 轮换 / 停用接入凭据；但**多实例下缓存的失效只作用于收到请求的那台实例**，其余实例要等 `credential-cache-ttl` / `cache-ttl`（默认 60s）。需要秒级全局生效需要引入广播（与索引失效同一套 Redis pub/sub），当前尚未实现。
+- 审计 `operator` 取令牌配置的 `name`，不读取请求头。历史审计记录可能使用旧口径，按 operator 过滤时需注意。
+- 导入查重采用批量预取，写入仍经 `FaqService`，保留审计、事件与索引刷新；不提供绕过 service 的批量写入。
+- 平台端可启停租户、改配额、失效缓存，并签发 / 轮换 / 停用接入凭据；但**多实例下缓存的失效只作用于收到请求的那台实例**，其余实例要等 `credential-cache-ttl` / `cache-ttl`（默认 60s）。需要秒级全局生效需接入广播（与索引失效同一套 Redis pub/sub）。
 - 跨租户审计检索是**过滤 + 分页**，不提供聚合看板：平台端 `/api/v1/platform/audit` 走 `audit_log` 索引扫描，没有按操作人 / 动作的预聚合。审计表随写操作线性增长，数据量大时应定期归档或接入 ELK，不适合作为分析库使用。
 - 应用级 QPS 是**每实例**的秒级固定窗口（`memory` 用进程内计数、`redis` 用共享计数），多实例 `memory` 模式下实际总配额 = 单实例配额 × 实例数；`redis` 模式才是全局配额。
-- 幂等键是**减少重复计算**的尽力语义，不是严格 exactly-once：进程在「已抢位、结果还没回填」之间被 `kill -9` 或崩溃，占位会留到 `idempotency-ttl`（默认 24h）过期，这期间同键只能拿到 409 或换键重试。真正要强一致得把幂等表与业务结果放进同一个事务，当前为「不重复跑一遍 LLM」这个主要收益做了取舍。`/qa/ask` 与 `/qa/feedback` 都支持幂等，键空间按 `appId:endpoint:key` 隔离；但幂等只管「同一个键不重复处理」，不同键提交同一条反馈仍会各记一次。
-- 主密钥灰度只支持「当前 + 上一把」两把，不是无限多代：连续轮换两次后，最早那把密钥加密的残留密文就解不开了，会以「密文损坏」暴露出来。轮换节奏要控制在一轮灰度内把所有密文 `PUT` 重写完毕。
+- 幂等键为**减少重复计算**的尽力语义，不保证 exactly-once：进程在「已占位、结果未回填」之间被 `kill -9` 或崩溃时，占位会保留到 `idempotency-ttl`（默认 24h）过期，期间同键返回 409 或需换键重试。`/qa/ask` 与 `/qa/feedback` 都支持幂等，键空间按 `appId:endpoint:key` 隔离；不同键提交同一条反馈仍会各记一次。
+- 主密钥灰度仅支持「当前 + 上一把」两把：连续轮换两次后，最早密钥加密的残留密文将无法解密并以「密文损坏」返回。轮换需在一轮灰度内完成全部密文重写。
 - `memory` 模式的幂等表在进程内，重启即清空（用户在重启后同键重试会被重新处理一次）；多实例必须 `store=redis`，否则同一键打到不同节点会各算一次。
 
 ## 配置要点
 
 ```yaml
 faq:
-  # 没有 mode 开关：能力 = 已装配插件 + pipeline.steps 开关，运行时可查 /api/v1/tenant/capabilities
+  # 能力由已装配插件与 pipeline.steps 开关决定，运行时可查 /api/v1/tenant/capabilities
   # 版本号：默认留空 → 读构建期生成的 META-INF/build-info.properties，回显 version@构建时间；
   # 留空还读不到才回 dev。容器打灰度标签时用 FAQ_BUILD_VERSION 覆盖
   build-version: ${FAQ_BUILD_VERSION:}
@@ -697,7 +697,7 @@ faq:
     tokens:
       - name: local-platform
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
-  pipeline:                      # 召回效果的主旋钮，私有化现场不改包即可调
+  pipeline:                      # 召回参数，可在不重新打包的情况下调整
     default-top-k: ${FAQ_PIPELINE_TOP_K:5}
     default-threshold: ${FAQ_PIPELINE_THRESHOLD:0.55}   # 命中阈值，低于则兜底或走生成
     recall-factor: ${FAQ_PIPELINE_RECALL_FACTOR:3}      # 开启 rerank 时召回池放大倍数
@@ -784,7 +784,7 @@ faq:
 
 ## 备份与回滚
 
-Flyway 只会向前迁移，`V12` 在客户生产上跑错就只能手工修库。`scripts/` 下两个脚本把「升级前留一份」变成一条命令：
+Flyway 只向前迁移，升级出错后需要手工修库。`scripts/` 下的备份与回滚脚本：
 
 ```powershell
 # 备份：产出 .sql + .sha256 + .meta.json（含 flyway 版本、表数、操作人、机器名），按 -Keep 清理同名旧备份
@@ -795,14 +795,14 @@ Flyway 只会向前迁移，`V12` 在客户生产上跑错就只能手工修库�
 .\scripts\restore.ps1 -File .\backups\faq_platform-20261204-165529.sql -User faq -Password faq123456 -Force
 ```
 
-几个刻意的选择：
+实现要点：
 
 - 密码走 `MYSQL_PWD` 环境变量，不进命令行（否则会留在进程列表和 PowerShell 历史里）。
 - 用 `Start-Process -RedirectStandardOutput` 直写文件，不经过 PowerShell 管道——管道会把 `mysqldump` 的输出按默认编码破坏，中文数据回灌时报语法错。
-- `mysqldump` 带 `--single-transaction --quick --routines --triggers --events --hex-blob`，并对 5.7 早期版本预留 `-NoTablespaces:$false`（默认带 `--no-tablespaces`，避免 `PROCESS` 权限报错）。
+- `mysqldump` 带 `--single-transaction --quick --routines --triggers --events --hex-blob`，并对 MySQL 5.7 旧版本预留 `-NoTablespaces:$false`（默认带 `--no-tablespaces`，避免 `PROCESS` 权限报错）。
 - 恢复**不带 `--databases`**，目标库必须已存在：宁可失败，也不要因为脚本里写错库名把别的库灌掉。
 
-本机实测：13 张表 / V12 / 0.08MB / 1s 完成备份；`-Force` 回灌后 13→13 表、V12→V12。回灌会覆盖现有数据，**执行前先停应用**，否则连接池里的旧连接会继续写。
+回灌会覆盖现有数据，**执行前先停应用**，否则连接池中的旧连接会继续写入。
 
 ## 多实例部署
 
@@ -816,14 +816,14 @@ curl http://localhost:8080/actuator/health
 
 四个必须同时满足的条件：
 
-1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则两台实例各算各的，重放和超限都能绕过。
+1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则各实例独立计数，防重放与限流不生效。
 2. `FAQ_CLUSTER_ENABLED=true`：FAQ 变更提交后，实例通过 `faq:index:invalidate` 频道广播 `instanceId:tenantId:faqId`，其它实例按 faqId 精确替换/移除这一条；只有缺 faqId 的消息才整体失效。不开启则其它实例最长一个缓存周期内仍命中旧内容。
 3. `FAQ_TENANT_CACHE_TTL`：租户信息本地缓存，默认 60s。调低租户停用/禁用的生效延迟，代价是每个实例更多 DB 查询。
 4. `FAQ_INSTANCE_ID`：每个实例配不同的值（建议直接给数字，如 `1`、`2`）。它决定雪花 ID 的节点号（0–1023，数字取模、其它字符串取哈希），也是索引广播里判断"这条消息是不是我自己发的"的依据。不配置时回退为 `主机名-PID`，容器里通常也唯一，但节点号不可预测——两个实例哈希撞到同一个节点号，同一毫秒内可能生成重复 ID。
 
 `memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
-WebHook 投递不需要额外配置即可多实例运行：每次发送前用条件更新把记录从 `PENDING` 抢占成 `SENDING`（`UPDATE ... WHERE id = ? AND status = 'PENDING'`），只有受影响行数为 1 的实例才发 HTTP，其余实例直接跳过。持有者崩溃会留下 `SENDING` 记录，调度任务按 `locked_at` 的租约（`max(60s, 单次超时 × 3)`）把它回收成 `PENDING` 重新排队，不会永久卡死；回收不清零 `attempts`，避免反复崩溃导致无限重试。正在投递中的记录不允许手工重投（返回 `FAQ409S`），否则会和持有者的回写打架。
+WebHook 投递不需要额外配置即可多实例运行：每次发送前用条件更新把记录从 `PENDING` 抢占成 `SENDING`（`UPDATE ... WHERE id = ? AND status = 'PENDING'`），只有受影响行数为 1 的实例才发 HTTP，其余实例直接跳过。持有者崩溃会留下 `SENDING` 记录，调度任务按 `locked_at` 的租约（`max(60s, 单次超时 × 3)`）把它回收成 `PENDING` 重新排队，不会永久卡死；回收不清零 `attempts`，避免反复崩溃导致无限重试。正在投递中的记录不允许手工重投（返回 `FAQ409S`），避免与投递方重复发送。
 
 ## 可观测性
 
@@ -859,29 +859,29 @@ scrape_configs:
 
 ## 性能基线
 
-单机、单接口（`POST /openapi/v1/qa/ask` 全链路）的实测数据、规格档位与成本折算，一起写在 [docs/benchmark.md](docs/benchmark.md)。结论先看规格：
+单机、单接口（`POST /openapi/v1/qa/ask` 全链路）的性能数据、规格档位与成本折算见 [docs/benchmark.md](docs/benchmark.md)。规格档位：
 
-- **最低规格 2C4G**：应用 + MySQL + Redis 同机，覆盖 5,000 条 FAQ、120–160 QPS，这是团队内部使用的推荐下限
+- **最低规格 2C4G**：应用 + MySQL + Redis 同机，覆盖 5,000 条 FAQ、120–160 QPS，为推荐下限
 - **2C2G 只适合演示**：几百条 FAQ，MySQL 与应用的堆抢内存
 - **十万级换 `es-search`**：内存插件的召回是 O(N) 全扫，十万条就掉到 112 QPS / P99 128 ms，加 CPU 救不回来
 
-千级以内三个数字是在 6 核 12 线程参考机上实测的（1,199 QPS / P99 25 ms），2C 一档是按单核实测折算的推算值，文档里逐条标注了哪些是实测、哪些是外推。
+千级以内的数据在 6 核 12 线程参考机上测得（1,199 QPS / P99 25 ms），2C 档位由单核数据折算，文档中逐条标注实测与外推。
 
-复现命令在文档里，`scripts/bench/Bench.java` 零依赖、复用 SDK 的签名实现，压测脚本自己算错签名时测出来的数字没有意义。
+复现命令见文档，`scripts/bench/Bench.java` 零依赖并复用 SDK 的签名实现。
 
 ## 安全基线
 
-- **两套凭据彻底隔离**：`/api/v1/tenant/**` 只认 `X-Admin-Token`，`/api/v1/platform/**` 只认 `X-Platform-Token`。拿平台令牌打租户接口、或拿租户令牌打平台接口，一律 401——不存在"平台令牌顺带能管租户"的越权路径。
-- 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；审计的 `operator` 取自令牌 `name`，请求头 `X-App-Id` 不再参与身份判定（伪造请求头改不了审计记录）。`role: READONLY` 的令牌发任何非 GET 请求返回 403 `ACCESS403`。`faq.admin.enabled=false` 仅供本地调试，启动告警。
+- **两套凭据彻底隔离**：`/api/v1/tenant/**` 只认 `X-Admin-Token`，`/api/v1/platform/**` 只认 `X-Platform-Token`。拿平台令牌打租户接口、或拿租户令牌打平台接口，一律 401。
+- 管理端：令牌绑定租户，缺失或错误 401，跨租户 403；审计的 `operator` 取自令牌 `name`，请求头 `X-App-Id` 不再参与身份判定。`role: READONLY` 的令牌发任何非 GET 请求返回 403 `ACCESS403`。`faq.admin.enabled=false` 仅供本地调试，启动告警。
 - 开放接口：HMAC-SHA256 签名（覆盖 appId / method / path / timestamp / nonce / body）+ 时间戳窗口（默认 300s）+ nonce 防重放 + 限流（应用 `max_qps` → 租户 `max_qps` → 默认值，超限 429）+ 凭据 `expires_at` 到期即拒。
 - 请求体上限 1MB，超限在验签前返回 413，避免超大报文在鉴权前占满堆内存。
 - 被安全策略拦截的提问只记录 `[已拦截] 长度=N`，原文不落库。
-- 实例内标识（traceId、集群实例标识）统一用雪花 ID（41 位时间戳 + 10 位节点 + 12 位序列，十进制 19 位），不再使用 UUID：可排序、可按时间回溯、不含随机性。
+- 实例内标识（traceId、集群实例标识）统一使用雪花 ID（41 位时间戳 + 10 位节点 + 12 位序列，十进制 19 位），可排序、可按时间回溯。
 - 租户校验：不存在 / 已禁用 / 已过期一律拒绝；租户信息本地缓存（`faq.tenant.cache-ttl`，默认 60 秒），停用后最迟该时长生效。
-- **种子数据不含凭据**：V6 迁移已删除历史上那条 `tenant_app` 演示凭据，Flyway 落地后库里查不到任何默认应用密钥。
-- **接入凭据加密入库**：V7 起 appId 与密钥落在 `tenant_app`，密钥用 AES-256-GCM 加密（`v1:` 前缀，随机 IV，带完整性 tag），主密钥 `FAQ_APP_SECRET_KEY` 只存在于部署环境。密文被篡改或主密钥不匹配时该应用直接不可用，不会"解出一段乱码当密钥用"。平台端列表接口只回掩码，密钥明文只在那一次签发响应里出现。
-- **停用不可被配置文件覆盖**：表里设为 `DISABLED` 的 appId，解析时会明确返回不可用，不会回退到 `faq.openapi.apps` 里的同名条目——否则"在平台端停用"会被 yml 悄悄复活。
-- **prod 下默认密钥拒绝启动**：`SecurityBaselineCheck` 在 `prod` / `production` profile 生效，检测到仓库自带的默认令牌/密钥（`local-admin-token` / `local-platform-token` / `demo-secret-please-change`）或空值时直接抛异常让上下文启动失败，并在报错里点名是哪个配置项；不带 prod profile 时只打 WARN。长度不做强制校验——太短的密钥仍能启动，这是刻意的（长度阈值应由部署侧的密钥管理负责，代码里写死容易误伤）。
+- **种子数据不含凭据**：Flyway 迁移完成后，库中不存在任何默认应用密钥。
+- **接入凭据加密入库**：V7 起 appId 与密钥落在 `tenant_app`，密钥用 AES-256-GCM 加密（`v1:` 前缀，随机 IV，带完整性 tag），主密钥 `FAQ_APP_SECRET_KEY` 只存在于部署环境。密文被篡改或主密钥不匹配时该应用直接不可用。平台端列表接口只返回掩码，密钥明文仅在签发响应中出现一次。
+- **停用不可被配置文件覆盖**：表里设为 `DISABLED` 的 appId，解析时会明确返回不可用，不会回退到 `faq.openapi.apps` 中的同名条目。
+- **prod 下默认密钥拒绝启动**：`SecurityBaselineCheck` 在 `prod` / `production` profile 生效，检测到仓库自带的默认令牌/密钥（`local-admin-token` / `local-platform-token` / `demo-secret-please-change`）或空值时直接抛异常让上下文启动失败，并在报错里点名是哪个配置项；不带 prod profile 时只打 WARN。密钥长度不做强制校验，长度要求由部署侧的密钥管理负责。
 
 ```bash
 # 生产启动最少要给这三个值
