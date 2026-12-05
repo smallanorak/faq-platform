@@ -5,13 +5,21 @@
 
 ## [Unreleased]
 
+### Added
+
+- 静态演示页（GitHub Pages）：用 500 条演示 FAQ 在浏览器内回放召回与阈值裁决，算法与 `memory-search` 插件一致，无需部署即可查看命中效果。
+- Release 附件：`faq-platform-quickstart-0.2.1.zip`（服务端 jar、最小配置、启动脚本与 500 条演示数据）与 `docker-compose-ghcr.yml`。
+
 ### Changed
 
+- 管理台补充 1024 / 768 断点：窄屏下页签单行横向滚动、表格横向滚动、弹窗与表单改为单列。
+- 源码注释与 `sdk/faq-client/pom.xml` 改为陈述式，去掉版本对比与自评表述。
 - 依赖补丁升级：Testcontainers `1.20.4` → `1.21.4`、JaCoCo `0.8.12` → `0.8.16`、ArchUnit `1.3.0` → `1.5.1`、Spotless `2.43.0` → `2.46.1`。
 - Dependabot 规则收敛：Maven、GitHub Actions、Docker 三个生态统一排除主版本升级，跨大版本变更转为 issue 跟踪。
 
 ### Docs
 
+- README 新增「适合谁」与「三种角色的第一小时」，补充在线演示入口与快速启动包下载链接。
 - README 新增「测试与质量」章节，用例数与覆盖率按当前构建校准（373 例，行 80.3% / 分支 64.6%）；「已知限制」与「Roadmap」改为陈述式表述。
 - 分支与发布流程、接入指南、benchmark、前端方案、演示部署与部署总览同步修订。
 
