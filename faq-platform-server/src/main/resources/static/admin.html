@@ -1815,7 +1815,7 @@
     summary.textContent = '近 ' + S.todo.days + ' 天共 ' + totalMiss + ' 次未命中，涉及 '
       + missed.length + ' 种问法'
       + (negative.length ? '；另有 ' + negative.length + ' 条负反馈' : '')
-      + '。转成草稿后到「FAQ 管理」补答案、提交审核。';
+      + '。「找相似」先看已有 FAQ 能不能并入同义问法，确实没有才转草稿新建。';
     box.appendChild(summary);
 
     box.appendChild(make('div', 'sec-title', '未命中的问题（按次数排序）'));
@@ -1850,9 +1850,18 @@
         tr.appendChild(make('td', 'mono', m.count));
         tr.appendChild(make('td', 'muted', fmtTime(m.lastAt)));
         var tdAct = make('td');
+        var acts = make('div');
+        acts.style.display = 'flex';
+        acts.style.gap = '6px';
+        // 先问「是不是已经有相近的条目」，没有才新建——否则同一个问题会被反复建成重复 FAQ
+        var btnSim = make('button', 'btn sm', '找相似');
+        btnSim.title = '在同租户已发布的 FAQ 里找最接近的条目，可直接并入同义问法';
+        btnSim.onclick = function () { openSimilar(m.question, btnSim); };
         var btn = make('button', 'btn sm', '转草稿');
         btn.onclick = function () { draftFromMissed(m.question, btn); };
-        tdAct.appendChild(btn);
+        acts.appendChild(btnSim);
+        acts.appendChild(btn);
+        tdAct.appendChild(acts);
         tr.appendChild(tdAct);
         tbody.appendChild(tr);
       });
@@ -1878,6 +1887,104 @@
     } catch (e) {
       btn.disabled = false;
       toast(e.message, 'err');
+    }
+  }
+
+  /**
+   * 未命中问题 → 同租户里最接近的已有 FAQ。
+   * 返回的是候选和分数，不是答案：分数只是排序依据，低分要人工判断，不能直接拿来回答用户。
+   */
+  async function openSimilar(question, btn) {
+    btn.disabled = true;
+    try {
+      var hits = await api('/api/v1/tenant/faq/similar?question=' + encodeURIComponent(question) + '&limit=5');
+      var m = openModal('相似的 FAQ', { size: 'lg' });
+      var tip = make('div', 'muted',
+        '待办问题：' + question + '。下面是召回插件在同一租户里找到的最接近条目，分数是相似度排序依据，不构成「可直接回答」的证明。');
+      tip.style.marginBottom = '12px';
+      m.body.appendChild(tip);
+      if (!hits || !hits.length) {
+        m.body.appendChild(make('div', 'empty', '没有相近的 FAQ，转草稿新建一条更合适'));
+        return;
+      }
+      var table = make('table');
+      var thead = make('thead');
+      var trh = make('tr');
+      ['问题', '相似度', '答案', '操作'].forEach(function (h) { trh.appendChild(make('th', null, h)); });
+      thead.appendChild(trh);
+      table.appendChild(thead);
+      var tbody = make('tbody');
+      hits.forEach(function (h) {
+        var tr = make('tr');
+        var tdQ = make('td');
+        tdQ.appendChild(document.createTextNode('#' + h.faqId + ' ' + h.question));
+        tdQ.title = h.question;
+        tr.appendChild(tdQ);
+
+        var tdScore = make('td', 'mono', scoreText(h.score));
+        tdScore.style.color = h.score >= 0.6 ? '#15803d' : (h.score >= 0.3 ? 'inherit' : '#b91c1c');
+        tr.appendChild(tdScore);
+
+        var tdA = make('td', 'muted');
+        tdA.textContent = h.answerPreview || '—';
+        tdA.title = h.answerPreview || '';
+        tdA.style.maxWidth = '320px';
+        tr.appendChild(tdA);
+
+        var tdAct = make('td');
+        var add = make('button', 'btn sm', '并入同义问法');
+        add.title = '把这条待办问题加进该 FAQ 的同义问法，下次同样问法就能命中';
+        add.onclick = function () { addSynonym(h.faqId, h.question, question, add); };
+        tdAct.appendChild(add);
+        tr.appendChild(tdAct);
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      m.body.appendChild(table);
+    } catch (e) {
+      toast('查找失败：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /** 相似度保留三位小数；四舍五入到 1.000 时显示「几乎一致」比数字更直观 */
+  function scoreText(score) {
+    if (score >= 0.995) return '几乎一致';
+    return (Math.round(score * 1000) / 1000).toFixed(3);
+  }
+
+  /**
+   * 把未命中问题并入已有 FAQ 的同义问法。
+   * 走的是常规编辑接口：读详情 → 追加 → 整体 PUT，避免为这件事再开一个只做追加的接口。
+   */
+  async function addSynonym(faqId, standardQuestion, missQuestion, btn) {
+    btn.disabled = true;
+    try {
+      var doc = await api('/api/v1/tenant/faq/' + faqId);
+      var synonyms = (doc.synonyms || []).slice();
+      if (synonyms.indexOf(missQuestion) >= 0) {
+        toast('该问法已在这条 FAQ 的同义里');
+        return;
+      }
+      synonyms.push(missQuestion);
+      await api('/api/v1/tenant/faq/' + faqId, {
+        method: 'PUT',
+        body: {
+          question: doc.question,
+          answer: doc.answer,
+          answerType: doc.answerType,
+          categoryId: doc.categoryId,
+          tags: doc.tags,
+          synonyms: synonyms,
+          weight: doc.weight
+        }
+      });
+      toast('已加进 #' + faqId + '「' + standardQuestion + '」的同义问法', 'ok');
+      loadTodo();
+    } catch (e) {
+      btn.disabled = false;
+      toast('并入失败：' + e.message, 'err');
     }
   }
 
