@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.3.5</version>
+        <version>3.5.16</version>
         <relativePath/>
     </parent>
 
@@ -44,7 +44,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <springdoc.version>2.6.0</springdoc.version>
+        <springdoc.version>2.10.1</springdoc.version>
         <!-- 仅注解（不引运行时），供各业务模块给 Controller 加 @Tag / @Operation -->
         <swagger-annotations.version>2.2.56</swagger-annotations.version>
         <!-- 集成测试：优先起 Docker 里的 MySQL；没有 Docker 时回落到外部 JDBC（CI service container） -->
