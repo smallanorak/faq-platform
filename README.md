@@ -8,7 +8,7 @@
 
 底层是一个多租户、可插拔的 FAQ 问答中台。它不提供客服工作台，也不做 RAG 编排，对外只暴露 HTTP 问答接口，供多个业务系统调用。租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 按插件叠加。
 
-> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`generate` 已内置 `llm-openai`（OpenAI 兼容，默认关闭），支持基于召回候选改写、多轮上下文与 SSE 流式输出；`rerank`、向量召回与文档解析仍是扩展位。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 先看到效果
 
@@ -49,9 +49,9 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 **不适合**
 
-- 要从零做 RAG：仓库内没有文档解析、切分、向量化与 LLM 编排，`rerank` / `generate` / `embedding` 只有扩展位
+- 要从零做 RAG：仓库内没有文档解析、切分与向量化，`embedding` / `rerank` 只有扩展位，`generate` 也只能基于已有 FAQ 候选改写，不能从文档生成知识
 - 需要成品客服工作台或多渠道接入：管理台用于维护 FAQ，不是坐席工作台
-- 主要诉求是大模型回答开放问题：字面召回命中不了的问题会落到兜底话术，需要维护同义问法
+- 主要诉求是回答开放式问题：召回仍是字面相似度，模型只在候选基础上改写；候选为空时 `faq-first` 策略直接兜底，`hybrid` 可放开但缺知识来源支撑，实际效果取决于同义问法的维护密度
 
 以上三类需求选 Dify、RAGFlow、FastGPT 更合适。本项目的范围是已有 FAQ 的治理与接入，不做文档解析与模型编排。
 
@@ -110,7 +110,8 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | `faq-platform-admin` | 租户端 FAQ 管理接口、能力查询、导入导出 | 内置（含中文 OpenAPI 注解） |
 | `faq-platform-openapi` | 签名校验、问答 / 反馈接口、接入凭据签发与加密 | 内置 |
 | `faq-platform-server` | 装配、配置、Flyway 迁移、actuator | 内置 |
-| `ollama-llm` / `bge-embedding` / `rerank` | 生成、向量化、重排插件 | 未提供实现 |
+| `faq-platform-plugin/llm-openai` | 生成（OpenAI 兼容协议，SSE 流式，失败降级兜底） | 内置，默认关闭 |
+| `bge-embedding` / `rerank` | 向量化、重排插件 | 未提供实现 |
 
 ## 运行模式与能力
 
@@ -123,15 +124,17 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | 统计（statistics） | 调用日志、反馈落库、日聚合 | 可用 |
 | 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已定义，Pipeline 未使用（`embedding=false`） |
 | 重排（rerank） | `RerankPlugin` 实现 | 未装配，`rerank=false` |
-| 生成（generate） | `LlmPlugin` 实现 | 未装配，`generate=false` |
+| 生成（generate） | `LlmPlugin` 实现，内置 `llm-openai`（OpenAI 兼容协议） | 插件已装配，默认关闭；打开后 `generate=true` |
+| 流式（streaming） | `LlmPlugin.streaming()` + `/qa/ask/stream` | 生成开启且插件支持增量时 `streaming=true` |
+| 多轮（sessionId） | `SessionTurnStore`，内置 JDBC 实现（`qa_session_turn`） | 默认注入历史 3 轮，`session-history-turns=0` 关闭 |
 
 启动后可通过能力接口确认运行时配置：
 
 ```bash
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
-# {"recall":true,"filters":true,"rerank":false,"generate":false,"embedding":false,"statistics":true,
-#  "plugins":["sensitive-word","memory"],"steps":{"filter":true,"rerank":false,"generate":false},
-#  "buildVersion":"0.2.1"}
+# {"recall":true,"filters":true,"rerank":false,"generate":false,"streaming":false,"embedding":false,
+#  "statistics":true,"plugins":["sensitive-word","llm-openai(disabled)","memory"],
+#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.2.1"}
 ```
 
 插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
@@ -349,6 +352,64 @@ run.cmd "怎么重置密码"
 
 > SDK 尚未发布到 Central，现在只能 `mvn install` 到本地仓库或私有 Nexus。
 
+## 生成、多轮与流式（可选）
+
+生成插件与多轮、流式默认都不参与回答：不开 `generate` 时行为与纯 FAQ 召回完全一致，开关逐项独立，可单独回退。
+
+### 打开生成
+
+```bash
+# 启用插件（默认关闭，未配密钥时不产生外部请求）
+export FAQ_LLM_ENABLED=true
+export FAQ_LLM_BASE_URL=https://api.deepseek.com/v1   # 写到版本段即可
+export FAQ_LLM_API_KEY=sk-xxx
+export FAQ_LLM_MODEL=deepseek-chat
+# 打开 pipeline 的生成步骤（yml 里默认 false）
+export FAQ_PIPELINE_STEPS_GENERATE=true
+```
+
+> `FAQ_PIPELINE_STEPS_GENERATE` 在 `application.yml` 里已绑到 `faq.pipeline.steps.generate`，环境变量与启动参数 `--faq.pipeline.steps.generate=true` 都可生效。
+
+`llm-openai` 走 OpenAI 兼容协议，DeepSeek / Qwen / 豆包 / 本地 vLLM 只改 `base-url` 与 `model`。提示词不放插件里：系统提示词由 `faq.plugin.llm.openai.system-prompt` 提供，召回候选作为「参考资料」注入，`max-context-items` 与 `max-context-chars` 控制注入量。
+
+### 选择策略
+
+`faq.pipeline.answer-strategy` 决定什么时候走模型：
+
+| 策略 | 高分命中（≥ 阈值） | 有候选但分数不足 | 零候选 |
+| --- | --- | --- | --- |
+| `faq-first`（默认） | FAQ 直出 | 模型基于候选改写 | 兜底，不生成 |
+| `hybrid` | FAQ 直出 | 模型改写 | 模型直接回答 |
+| `llm-first` | 模型回答（FAQ 仅作参考） | 模型回答 | 模型回答 |
+
+`faq-first` 是默认值：没有参考资料的生成等于让模型自由发挥，与「答案可追溯到人工审核内容」的定位冲突。要做客服场景再切 `hybrid`。
+
+### 多轮
+
+请求带上 `sessionId`，服务端把最近 `session-history-turns`（默认 3）轮的问答按 user/assistant 成对拼进提示词；不传或传空按单轮处理。历史存在 `qa_session_turn`（V16），按租户 + sessionId 隔离，写入失败只记日志，不影响本次回答。
+
+历史只进提示词，不参与召回：追问「那退款呢」时字面召回仍会失配，这类指代需要先把问题补全，或等语义召回落地。
+
+```bash
+curl -X POST http://localhost:8080/openapi/v1/qa/ask \
+  -H "X-App-Id: $APP" -H "X-Timestamp: $TS" -H "X-Nonce: $NONCE" -H "X-Signature: $SIG" \
+  -H "Content-Type: application/json" \
+  -d '{"question":"那退款呢","sessionId":"user-42-session-7"}'
+```
+
+### 流式
+
+`POST /openapi/v1/qa/ask/stream` 返回 `text/event-stream`，签名规则与 `/qa/ask` 相同（签名串第三段为 `/openapi/v1/qa/ask/stream`），响应不签名。事件顺序：
+
+```
+event: start   data: {"traceId":"..."}
+event: delta   data: {"text":"..."}        # 可多次
+event: done    data: {"source":"GENERATED","answer":"...","hits":[...],"costMs":1234,"suggestion":null}
+event: error   data: {"message":"..."}     # 出错时代替 done
+```
+
+FAQ 直出与兜底没有增量，只有一个 `delta` 带整段答案，接入方按「收到的 delta 数」决定渲染方式即可。流式接口不支持 `Idempotency-Key`：响应无法回放，重试请用普通问答接口。
+
 ## 管理端接口
 
 管理端身份**只认令牌**：令牌与租户在 `faq.admin.tokens` 绑定，租户身份不再来自请求头。请求头 `X-Tenant-Id` 仅做一致性校验，与令牌不一致直接 403。
@@ -402,7 +463,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`：`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
+| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/流式/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`：`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
 | GET | `/api/v1/tenant/category` | 分类扁平列表 |
 | GET | `/api/v1/tenant/category/tree` | 分类树 |
 | POST/PUT | `/api/v1/tenant/category`、`/api/v1/tenant/category/{id}` | 新增/修改（防自挂与循环，body `{"parentId":null,"name":"账号","sortNo":0}`，写操作记审计） |
@@ -655,7 +716,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 | MySQL | 26.10.0（utf8mb4 / utf8mb4_0900_ai_ci） |
 | Spring Boot | 3.3.5 |
 
-自动化测试共 **385 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.3%、分支 64.6%**，各模块明细见下文。
+自动化测试共 **415 个用例**，`mvn -B clean verify` 全绿；另有 5 个 Testcontainers 集成用例，在既没有 Docker 也没配置外部库的机器上自动跳过。覆盖率按 JaCoCo 聚合口径：**行 80.6%、分支 65.0%**，各模块明细见下文。
 
 覆盖范围按能力划分：
 
@@ -669,28 +730,29 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 385 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
+`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 415 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
 
 **覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准：server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 
-当前基线（2026-12-05，聚合 80.3% 行 / 64.6% 分支）：
+当前基线（2026-12-05，聚合 80.6% 行 / 65.0% 分支）：
 
 | 模块 | 行 | 分支 |
 | --- | --- | --- |
-| core | 83.5% | 66.5% |
-| tenant | 80.3% | 63.3% |
-| faq | 81.3% | 66.8% |
+| core | 87.2% | 71.4% |
+| tenant | 85.2% | 65.9% |
+| faq | 75.5% | 59.3% |
 | filter | 92.8% | 89.6% |
-| memory-search | 92.5% | 79.3% |
+| memory-search | 90.8% | 76.9% |
 | es-search | 68.1% | 51.2% |
-| statistic | 91.9% | 74.7% |
-| admin | 65.7% | 50.0% |
-| openapi | 82.5% | 66.8% |
-| server（单模块口径，不进聚合） | 60.4% | 28.8% |
+| llm-openai | 81.0% | 68.8% |
+| statistic | 95.1% | 79.3% |
+| admin | 70.6% | 55.9% |
+| openapi | 79.8% | 66.9% |
+| server（单模块口径，不进聚合） | 62.6% | 33.8% |
 
 门禁绑在 `verify` 上：行 **55%**、分支 **45%**，按当前基线低两个百分点设定，用于防止覆盖率回退。server 模块只包含启动与装配代码，`check` 单独跳过（聚合报告仍包含其数据）。低于阈值时构建失败并打印 `Rule violated`。
 
-覆盖率较低的三个模块是 `admin`（65.7% 行 / 50.0% 分支）、`es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）与 `server`（60.4%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
+覆盖率较低的三个模块是 `es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）、`admin`（70.6%，Web 层为主）与 `server`（62.6%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
 
 代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，默认不参与构建：离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败。联网机器执行：
 
@@ -701,6 +763,13 @@ mvn -Pqa spotless:apply    # 自动格式化
 
 ## 已知限制
 
+- 生成能力默认关闭，且 `faq-first` 策略下零候选不生成：没有参考资料的生成不可追溯，与「答案来自人工审核内容」的定位冲突。需要「答得上优先」时切 `hybrid`，同时接受幻觉风险。
+- 开启生成后单次问答从毫秒级变为秒级（本地假模型约 0.3s，真实模型通常 1–3s），`pipeline.timeout-ms` 只做告警不做硬超时，接入方需自行设置请求超时并渲染「正在输入」。
+- 生成暂不计量 token：`qa_call_log` 只有耗时与来源，没有 prompt/completion 计数。多租户对外计费前需要补这一层。
+- 系统提示词目前是全局配置（`faq.plugin.llm.openai.system-prompt`），尚未支持按租户覆盖；`LlmRequest.systemPrompt` 字段已预留。
+- `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
+- 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。
+- 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。跨话题追问应携带明确问法，或等语义召回 / 查询改写落地。
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
@@ -757,10 +826,22 @@ faq:
       filter: true
       rerank: false
       generate: false            # 内网默认不调用大模型，FAQ 直出
+    answer-strategy: ${FAQ_PIPELINE_ANSWER_STRATEGY:faq-first}   # faq-first / hybrid / llm-first
+    session-history-turns: ${FAQ_PIPELINE_SESSION_TURNS:3}       # 0 关闭多轮，写入也停止
+    generate-max-tokens: ${FAQ_PIPELINE_GENERATE_MAX_TOKENS:512}
   plugin:
     memory:
       enabled: true
       min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}            # 召回分数下限，低于该值直接丢弃
+    llm:
+      openai:                    # OpenAI 兼容协议，默认关闭
+        enabled: ${FAQ_LLM_ENABLED:false}
+        base-url: ${FAQ_LLM_BASE_URL:https://api.openai.com/v1}
+        api-key: ${FAQ_LLM_API_KEY:}                     # 只从环境变量注入
+        model: ${FAQ_LLM_MODEL:gpt-4o-mini}
+        timeout-ms: ${FAQ_LLM_TIMEOUT_MS:15000}
+        max-context-items: ${FAQ_LLM_CONTEXT_ITEMS:3}    # 注入提示词的候选条数
+        max-context-chars: ${FAQ_LLM_CONTEXT_CHARS:600}  # 每条候选答案截断长度
   filter:
     sensitive:
       enabled: ${FAQ_SENSITIVE_ENABLED:true}
@@ -947,12 +1028,13 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 **下一阶段**
 
-- 语义召回：`EmbeddingPlugin` 的 bge / OpenAI 兼容实现，配合 `RerankPlugin` 打开 `rerank` 与 `generate` 两个插件位
-- 插件扩展：ollama / qwen 等 `LlmPlugin` 实现，把「生成式回答」从插件位变成可用能力
-- 管理台升级：方案 C 的 Vue3 管理后台与 Starter 嵌入模式，现有单页管理台保持可用，方案对比见 [docs/前端方案-A-B-C.md](docs/前端方案-A-B-C.md)
+- 语义召回：`EmbeddingPlugin` 的 bge / OpenAI 兼容实现，配合 `RerankPlugin` 打开混合召回，解决换词型近义问题
+- 生成的租户化与计量：系统提示词按租户覆盖、`qa_call_log` 记 prompt / completion token，为对外计费做准备
+- 会话治理：`qa_session_turn` 的保留期与归档脚本，多轮场景下控制表增长
 
 **中期**
 
+- 管理台升级：方案 C 的 Vue3 管理后台与 Starter 嵌入模式，现有单页管理台保持可用，方案对比见 [docs/前端方案-A-B-C.md](docs/前端方案-A-B-C.md)
 - 全局插件管理与套餐 / 计费，补齐平台端的运营能力
 - 依赖大版本迁移：Spring Boot 3.5、springdoc 3、testcontainers 2、spotless 3（跟踪 issue #10）
 - 多实例端到端验证：`docker-compose-cluster.yml` 纳入 CI，覆盖共享 nonce、限流与索引失效广播

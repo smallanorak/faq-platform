@@ -7,6 +7,12 @@
 
 ### Added
 
+- 生成插件 `faq-platform-llm-openai`：OpenAI 兼容协议（`POST {base-url}/chat/completions`），JDK HttpClient 实现，不引厂商 SDK；支持 SSE 增量输出，超时、失败、空结果统一降级为兜底答案。默认关闭，配置 `FAQ_LLM_ENABLED=true` 与 `--faq.pipeline.steps.generate=true` 后生效。
+- 回答策略 `faq.pipeline.answer-strategy`：`faq-first`（默认，高分直出、有候选才生成）、`hybrid`（零候选也生成）、`llm-first`（一律生成，FAQ 仅作参考）。
+- 多轮问答：新增 `SessionTurnStore` SPI 与 JDBC 实现（`qa_session_turn`，迁移 V16），按 `sessionId` 注入最近 N 轮历史，默认 3 轮；历史读写失败自动退化为单轮。
+- 流式问答：`POST /openapi/v1/qa/ask/stream`（SSE，`start` / `delta` / `done` / `error` 四类事件），签名规则与 `/qa/ask` 一致，响应不签名。
+- 兜底建议：`AnswerResult` 新增 `suggestion` 字段，兜底时带召回最高分那条标准问题原文，供前端渲染「你是不是想问…」。
+- 能力矩阵新增 `streaming`，与 `generate` 一起反映当前实例真实可用的能力。
 - 同义问法补全：`GET /api/v1/tenant/faq/synonym-gaps` 列出已发布但别名偏少的 FAQ，并用真实未命中问句生成候选（按相似度排序、带出现次数）；`POST /api/v1/tenant/faq/{id}/synonyms` 只追加不覆盖，单条上限 20 条。管理台新增第 11 个页签「同义问法」，勾选后批量采纳。
 - 静态演示页（GitHub Pages）：用 500 条演示 FAQ 在浏览器内回放召回与阈值裁决，算法与 `memory-search` 插件一致，无需部署即可查看命中效果。
 - Release 附件：`faq-platform-quickstart-0.2.1.zip`（服务端 jar、最小配置、启动脚本与 500 条演示数据）与 `docker-compose-ghcr.yml`。
@@ -24,8 +30,11 @@
 
 ### Docs
 
+- README 新增「生成、多轮与流式」章节，说明策略取舍、`sessionId` 语义与 SSE 事件格式；能力矩阵补充 `generate` / `streaming` 行的真实状态。
+- README「测试与质量」按当前构建校准（415 例，行 80.6% / 分支 65.0%），新增 `llm-openai` 模块覆盖率。
+- 接入指南补充流式问答与多轮 `sessionId` 语义，`GENERATED` 的展示建议改为「标注 AI 生成并保留来源」。
 - README 新增「适合谁」与「三种角色的第一小时」，补充在线演示入口与快速启动包下载链接。
-- README 新增「测试与质量」章节，用例数与覆盖率按当前构建校准（373 例，行 80.3% / 分支 64.6%）；「已知限制」与「Roadmap」改为陈述式表述。
+- README 新增「测试与质量」章节，用例数与覆盖率按当前构建校准；「已知限制」与「Roadmap」改为陈述式表述。
 - 分支与发布流程、接入指南、benchmark、前端方案、演示部署与部署总览同步修订。
 
 ## [0.2.1] - 2026-12-05
