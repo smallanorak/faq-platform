@@ -13,16 +13,16 @@
 
 ## 六条路径
 
-| # | 路径 | 启动命令 | 适合 | 实测状态 |
+| # | 路径 | 启动命令 | 适合 | 验证状态 |
 | --- | --- | --- | --- | --- |
-| 1 | 裸机 jar · Windows | `scripts/start-local.ps1` 或 `java -jar` | 本地开发、演示、Windows 客户现场 | 已实测 |
-| 2 | 裸机 jar · Linux | `java -jar app.jar`（配 systemd，见下） | 没有 K8s 的 Linux 生产机 | 未端到端实测，产物与 #1 相同 |
-| 3 | Docker 单容器 | `docker run -e ... faq-platform:local` | 已有容器平台但只用单实例 | 镜像已实测 |
-| 4 | Compose 单机 | `docker compose -f docker-compose-lite.yml up -d --build` | 一台机器、要「一条命令起全套」 | 清单就绪，未整体跑 |
-| 5 | Compose 多实例 | `docker-compose-cluster.yml` | 单机压测多副本、验证集群逻辑 | 清单就绪，未端到端跑 |
-| 6 | Kubernetes | `kubectl apply -f deploy/k8s/*` | 已有集群、要探针与指标 | 清单就绪，未上真实集群 |
+| 1 | 裸机 jar · Windows | `scripts/start-local.ps1` 或 `java -jar` | 本地开发、演示、Windows 客户现场 | 已验证 |
+| 2 | 裸机 jar · Linux | `java -jar app.jar`（配 systemd，见下） | 没有 K8s 的 Linux 生产机 | 未端到端验证，产物与 #1 相同 |
+| 3 | Docker 单容器 | `docker run -e ... faq-platform:local` | 已有容器平台但只用单实例 | 镜像已验证 |
+| 4 | Compose 单机 | `docker compose -f docker-compose-lite.yml up -d --build` | 一台机器、需要一条命令启动全套组件 | 清单就绪，未整体验证 |
+| 5 | Compose 多实例 | `docker-compose-cluster.yml` | 单机压测多副本、验证集群逻辑 | 清单就绪，未端到端验证 |
+| 6 | Kubernetes | `kubectl apply -f deploy/k8s/*` | 已有集群、需要探针与指标 | 清单就绪，未在真实集群验证 |
 
-**只有 1 和 3 做过端到端实测**，其余是清单就绪。对外承诺时按这个口径说。
+路径 1 与 3 已端到端验证；路径 2、4、5、6 提供完整清单，尚未端到端验证，上线前需按自身环境验证一遍。
 
 ### 1 / 2 · 裸机 jar
 
@@ -113,9 +113,9 @@ journalctl -u faq-platform -f
 3. 按需关暴露面：`SPRINGDOC_API_DOCS_ENABLED=false`（接口文档）、`FAQ_ADMIN_UI_ENABLED=false`（管理台静态页）。管理台只是页面，关了接口仍可用。
 4. 升级前跑一次 `scripts/backup.ps1`（Windows）或 `mysqldump --single-transaction`：Flyway 只向前，没有自动回滚。
 5. 探活接 `/actuator/health`，指标接 `/actuator/prometheus`，告警看 `faq_webhook_delivery{status="PENDING"}` 与 `faq_qa_requests_total{source="REJECTED"}`。
-6. MySQL 建议 8.0 / 8.4 LTS。仓库已实测过 MySQL 26.10，但 Flyway 10.10 会打印「版本比支持的新」警告，迁移本身正常。
+6. MySQL 建议 8.0 / 8.4 LTS。已在 MySQL 26.10 上验证，Flyway 10.10 会打印「版本比支持的新」警告，迁移本身正常。
 
-## 常见坑
+## 常见问题
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |

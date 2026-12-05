@@ -31,7 +31,7 @@ updates:
           - "org.jacoco*"
           - "org.apache.maven.plugins*"
     ignore:
-      # 主版本升级需要人工评估并连测试一起改，单独排期（见 issue「0.3.0：依赖大版本升级」）
+      # 主版本升级需要人工评估并连测试一起改，单独排期（见 issue「依赖大版本升级」）
       - dependency-name: "org.springframework.boot:*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "org.springdoc:*"
