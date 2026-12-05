@@ -5,11 +5,15 @@ import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
+import com.faqplatform.core.model.LlmRequest;
+import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FilterPlugin;
+import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
+import com.faqplatform.core.spi.SessionTurnStore;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -26,7 +30,8 @@ class AnswerPipelineTest {
 
     private static final PipelineProperties PROPERTIES = new PipelineProperties(
             5, 3, 0.55, 3000, 500, "兜底话术",
-            new PipelineProperties.Steps(true, false, false));
+            new PipelineProperties.Steps(true, false, false),
+            PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512);
 
     @Test
     void hitAboveThresholdReturnsFaqAnswer() {
@@ -96,7 +101,8 @@ class AnswerPipelineTest {
         plugins.add(new ThrowingRerank());
         AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(plugins),
                 new PipelineProperties(5, 3, 0.55, 3000, 500, "兜底话术",
-                        new PipelineProperties.Steps(true, true, false)));
+                        new PipelineProperties.Steps(true, true, false),
+                        PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512));
 
         AnswerResult result = pipeline.answer(command("如何申请账号"));
 
@@ -110,12 +116,204 @@ class AnswerPipelineTest {
         List<FaqPlugin> plugins = List.of(search, new IdentityRerank());
         AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(plugins),
                 new PipelineProperties(3, 3, 0.55, 3000, 500, "兜底话术",
-                        new PipelineProperties.Steps(true, true, false)));
+                        new PipelineProperties.Steps(true, true, false),
+                        PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512));
 
         AnswerResult result = pipeline.answer(new AskCommand(1L, "demo-app", "如何申请账号", 3, null, "trace-1"));
 
         assertEquals(9, search.lastTopK, "开启重排时召回池应放大为 topK * recallFactor");
         assertEquals(3, result.hits().size(), "返回给调用方时应截断回 topK");
+    }
+
+    @Test
+    void faqFirstDoesNotGenerateWithoutCandidates() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0, 0, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null);
+
+        AnswerResult result = pipeline.answer(command("知识库里没有的问题"));
+
+        assertEquals(AnswerResult.Source.FALLBACK, result.source(),
+                "零候选时不生成：没有参考资料的生成等于让模型自由发挥");
+        assertEquals(0, llm.calls, "FAQ_FIRST 下零候选不应调用模型");
+    }
+
+    @Test
+    void faqFirstGeneratesWhenCandidatesBelowThreshold() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.3, 2, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null);
+
+        AnswerResult result = pipeline.answer(command("换个说法问同一件事"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source());
+        assertEquals("模型答案", result.answer());
+        assertEquals(2, llm.last.context().size(), "候选应作为参考资料传给模型");
+    }
+
+    @Test
+    void hybridGeneratesEvenWithoutCandidates() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0, 0, PipelineProperties.AnswerStrategy.HYBRID, true, llm, null);
+
+        assertEquals(AnswerResult.Source.GENERATED, pipeline.answer(command("任何问题")).source());
+        assertEquals(0, llm.last.context().size());
+    }
+
+    @Test
+    void llmFirstPrefersGenerationOverDirectHit() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.9, 1, PipelineProperties.AnswerStrategy.LLM_FIRST, true, llm, null);
+
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source(), "LLM_FIRST 下 FAQ 只作为参考资料");
+        assertEquals(1, llm.last.context().size());
+    }
+
+    @Test
+    void llmFirstFallsBackToFaqWhenModelUnavailable() {
+        AnswerPipeline pipeline = pipeline(0.9, 1, PipelineProperties.AnswerStrategy.LLM_FIRST, true, null, null);
+
+        assertEquals(AnswerResult.Source.FAQ, pipeline.answer(command("如何申请账号")).source());
+    }
+
+    @Test
+    void fallbackCarriesTopCandidateAsSuggestion() {
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, false, null, null);
+
+        AnswerResult result = pipeline.answer(command("如何申请账号"));
+
+        assertEquals(AnswerResult.Source.FALLBACK, result.source());
+        assertEquals("兜底话术", result.answer(), "兜底话术本身不改写，调用方按固定文案匹配的逻辑不受影响");
+        assertEquals("问题1", result.suggestion());
+    }
+
+    @Test
+    void historyIsInjectedAndCurrentTurnAppended() {
+        StubLlm llm = new StubLlm();
+        RecordingSessionStore store = new RecordingSessionStore();
+        store.history = List.of(new LlmTurn("怎么退货", "在订单页提交退货申请"));
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, store);
+
+        pipeline.answer(new AskCommand(1L, "demo-app", "那退款呢", 3, "sess-1", "trace-1"));
+
+        assertEquals(1, llm.last.history().size(), "上一轮问答应注入提示词");
+        assertEquals("sess-1", store.appendedSession);
+        assertEquals("那退款呢", store.appendedQuestion);
+        assertEquals("GENERATED", store.appendedSource);
+    }
+
+    @Test
+    void sessionStoreFailureDegradesToSingleTurn() {
+        StubLlm llm = new StubLlm();
+        SessionTurnStore broken = new SessionTurnStore() {
+            @Override
+            public List<LlmTurn> recentTurns(Long tenantId, String sessionId, int limit) {
+                throw new IllegalStateException("库挂了");
+            }
+
+            @Override
+            public void append(Long tenantId, String sessionId, String question, String answer, String source) {
+                throw new IllegalStateException("库挂了");
+            }
+        };
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, broken);
+
+        AnswerResult result = pipeline.answer(new AskCommand(1L, "demo-app", "如何申请账号", 3, "sess-1", "trace-1"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source(), "会话存储故障不能影响回答");
+        assertTrue(llm.last.history().isEmpty());
+    }
+
+    @Test
+    void streamAnswerEmitsIncrements() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null);
+        List<String> deltas = new ArrayList<>();
+
+        AnswerResult result = pipeline.streamAnswer(command("如何申请账号"), deltas::add);
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source());
+        assertEquals(List.of("模型", "答案"), deltas);
+        assertEquals("模型答案", result.answer(), "流式结果的 answer 仍应是完整文本");
+    }
+
+    @Test
+    void streamAnswerWithDirectHitEmitsNothing() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.9, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null);
+        List<String> deltas = new ArrayList<>();
+
+        AnswerResult result = pipeline.streamAnswer(command("如何申请账号"), deltas::add);
+
+        assertEquals(AnswerResult.Source.FAQ, result.source());
+        assertTrue(deltas.isEmpty(), "FAQ 直出没有增量，由接入层整段补发");
+    }
+
+    /** 组装一份带策略、可选模型与会话存储的编排器。 */
+    private AnswerPipeline pipeline(double score, int hits, PipelineProperties.AnswerStrategy strategy,
+                                    boolean generate, LlmPlugin llm, SessionTurnStore store) {
+        List<FaqPlugin> plugins = new ArrayList<>();
+        plugins.add(new RecordingSearch(score, hits));
+        if (llm != null) {
+            plugins.add(llm);
+        }
+        PipelineProperties properties = new PipelineProperties(5, 3, 0.55, 3000, 500, "兜底话术",
+                new PipelineProperties.Steps(true, false, generate), strategy, 3, 512);
+        return new AnswerPipeline(new PluginRegistry(plugins), properties, null, store);
+    }
+
+    /** 记录最后一次请求与增量输出。 */
+    private static final class StubLlm implements LlmPlugin {
+
+        private LlmRequest last;
+        private String answer = "模型答案";
+        private int calls;
+
+        @Override
+        public String name() {
+            return "stub-llm";
+        }
+
+        @Override
+        public String generate(LlmRequest request) {
+            this.last = request;
+            this.calls++;
+            return answer;
+        }
+
+        @Override
+        public void generateStream(LlmRequest request, java.util.function.Consumer<String> onDelta) {
+            this.last = request;
+            this.calls++;
+            onDelta.accept("模型");
+            onDelta.accept("答案");
+        }
+
+        @Override
+        public boolean streaming() {
+            return true;
+        }
+    }
+
+    /** 记录写入参数，读取返回预置历史。 */
+    private static final class RecordingSessionStore implements SessionTurnStore {
+
+        private List<LlmTurn> history = List.of();
+        private String appendedSession;
+        private String appendedQuestion;
+        private String appendedSource;
+
+        @Override
+        public List<LlmTurn> recentTurns(Long tenantId, String sessionId, int limit) {
+            return history;
+        }
+
+        @Override
+        public void append(Long tenantId, String sessionId, String question, String answer, String source) {
+            this.appendedSession = sessionId;
+            this.appendedQuestion = question;
+            this.appendedSource = source;
+        }
     }
 
     private AnswerPipeline pipelineWith(double score, FilterDecision decision) {

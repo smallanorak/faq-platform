@@ -74,14 +74,38 @@ faq:
     timeout-ms: ${FAQ_PIPELINE_TIMEOUT_MS:3000}
     max-question-length: ${FAQ_PIPELINE_MAX_QUESTION:500}
     steps:
-      filter: true
-      rerank: false
-      generate: false
+      filter: ${FAQ_PIPELINE_STEPS_FILTER:true}
+      rerank: ${FAQ_PIPELINE_STEPS_RERANK:false}
+      generate: ${FAQ_PIPELINE_STEPS_GENERATE:false}
+    # 命中与生成的取舍：
+    #   faq-first 高分直出，有候选但分数不足才交给模型，零候选直接兜底（默认）
+    #   hybrid    高分直出，其余都交给模型（零候选也生成）
+    #   llm-first 装配了模型就一律生成，FAQ 只作为参考资料
+    answer-strategy: ${FAQ_PIPELINE_ANSWER_STRATEGY:faq-first}
+    # 多轮问答注入的历史轮数，0 表示按单轮处理
+    session-history-turns: ${FAQ_PIPELINE_SESSION_TURNS:3}
+    # 单次生成的 token 上限
+    generate-max-tokens: ${FAQ_PIPELINE_GENERATE_MAX_TOKENS:512}
   plugin:
     memory:
       enabled: true
       # 召回分数下限：低于该值的候选直接丢弃，避免把无关问题透给调用方
       min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}
+    # 生成插件（OpenAI 兼容协议）。默认关闭：未配密钥时不产生任何外部请求。
+    # 打开需要同时设 FAQ_LLM_ENABLED=true 与 faq.pipeline.steps.generate=true。
+    llm:
+      openai:
+        enabled: ${FAQ_LLM_ENABLED:false}
+        # 写到版本段即可，插件自动拼 /chat/completions
+        base-url: ${FAQ_LLM_BASE_URL:https://api.openai.com/v1}
+        api-key: ${FAQ_LLM_API_KEY:}
+        model: ${FAQ_LLM_MODEL:gpt-4o-mini}
+        timeout-ms: ${FAQ_LLM_TIMEOUT_MS:15000}
+        max-tokens: ${FAQ_LLM_MAX_TOKENS:512}
+        temperature: ${FAQ_LLM_TEMPERATURE:0.2}
+        # 注入提示词的候选条数与截断长度
+        max-context-items: ${FAQ_LLM_CONTEXT_ITEMS:3}
+        max-context-chars: ${FAQ_LLM_CONTEXT_CHARS:600}
   filter:
     sensitive:
       enabled: ${FAQ_SENSITIVE_ENABLED:true}

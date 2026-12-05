@@ -13,14 +13,17 @@ import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.openapi.support.IdempotencyStore;
+import jakarta.annotation.PreDestroy;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.Parameters;
@@ -29,7 +32,13 @@ import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 /**
@@ -50,11 +59,16 @@ public class QaController {
     /** 响应头：本次是否命中幂等回放。 */
     private static final String REPLAY_HEADER = "Idempotent-Replay";
 
+    /** 流式连接的最长存活时间。超过后由容器关闭，避免模型卡死时连接悬挂。 */
+    private static final long STREAM_TIMEOUT_MS = 60_000L;
+
     private final AnswerPipeline pipeline;
     private final ApplicationEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
     private final ObjectMapper objectMapper;
     private final Duration idempotencyTtl;
+    /** 流式生成专用线程池：不能用请求线程，否则 SseEmitter 返回后无法继续写。 */
+    private final ExecutorService streamExecutor;
 
     public QaController(AnswerPipeline pipeline,
                         ApplicationEventPublisher eventPublisher,
@@ -66,6 +80,17 @@ public class QaController {
         this.idempotencyStore = idempotencyStore;
         this.objectMapper = objectMapper;
         this.idempotencyTtl = idempotencyTtl;
+        AtomicInteger seq = new AtomicInteger();
+        this.streamExecutor = Executors.newFixedThreadPool(4, runnable -> {
+            Thread thread = new Thread(runnable, "qa-stream-" + seq.incrementAndGet());
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        streamExecutor.shutdownNow();
     }
 
     @Operation(summary = "问答（HMAC-SHA256 签名 + 可选幂等）",
@@ -113,6 +138,66 @@ public class QaController {
         idempotencyStore.complete(key, serialize(result), idempotencyTtl);
         response.setHeader(REPLAY_HEADER, "false");
         return ApiResponse.ok(result);
+    }
+
+    @Operation(summary = "流式问答（SSE）",
+            description = "签名规则与 /qa/ask 相同，签名串第三段为 /openapi/v1/qa/ask/stream。"
+                    + "返回 text/event-stream，依次推送 start（traceId）、若干 delta（增量文本）、"
+                    + "done（完整结果，含 source/traceId/costMs/suggestion/hits）。"
+                    + "响应不签名，客户端不要等待 X-Signature。"
+                    + "直接命中 FAQ 或走兜底时只有一个 delta（整段答案）；只有 GENERATED 才会有多个增量。"
+                    + "本接口不支持 Idempotency-Key：流式响应无法回放，重试请用普通问答接口。")
+    @Parameters({
+            @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
+            @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
+            @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
+            @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名")
+    })
+    @PostMapping(value = "/qa/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter askStream(@Valid @RequestBody AskRequest request) {
+        TenantInfo info = requireTenant();
+        SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
+        AtomicBoolean closed = new AtomicBoolean(false);
+        streamExecutor.execute(() -> {
+            StringBuilder emitted = new StringBuilder();
+            try {
+                send(emitter, closed, "start", Map.of("traceId", info.traceId()));
+                AnswerResult result = pipeline.streamAnswer(
+                        new AskCommand(info.tenantId(), info.appId(), request.question(),
+                                request.topK(), request.sessionId(), info.traceId()),
+                        delta -> {
+                            emitted.append(delta);
+                            send(emitter, closed, "delta", Map.of("text", delta));
+                        });
+                if (emitted.length() == 0) {
+                    // 命中 FAQ 或走兜底：没有增量，整段补发一次
+                    send(emitter, closed, "delta", Map.of("text", result.answer()));
+                }
+                send(emitter, closed, "done", result);
+                eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
+                        request.question(), result));
+                emitter.complete();
+            } catch (RuntimeException ex) {
+                send(emitter, closed, "error", Map.of("message", "问答处理失败，请重试"));
+                emitter.complete();
+            }
+        });
+        return emitter;
+    }
+
+    /**
+     * 写一个 SSE 事件。客户端断开后置位 {@code closed} 并停止后续发送，
+     * 生成过程仍然走完——否则统计口径里这次问答会凭空消失。
+     */
+    private void send(SseEmitter emitter, AtomicBoolean closed, String event, Object data) {
+        if (closed.get()) {
+            return;
+        }
+        try {
+            emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
+        } catch (IOException | IllegalStateException ex) {
+            closed.set(true);
+        }
     }
 
     @Operation(summary = "反馈（有用/无用 + 备注）",

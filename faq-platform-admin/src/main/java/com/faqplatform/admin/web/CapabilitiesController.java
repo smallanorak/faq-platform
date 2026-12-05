@@ -2,6 +2,7 @@ package com.faqplatform.admin.web;
 
 import com.faqplatform.core.pipeline.PipelineProperties;
 import com.faqplatform.core.pipeline.PluginRegistry;
+import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.web.ApiResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,11 +48,14 @@ public class CapabilitiesController {
                 .toList();
         boolean recall = pluginRegistry.all().stream()
                 .anyMatch(plugin -> plugin instanceof SearchPlugin && plugin.enabled());
+        boolean generate = steps.generate() && pluginRegistry.llm().isPresent();
+        boolean streaming = generate && pluginRegistry.llm().map(LlmPlugin::streaming).orElse(false);
         return ApiResponse.ok(new Capabilities(
                 recall,
                 steps.filter() && !pluginRegistry.filters().isEmpty(),
                 steps.rerank() && pluginRegistry.rerank().isPresent(),
-                steps.generate() && pluginRegistry.llm().isPresent(),
+                generate,
+                streaming,
                 pluginRegistry.embedding().isPresent(),
                 true,
                 plugins,
@@ -90,6 +94,7 @@ public class CapabilitiesController {
      * @param filters    是否启用内容过滤且已装配过滤器
      * @param rerank     是否启用重排且已装配重排插件
      * @param generate   是否允许大模型生成且已装配 LLM 插件
+     * @param streaming  是否支持流式问答：生成已开启，且插件声明支持增量输出
      * @param embedding  是否装配了向量化插件；当前仓库无实现，恒为 false，接入后自动变 true
      * @param statistics 是否提供统计与审计（server 装配固定为 true）
      * @param plugins    已装配插件清单，后缀 (disabled) 表示当前被关闭
@@ -97,7 +102,7 @@ public class CapabilitiesController {
      * @param buildVersion 构建版本，未注入时为 dev
      */
     public record Capabilities(boolean recall, boolean filters, boolean rerank, boolean generate,
-                               boolean embedding, boolean statistics, List<String> plugins,
+                               boolean streaming, boolean embedding, boolean statistics, List<String> plugins,
                                PipelineProperties.Steps steps, String buildVersion) {
     }
 }

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.faqplatform</groupId>
+        <artifactId>faq-platform-plugin</artifactId>
+        <version>0.2.1</version>
+    </parent>
+
+    <artifactId>faq-platform-llm-openai</artifactId>
+    <name>FAQ Platform :: Plugin :: LLM (OpenAI compatible)</name>
+    <description>OpenAI 兼容协议的生成插件，支持 SSE 流式输出</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework</groupId>
+            <artifactId>spring-context</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.fasterxml.jackson.core</groupId>
+            <artifactId>jackson-databind</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

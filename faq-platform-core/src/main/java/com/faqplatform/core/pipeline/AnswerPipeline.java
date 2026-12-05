@@ -8,12 +8,14 @@ import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
 import com.faqplatform.core.model.LlmRequest;
+import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
+import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.text.TextNormalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +25,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 问答编排器：过滤 -> 召回 -> 重排 -> 阈值裁决 -> 生成/兜底。
@@ -36,16 +39,25 @@ public class AnswerPipeline {
     private final PipelineProperties properties;
     /** 可选：租户自定义兜底话术。为 null 时一律用全局配置，保持 Lite 模式零依赖。 */
     private final FallbackPhraseResolver fallbackPhraseResolver;
+    /** 可选：会话轮次存储，用于多轮上下文。为 null 时按单轮处理。 */
+    private final SessionTurnStore sessionTurnStore;
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties) {
-        this(registry, properties, null);
+        this(registry, properties, null, null);
     }
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
                           FallbackPhraseResolver fallbackPhraseResolver) {
+        this(registry, properties, fallbackPhraseResolver, null);
+    }
+
+    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
+                          FallbackPhraseResolver fallbackPhraseResolver,
+                          SessionTurnStore sessionTurnStore) {
         this.registry = registry;
         this.properties = properties;
         this.fallbackPhraseResolver = fallbackPhraseResolver;
+        this.sessionTurnStore = sessionTurnStore;
     }
 
     /**
@@ -67,6 +79,20 @@ public class AnswerPipeline {
     }
 
     public AnswerResult answer(AskCommand command) {
+        return run(command, null);
+    }
+
+    /**
+     * 流式问答：生成阶段每产出一段增量调用 {@code onDelta}。
+     *
+     * <p>直接命中 FAQ 或走兜底时不会调用 {@code onDelta}，由接入层把 {@code answer()}
+     * 里的整段文本一次发出；调用方据「是否收到过增量」判断走哪种收尾方式。</p>
+     */
+    public AnswerResult streamAnswer(AskCommand command, Consumer<String> onDelta) {
+        return run(command, onDelta);
+    }
+
+    private AnswerResult run(AskCommand command, Consumer<String> onDelta) {
         long start = System.currentTimeMillis();
         if (command.tenantId() == null) {
             throw new BizException(ErrorCode.TENANT_MISSING);
@@ -85,6 +111,8 @@ public class AnswerPipeline {
         int recallK = properties.steps().rerank()
                 ? topK * Math.max(1, properties.recallFactor())
                 : topK;
+
+        List<LlmTurn> history = loadHistory(command);
 
         // 1. 内容过滤：任一插件拒绝即短路
         if (properties.steps().filter()) {
@@ -113,23 +141,82 @@ public class AnswerPipeline {
         }
         hits = limit(hits, topK);
 
-        // 4. 阈值裁决：命中即 FAQ 直出，不调用大模型
-        FaqHit top = hits.isEmpty() ? null : hits.get(0);
-        AnswerResult result;
-        if (top != null && top.score() >= request.threshold()) {
-            result = new AnswerResult(AnswerResult.Source.FAQ, top.answer(), hits, traceId, 0);
-        } else if (properties.steps().generate() && !hits.isEmpty()) {
-            result = generate(request, hits, traceId);
-        } else {
-            result = new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(command.tenantId()), hits, traceId, 0);
-        }
+        // 4. 裁决：按策略决定直出 FAQ、交给模型还是兜底
+        AnswerResult result = decide(request, command, hits, history, traceId, onDelta);
 
         long cost = System.currentTimeMillis() - start;
         if (cost > properties.timeoutMs()) {
             log.warn("[tenant={}][trace={}] 问答耗时 {}ms 超过预期上限 {}ms",
                     command.tenantId(), traceId, cost, properties.timeoutMs());
         }
-        return result.withCostMs(cost);
+        result = result.withCostMs(cost);
+        appendTurn(command, question, result);
+        return result;
+    }
+
+    /**
+     * 按 {@link PipelineProperties.AnswerStrategy} 在 FAQ 直出、模型生成与兜底之间取舍。
+     *
+     * <p>FAQ_FIRST 下零候选不生成：没有参考资料的生成等于让模型自由发挥，与「答案可追溯到
+     * 人工审核内容」的定位冲突。HYBRID / LLM_FIRST 才允许零候选生成。</p>
+     */
+    private AnswerResult decide(SearchRequest request, AskCommand command, List<FaqHit> hits,
+                                List<LlmTurn> history, String traceId, Consumer<String> onDelta) {
+        FaqHit top = hits.isEmpty() ? null : hits.get(0);
+        boolean direct = top != null && top.score() >= request.threshold();
+        boolean llmReady = properties.steps().generate() && registry.llm().isPresent();
+        PipelineProperties.AnswerStrategy strategy = properties.answerStrategy();
+
+        if (direct && strategy != PipelineProperties.AnswerStrategy.LLM_FIRST) {
+            return new AnswerResult(AnswerResult.Source.FAQ, top.answer(), hits, traceId, 0);
+        }
+        if (llmReady && (strategy != PipelineProperties.AnswerStrategy.FAQ_FIRST || !hits.isEmpty())) {
+            return generate(request, hits, history, traceId, onDelta);
+        }
+        if (direct) {
+            return new AnswerResult(AnswerResult.Source.FAQ, top.answer(), hits, traceId, 0);
+        }
+        return fallback(command.tenantId(), hits, traceId);
+    }
+
+    /**
+     * 兜底结果。有候选时带上最高分那条的标准问题作为 {@code suggestion}，
+     * 前端可渲染「你是不是想问…」；不改写 answer 本身，避免调用方按固定话术做匹配时失效。
+     */
+    private AnswerResult fallback(Long tenantId, List<FaqHit> hits, String traceId) {
+        String suggestion = hits.isEmpty() ? null : hits.get(0).question();
+        return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(tenantId),
+                hits, traceId, 0, suggestion);
+    }
+
+    /** 取会话最近若干轮。存储异常时按单轮处理，不影响回答。 */
+    private List<LlmTurn> loadHistory(AskCommand command) {
+        int turns = properties.sessionHistoryTurns();
+        if (sessionTurnStore == null || turns <= 0
+                || command.sessionId() == null || command.sessionId().isBlank()) {
+            return List.of();
+        }
+        try {
+            List<LlmTurn> history = sessionTurnStore.recentTurns(command.tenantId(), command.sessionId(), turns);
+            return history == null ? List.of() : history;
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}][trace={}] 读取会话历史失败，按单轮处理", command.tenantId(), command.traceId(), ex);
+            return List.of();
+        }
+    }
+
+    /** 记录本轮问答。写失败只记日志：历史是增强项，不能反过来让一次成功的回答变成失败。 */
+    private void appendTurn(AskCommand command, String question, AnswerResult result) {
+        if (sessionTurnStore == null || command.sessionId() == null || command.sessionId().isBlank()
+                || result.source() == AnswerResult.Source.REJECTED) {
+            return;
+        }
+        try {
+            sessionTurnStore.append(command.tenantId(), command.sessionId(), question,
+                    result.answer(), result.source().name());
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}][trace={}] 写入会话历史失败", command.tenantId(), command.traceId(), ex);
+        }
     }
 
     /**
@@ -183,22 +270,35 @@ public class AnswerPipeline {
         }
     }
 
-    private AnswerResult generate(SearchRequest request, List<FaqHit> hits, String traceId) {
+    private AnswerResult generate(SearchRequest request, List<FaqHit> hits, List<LlmTurn> history,
+                                  String traceId, Consumer<String> onDelta) {
         LlmPlugin plugin = registry.llm().orElse(null);
         if (plugin == null) {
-            return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
+            return fallback(request.tenantId(), hits, traceId);
         }
+        LlmRequest llmRequest = new LlmRequest(null, request.tenantId(), request.question(),
+                hits, history, properties.generateMaxTokens());
+        StringBuilder answer = new StringBuilder();
         try {
-            String answer = plugin.generate(new LlmRequest(null, request.question(), hits));
-            if (answer == null || answer.isBlank()) {
-                return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
+            if (onDelta != null) {
+                plugin.generateStream(llmRequest, delta -> {
+                    answer.append(delta);
+                    onDelta.accept(delta);
+                });
+            } else {
+                String text = plugin.generate(llmRequest);
+                if (text != null) {
+                    answer.append(text);
+                }
             }
-            return new AnswerResult(AnswerResult.Source.GENERATED, answer, hits, traceId, 0);
         } catch (RuntimeException ex) {
             log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案",
                     request.tenantId(), traceId, plugin.name(), ex);
-            return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(request.tenantId()), hits, traceId, 0);
         }
+        if (answer.isEmpty()) {
+            return fallback(request.tenantId(), hits, traceId);
+        }
+        return new AnswerResult(AnswerResult.Source.GENERATED, answer.toString(), hits, traceId, 0);
     }
 
     /** 去重（同 faqId 取最高分）、按分数倒序、截断 topK。 */

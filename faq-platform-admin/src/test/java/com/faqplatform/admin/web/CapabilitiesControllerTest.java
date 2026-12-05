@@ -19,7 +19,8 @@ class CapabilitiesControllerTest {
 
     private static CapabilitiesController controller(String configured) {
         PipelineProperties pipeline = new PipelineProperties(5, 3, 0.55, 3000, 500, "不知道",
-                new PipelineProperties.Steps(true, false, false));
+                new PipelineProperties.Steps(true, false, false),
+                PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512);
         return new CapabilitiesController(new PluginRegistry(List.of()), pipeline, configured);
     }
 
