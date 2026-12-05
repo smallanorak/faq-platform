@@ -1,0 +1,117 @@
+package com.faqplatform.plugin.llm.openai;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.LlmRequest;
+import com.faqplatform.core.model.LlmTurn;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * 生成插件：SSE 增量解析、提示词构造、非 200 降级。
+ */
+class OpenAiLlmPluginTest {
+
+    private HttpServer server;
+
+    @AfterEach
+    void stop() {
+        if (server != null) {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void streamsDeltasFromSse() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"你好\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"，世界\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{}}]}\n\n"
+                + "data: [DONE]\n\n";
+        OpenAiLlmPlugin plugin = pluginWith(sse);
+
+        List<String> deltas = new ArrayList<>();
+        plugin.generateStream(request(), deltas::add);
+
+        assertEquals(List.of("你好", "，世界"), deltas, "空 delta 应被忽略");
+        assertEquals("你好，世界", plugin.generate(request()), "非流式调用应聚合同一段内容");
+    }
+
+    @Test
+    void payloadCarriesContextAndHistory() throws Exception {
+        OpenAiLlmPlugin plugin = pluginWith("data: [DONE]\n\n");
+        LlmRequest request = new LlmRequest("系统提示", 1L, "那退款呢",
+                List.of(new FaqHit(7L, "如何退款", "在订单页申请退款", 0.6, "question")),
+                List.of(new LlmTurn("怎么退货", "在订单页提交退货申请")), 256);
+
+        JsonNode payload = plugin.buildPayload(request);
+
+        assertEquals("test-model", payload.path("model").asText());
+        assertTrue(payload.path("stream").asBoolean());
+        assertEquals(256, payload.path("max_tokens").asInt());
+        JsonNode messages = payload.path("messages");
+        assertEquals(4, messages.size(), "system + 一轮历史（user/assistant）+ 当前问题");
+        String system = messages.get(0).path("content").asText();
+        assertTrue(system.contains("系统提示"));
+        assertTrue(system.contains("如何退款"), "候选问题应作为参考资料注入");
+        assertEquals("怎么退货", messages.get(1).path("content").asText());
+        assertEquals("那退款呢", messages.get(3).path("content").asText());
+    }
+
+    @Test
+    void non200ResponseThrowsForPipelineToFallback() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] body = "{\"error\":\"invalid api key\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(401, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(properties(baseUrl()));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class,
+                () -> plugin.generate(request()));
+        assertTrue(ex.getMessage().contains("401"));
+    }
+
+    private OpenAiLlmPlugin pluginWith(String sse) throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = sse.getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        return new OpenAiLlmPlugin(properties(baseUrl()));
+    }
+
+    private String baseUrl() {
+        return "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+    }
+
+    private OpenAiLlmProperties properties(String baseUrl) {
+        return new OpenAiLlmProperties(true, baseUrl, "test-key", "test-model",
+                3000, 256, 0.2, "默认提示", 3, 600, 200);
+    }
+
+    private LlmRequest request() {
+        return new LlmRequest(null, 1L, "如何退款", List.of(), List.of(), 128);
+    }
+}

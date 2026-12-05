@@ -1,0 +1,200 @@
+package com.faqplatform.plugin.llm.openai;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.LlmRequest;
+import com.faqplatform.core.model.LlmTurn;
+import com.faqplatform.core.spi.LlmPlugin;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
+
+/**
+ * OpenAI 兼容协议的生成插件。
+ *
+ * <p>只依赖 JDK 的 HttpClient，不引入厂商 SDK：切换 DeepSeek / Qwen / 豆包 / 本地 vLLM
+ * 只改 {@code faq.plugin.llm.openai.base-url} 与 {@code model}。回答一律走 SSE 流式接口，
+ * 非流式调用由 {@link #generate} 聚合增量实现，两条路径共用同一段提示词构造逻辑。</p>
+ *
+ * <p>失败一律抛 {@link IllegalStateException}，由 Pipeline 捕获后降级为兜底答案——
+ * 插件不自行返回「抱歉」，避免兜底话术出现两套。</p>
+ */
+public class OpenAiLlmPlugin implements LlmPlugin {
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private final OpenAiLlmProperties properties;
+    private final HttpClient httpClient;
+    private final URI endpoint;
+
+    public OpenAiLlmPlugin(OpenAiLlmProperties properties) {
+        this.properties = properties;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(Math.min(5000, properties.timeoutMs())))
+                .build();
+        this.endpoint = URI.create(resolveEndpoint(properties.baseUrl()));
+    }
+
+    /** 允许 base-url 直接写到 {@code /chat/completions}，也允许只写到版本段。 */
+    private static String resolveEndpoint(String baseUrl) {
+        String base = baseUrl == null || baseUrl.isBlank()
+                ? "https://api.openai.com/v1" : baseUrl.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+    }
+
+    @Override
+    public String name() {
+        return "llm-openai";
+    }
+
+    @Override
+    public int order() {
+        // 生成插件目前只有这一种；数值留小，未来接入本地推理时可排在它前面
+        return 10;
+    }
+
+    @Override
+    public boolean enabled() {
+        return properties.enabled();
+    }
+
+    @Override
+    public boolean streaming() {
+        return true;
+    }
+
+    @Override
+    public String generate(LlmRequest request) {
+        StringBuilder answer = new StringBuilder();
+        generateStream(request, answer::append);
+        return answer.toString();
+    }
+
+    @Override
+    public void generateStream(LlmRequest request, java.util.function.Consumer<String> onDelta) {
+        String payload = buildPayload(request).toString();
+        HttpRequest httpRequest = HttpRequest.newBuilder(endpoint)
+                .timeout(Duration.ofMillis(properties.timeoutMs()))
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .header("Authorization", "Bearer " + properties.apiKey())
+                .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                .build();
+        HttpResponse<InputStream> response;
+        try {
+            response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
+        } catch (IOException ex) {
+            throw new IllegalStateException("调用模型服务失败：" + ex.getMessage(), ex);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("调用模型服务被中断", ex);
+        }
+        if (response.statusCode() != 200) {
+            throw new IllegalStateException("模型服务返回 " + response.statusCode() + "：" + readBriefly(response.body()));
+        }
+        readStream(response.body(), onDelta);
+    }
+
+    /** 解析 SSE：只处理 {@code data:} 行，遇到 {@code [DONE]} 结束。 */
+    private void readStream(InputStream body, java.util.function.Consumer<String> onDelta) {
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(body, StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (!line.startsWith("data:")) {
+                    continue;
+                }
+                String data = line.substring(5).trim();
+                if (data.isEmpty() || "[DONE]".equals(data)) {
+                    continue;
+                }
+                JsonNode node = MAPPER.readTree(data);
+                JsonNode delta = node.path("choices").path(0).path("delta").path("content");
+                if (delta.isTextual() && !delta.asText().isEmpty()) {
+                    onDelta.accept(delta.asText());
+                }
+            }
+        } catch (IOException ex) {
+            throw new IllegalStateException("读取模型流式响应失败：" + ex.getMessage(), ex);
+        }
+    }
+
+    private static String readBriefly(InputStream body) {
+        try (InputStream in = body) {
+            byte[] buffer = new byte[512];
+            int read = in.read(buffer);
+            return read <= 0 ? "" : new String(buffer, 0, read, StandardCharsets.UTF_8);
+        } catch (IOException ex) {
+            return "";
+        }
+    }
+
+    /**
+     * 构造请求体。消息顺序：system（提示词 + 参考资料）→ 历史问答 → 当前问题。
+     * 参考资料放在 system 里而不是当前问题里，是为了让模型把它当约束而不是对话内容。
+     */
+    ObjectNode buildPayload(LlmRequest request) {
+        ObjectNode root = MAPPER.createObjectNode();
+        root.put("model", properties.model());
+        root.put("stream", true);
+        root.put("temperature", properties.temperature());
+        root.put("max_tokens", request.maxTokens() > 0 ? request.maxTokens() : properties.maxTokens());
+
+        ArrayNode messages = root.putArray("messages");
+        ObjectNode system = messages.addObject();
+        system.put("role", "system");
+        system.put("content", systemMessage(request));
+
+        for (LlmTurn turn : request.history()) {
+            if (turn == null || turn.question() == null || turn.answer() == null) {
+                continue;
+            }
+            messages.addObject().put("role", "user").put("content", turn.question());
+            messages.addObject().put("role", "assistant")
+                    .put("content", truncate(turn.answer(), properties.historyChars()));
+        }
+        messages.addObject().put("role", "user").put("content", request.question());
+        return root;
+    }
+
+    private String systemMessage(LlmRequest request) {
+        String base = request.systemPrompt() != null && !request.systemPrompt().isBlank()
+                ? request.systemPrompt() : properties.systemPrompt();
+        List<FaqHit> context = request.context();
+        if (context.isEmpty()) {
+            return base;
+        }
+        StringBuilder builder = new StringBuilder(base).append("\n\n参考资料：");
+        int count = 0;
+        for (FaqHit hit : context) {
+            if (count >= properties.maxContextItems()) {
+                break;
+            }
+            builder.append("\n").append(count + 1).append(". 问：").append(hit.question())
+                    .append("\n   答：").append(truncate(hit.answer(), properties.maxContextChars()));
+            count++;
+        }
+        return builder.toString();
+    }
+
+    private static String truncate(String text, int max) {
+        if (text == null) {
+            return "";
+        }
+        return text.length() <= max ? text : text.substring(0, max);
+    }
+}

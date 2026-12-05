@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.config.FaqCoreAutoConfiguration;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
+import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.faq.repository.JdbcFaqStore;
+import com.faqplatform.faq.repository.JdbcSessionTurnStore;
 import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCategoryService;
 import com.faqplatform.faq.service.FaqImportExportService;
@@ -105,5 +107,16 @@ public class FaqAutoConfiguration {
     @ConditionalOnMissingBean
     public FallbackPhraseResolver fallbackPhraseResolver(TenantPhraseService tenantPhraseService) {
         return tenantPhraseService::resolveFallback;
+    }
+
+    /**
+     * 会话轮次存储，供 Pipeline 做多轮上下文。
+     * <p>缺少实现时编排器按单轮处理，问答本身不受影响。</p>
+     */
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    public SessionTurnStore sessionTurnStore(JdbcTemplate jdbcTemplate) {
+        return new JdbcSessionTurnStore(jdbcTemplate);
     }
 }
