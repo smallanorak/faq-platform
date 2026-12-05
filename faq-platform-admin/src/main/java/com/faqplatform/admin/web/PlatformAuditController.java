@@ -6,6 +6,9 @@ import com.faqplatform.statistic.AuditLogQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -26,6 +29,7 @@ import java.time.LocalDate;
 @SecurityRequirement(name = "platform-token")
 @RestController
 @RequestMapping("/api/v1/platform/audit")
+@Validated
 public class PlatformAuditController {
 
     private final AuditLogQuery auditLogQuery;
@@ -43,8 +47,8 @@ public class PlatformAuditController {
             @RequestParam(required = false) String operator,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size) {
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size) {
         AuditLogQuery.checkRange(from, to);
         return ApiResponse.ok(auditLogQuery.pageCross(
                 new AuditLogQuery.AuditFilter(tenantId, action, operator, from, to), page, size));

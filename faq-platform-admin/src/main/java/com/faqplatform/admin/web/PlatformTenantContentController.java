@@ -10,6 +10,9 @@ import com.faqplatform.faq.service.FaqService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -37,6 +40,7 @@ import org.springframework.web.bind.annotation.RestController;
 @SecurityRequirement(name = "platform-token")
 @RestController
 @RequestMapping("/api/v1/platform/tenant")
+@Validated
 public class PlatformTenantContentController {
 
     private final FaqService faqService;
@@ -51,8 +55,8 @@ public class PlatformTenantContentController {
             description = "status / keyword 可选；只读，每次调用写一条 PLATFORM_VIEW_FAQ 审计")
     @GetMapping("/{tenantId}/faq")
     public ApiResponse<PageResult<FaqDoc>> page(@PathVariable Long tenantId,
-                                                @RequestParam(defaultValue = "1") int page,
-                                                @RequestParam(defaultValue = "20") int size,
+                                                @RequestParam(defaultValue = "1") @Min(1) int page,
+                                                @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
                                                 @RequestParam(required = false) String status,
                                                 @RequestParam(required = false) String keyword) {
         PageResult<FaqDoc> result = faqService.page(tenantId, status, keyword, null, null, page, size);

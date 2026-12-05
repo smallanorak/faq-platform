@@ -132,21 +132,35 @@ public class AnswerPipeline {
         return result.withCostMs(cost);
     }
 
+    /**
+     * 依次尝试所有可用召回插件，前一个返回空或抛异常时落到下一个。
+     *
+     * <p>不「择一」的原因：装了 ES 之后内存插件仍在，ES 抖动时如果直接返回空，
+     * 调用方看到的是「没有答案」而不是「降级答案」；逐个退让能把故障对问答质量的影响
+     * 限制在「这一条没命中」而不是「整站不可用」。代价是未命中时多一次内存查询，
+     * 与一次网络故障相比可以忽略。</p>
+     */
     private List<FaqHit> search(SearchRequest request) {
-        SearchPlugin plugin = registry.pickSearch(request).orElse(null);
-        if (plugin == null) {
+        List<SearchPlugin> candidates = registry.searchCandidates(request);
+        if (candidates.isEmpty()) {
             log.warn("[tenant={}][trace={}] 没有可用的召回插件，返回空结果",
                     request.tenantId(), request.traceId());
             return List.of();
         }
-        try {
-            List<FaqHit> hits = plugin.search(request);
-            return normalizeHits(hits, request.topK());
-        } catch (RuntimeException ex) {
-            log.error("[tenant={}][trace={}][plugin={}] 召回失败，降级为空结果",
-                    request.tenantId(), request.traceId(), plugin.name(), ex);
-            return List.of();
+        for (SearchPlugin plugin : candidates) {
+            try {
+                List<FaqHit> hits = plugin.search(request);
+                if (hits != null && !hits.isEmpty()) {
+                    return normalizeHits(hits, request.topK());
+                }
+                log.debug("[tenant={}][trace={}][plugin={}] 召回为空，尝试下一个插件",
+                        request.tenantId(), request.traceId(), plugin.name());
+            } catch (RuntimeException ex) {
+                log.error("[tenant={}][trace={}][plugin={}] 召回失败，尝试下一个插件",
+                        request.tenantId(), request.traceId(), plugin.name(), ex);
+            }
         }
+        return List.of();
     }
 
     private List<FaqHit> rerank(SearchRequest request, List<FaqHit> hits) {

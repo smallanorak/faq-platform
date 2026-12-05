@@ -17,6 +17,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -44,6 +47,7 @@ import java.util.List;
 @SecurityRequirement(name = "admin-token")
 @RestController
 @RequestMapping("/api/v1/tenant/faq")
+@Validated
 public class FaqAdminController {
 
     private final FaqService faqService;
@@ -61,8 +65,8 @@ public class FaqAdminController {
             description = "status / keyword / categoryId / tag 均为可选，可组合；keyword 同时匹配问题与答案；"
                     + "tag 按逗号分隔标签的边界匹配；非法枚举返回 400")
     @GetMapping
-    public ApiResponse<PageResult<FaqDoc>> page(@RequestParam(defaultValue = "1") int page,
-                                                @RequestParam(defaultValue = "20") int size,
+    public ApiResponse<PageResult<FaqDoc>> page(@RequestParam(defaultValue = "1") @Min(1) int page,
+                                                @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
                                                 @RequestParam(required = false) String status,
                                                 @RequestParam(required = false) String keyword,
                                                 @RequestParam(required = false) Long categoryId,

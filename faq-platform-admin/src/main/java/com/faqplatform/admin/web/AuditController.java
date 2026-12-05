@@ -7,6 +7,9 @@ import com.faqplatform.statistic.AuditLogQuery;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -22,6 +25,7 @@ import java.time.LocalDate;
 @RequestMapping("/api/v1/tenant/audit")
 @Tag(name = "租户-审计")
 @SecurityRequirement(name = "admin-token")
+@Validated
 public class AuditController {
 
     private final AuditLogQuery auditLogQuery;
@@ -39,8 +43,8 @@ public class AuditController {
     @Operation(summary = "审计日志分页查询（action 非法 400，日期区间闭区间）")
     @GetMapping
     public ApiResponse<PageResult<AuditLogQuery.AuditEntry>> page(
-            @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String operator,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
