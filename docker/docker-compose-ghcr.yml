@@ -1,0 +1,50 @@
+# 用 GHCR 上已构建的镜像启动，不在本地编译：适合只想试用、不想装 JDK/Maven 的人。
+# 用法：docker compose -f docker-compose-ghcr.yml up -d
+# 与 docker-compose-lite.yml 的唯一区别是 app 段用 image 代替 build，其余一致。
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: faq-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root123456
+      MYSQL_DATABASE: faq_platform
+      MYSQL_USER: faq
+      MYSQL_PASSWORD: faq123456
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "3306:3306"
+    volumes:
+      - faq-mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-pfaq123456"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app:
+    # main 分支每次合入都会覆盖 latest；需要可复现请把 latest 换成具体 commit sha 标签
+    image: ghcr.io/smallanorak/faq-platform:latest
+    container_name: faq-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
+      FAQ_DB_USER: faq
+      FAQ_DB_PASSWORD: faq123456
+      FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
+      FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-true}
+    ports:
+      - "8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health"]
+      interval: 15s
+      timeout: 3s
+      start_period: 40s
+      retries: 10
+
+volumes:
+  faq-mysql-data:
