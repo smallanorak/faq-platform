@@ -45,13 +45,25 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 - 指标、日志、审计不加高基数标签（`tenantId`、`traceId`、原始问题文本一律不进标签）
 - 注释用中文，标识符用英文
 
-## 提交 PR
+## 分支模型与提交 PR
 
-1. 从 `main` 切分支：`feat/xxx`、`fix/xxx`、`docs/xxx`
-2. 提交信息遵循 Conventional Commits：`feat(openapi): 支持按应用维度配置限流` 
-3. PR 描述里写清：**改了什么 / 为什么 / 怎么验证**，贴关键命令输出或截图
-4. CI 必须绿；新增行为要带测试
-5. 用户可见的变化同步更新 `CHANGELOG.md` 的 `[Unreleased]` 段
+`main` 只放发布态，日常开发在 `develop`：
+
+1. 从 `develop` 切功能分支：`feat/xxx`、`fix/xxx`、`docs/xxx`（小改动也可以直接提交到 `develop`）
+2. 提交信息遵循 Conventional Commits：`feat(openapi): 支持按应用维度配置限流`
+3. 合并方向只有一条：`feat/* → develop → main`。**不要直接在 `main` 上提交**，仓库自带的 `pre-commit` 钩子会拦下来
+4. PR 描述里写清：**改了什么 / 为什么 / 怎么验证**，贴关键命令输出或截图
+5. CI 必须绿；新增行为要带测试
+6. 用户可见的变化同步更新 `CHANGELOG.md` 的 `[Unreleased]` 段
+
+每次 clone 后装一次钩子：
+
+```bash
+cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+```
+
+> 私有仓库的免费额度不支持服务端分支保护（GitHub 要求 Pro 或公开仓库才能启用 Branch protection / Rulesets）。
+> 所以「不能直接推 `main`」现在靠约定 + 本地钩子保证。升级 Pro 或转公开后，建议在服务端补上：禁止强推、禁止删除、要求 PR 且 CI 通过。
 
 涉及安全修复请不要走公开 PR，见 [SECURITY.md](SECURITY.md)。
 
