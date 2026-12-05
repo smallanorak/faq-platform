@@ -1,11 +1,18 @@
 version: 2
+
+# 依赖升级统一指向 develop，不直接砸主干。
+# 跨大版本的升级在 CI 上大概率是红的，即使自动开 PR 也合不掉——这类交给 issue 跟踪，
+# 所以下面按依赖把 major 升级排除掉，避免 PR 列表里堆积永远合不掉的红叉。
 updates:
   - package-ecosystem: maven
     directory: "/"
+    target-branch: develop
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
     groups:
       # Spring 全家桶版本必须一致，拆成多个 PR 会导致构建中间态失败
       spring:
@@ -18,12 +25,39 @@ updates:
           - "org.mockito*"
           - "org.assertj*"
           - "org.testcontainers*"
+      build:
+        patterns:
+          - "com.diffplug.spotless*"
+          - "org.jacoco*"
+          - "org.apache.maven.plugins*"
     ignore:
-      # 主版本升级（Spring Boot 3 → 4、MySQL 驱动大版本）需要人工评估
+      # 主版本升级需要人工评估并连测试一起改，单独排期（见 issue「依赖大版本升级」）
       - dependency-name: "org.springframework.boot:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.springdoc:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "org.testcontainers:*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "com.diffplug.spotless:*"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: develop
     schedule:
       interval: monthly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: "/docker"
+    target-branch: develop
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: "chore(docker)"

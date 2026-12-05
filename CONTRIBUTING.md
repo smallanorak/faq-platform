@@ -29,6 +29,13 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 
 两者都没有时集成测试会整类跳过，不会让 `mvn test` 变红——这是刻意设计，本地开发和 CI 用同一套命令。
 
+## 分支与提交
+
+- 功能从 `develop` 切 `feat/<topic>`，缺陷从 `develop` 切 `fix/<topic>`，不直接往 `main` 推
+- PR 目标分支是 `develop`；`main` 只接受来自 `release/*` 的合并
+- 提交信息按 `type(scope): 说明` 写，`type` 用 `feat` / `fix` / `chore` / `docs` / `perf` / `test`
+- 完整流程（含 hotfix 与版本号规则）见 [docs/分支与发布流程.md](docs/分支与发布流程.md)
+
 ## 架构约束（PR 会被拒的红线）
 
 1. **依赖方向单一**：`core` 不依赖任何业务模块；`admin` 不依赖 `openapi`。新增跨模块能力走 SPI 或事件，不走反向 import。
