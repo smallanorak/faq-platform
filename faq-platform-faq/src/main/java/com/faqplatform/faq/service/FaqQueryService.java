@@ -247,8 +247,8 @@ public class FaqQueryService {
         args.add(tenantId);
         args.addAll(ids);
         return jdbcTemplate.query(
-                "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN ("
-                        + placeholders + ")",
+                "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN (" + placeholders
+                        + ")",
                 FaqRowMapper.INSTANCE,
                 args.toArray());
     }

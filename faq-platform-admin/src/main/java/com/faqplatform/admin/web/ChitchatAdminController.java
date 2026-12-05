@@ -47,8 +47,7 @@ public class ChitchatAdminController {
     @Operation(summary = "新增闲聊")
     @PostMapping
     public ApiResponse<Long> create(@Valid @RequestBody ChitchatRequest request) {
-        return ApiResponse.ok(
-                chitchatService.create(TenantContext.requireTenantId(), request.toCommand(), operator()));
+        return ApiResponse.ok(chitchatService.create(TenantContext.requireTenantId(), request.toCommand(), operator()));
     }
 
     @Operation(summary = "编辑闲聊")

@@ -69,8 +69,7 @@ class OpenAiQueryRewritePluginTest {
         server.start();
         OpenAiQueryRewritePlugin plugin = new OpenAiQueryRewritePlugin(properties());
 
-        IllegalStateException ex =
-                assertThrows(IllegalStateException.class, () -> plugin.rewrite(1L, "hi", List.of()));
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.rewrite(1L, "hi", List.of()));
         assertTrue(ex.getMessage().contains("500"));
     }
 

@@ -30,13 +30,11 @@ public class ChitchatService implements ChitchatPlugin {
     private static final int MAX_QUESTION = 200;
     private static final int MAX_ANSWER = 1000;
 
-    private static final String SQL_LIST =
-            "SELECT id, question, answer, sort_no, enabled, created_at, updated_at "
-                    + "FROM faq_chitchat WHERE tenant_id = ? AND deleted = 0 ORDER BY sort_no, id";
+    private static final String SQL_LIST = "SELECT id, question, answer, sort_no, enabled, created_at, updated_at "
+            + "FROM faq_chitchat WHERE tenant_id = ? AND deleted = 0 ORDER BY sort_no, id";
 
-    private static final String SQL_FIND =
-            "SELECT id, question, answer, sort_no, enabled, created_at, updated_at "
-                    + "FROM faq_chitchat WHERE tenant_id = ? AND id = ? AND deleted = 0";
+    private static final String SQL_FIND = "SELECT id, question, answer, sort_no, enabled, created_at, updated_at "
+            + "FROM faq_chitchat WHERE tenant_id = ? AND id = ? AND deleted = 0";
 
     private static final String SQL_INSERT =
             "INSERT INTO faq_chitchat (tenant_id, question, answer, sort_no, enabled) VALUES (?, ?, ?, ?, ?)";
@@ -124,7 +122,12 @@ public class ChitchatService implements ChitchatPlugin {
         }
         long id = key.longValue();
         invalidate(tenantId);
-        audit(tenantId, AuditAction.CHITCHAT_CREATE, id, "question=" + cmd.question() + ",enabled=" + cmd.enabled(), operator);
+        audit(
+                tenantId,
+                AuditAction.CHITCHAT_CREATE,
+                id,
+                "question=" + cmd.question() + ",enabled=" + cmd.enabled(),
+                operator);
         return id;
     }
 
@@ -133,7 +136,12 @@ public class ChitchatService implements ChitchatPlugin {
         ChitchatCommand cmd = normalize(command);
         jdbcTemplate.update(SQL_UPDATE, cmd.question(), cmd.answer(), cmd.sortNo(), cmd.enabled(), tenantId, id);
         invalidate(tenantId);
-        audit(tenantId, AuditAction.CHITCHAT_UPDATE, id, "question=" + cmd.question() + ",enabled=" + cmd.enabled(), operator);
+        audit(
+                tenantId,
+                AuditAction.CHITCHAT_UPDATE,
+                id,
+                "question=" + cmd.question() + ",enabled=" + cmd.enabled(),
+                operator);
     }
 
     public void setEnabled(long tenantId, long id, boolean enabled, String operator) {
@@ -157,8 +165,8 @@ public class ChitchatService implements ChitchatPlugin {
     private List<ChitchatEntry> loadEnabled(long tenantId) {
         return jdbcTemplate.query(
                 SQL_ENABLED,
-                (rs, rowNum) -> new ChitchatEntry(
-                        TextNormalizer.normalize(rs.getString("question")), rs.getString("answer")),
+                (rs, rowNum) ->
+                        new ChitchatEntry(TextNormalizer.normalize(rs.getString("question")), rs.getString("answer")),
                 tenantId);
     }
 
@@ -182,10 +190,7 @@ public class ChitchatService implements ChitchatPlugin {
             throw new BizException(ErrorCode.PARAM_INVALID, "闲聊回复不能超过 " + MAX_ANSWER + " 字");
         }
         return new ChitchatCommand(
-                question,
-                answer,
-                raw.sortNo() == null ? 0 : raw.sortNo(),
-                raw.enabled() == null || raw.enabled());
+                question, answer, raw.sortNo() == null ? 0 : raw.sortNo(), raw.enabled() == null || raw.enabled());
     }
 
     private void audit(long tenantId, AuditAction action, long id, String detail, String operator) {

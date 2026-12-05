@@ -103,8 +103,7 @@ public class OpenAiRerankPlugin implements RerankPlugin {
         if (!properties.apiKey().isBlank()) {
             builder.header("Authorization", "Bearer " + properties.apiKey());
         }
-        HttpRequest request = builder
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+        HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
                 .build();
 
         HttpResponse<String> response;

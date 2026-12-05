@@ -9,7 +9,6 @@ import com.faqplatform.core.pipeline.PluginRegistry;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -50,12 +49,13 @@ class FaqDocumentServiceTest {
     @Test
     void importMarkdownCreatesDrafts() {
         String md = "# 如何申请退款\n在订单页点击申请退款。\n\n# 如何修改收货地址\n在个人中心修改。";
-        FaqDocumentService.ImportReport report = documentService.importDocument(
-                1L, "faq.md", md.getBytes(StandardCharsets.UTF_8), null);
+        FaqDocumentService.ImportReport report =
+                documentService.importDocument(1L, "faq.md", md.getBytes(StandardCharsets.UTF_8), null);
 
         assertEquals(2, report.created());
         assertEquals(2, report.questions().size());
-        FaqDoc first = faqService.require(1L, faqService.findIdByQuestion(1L, "如何申请退款").orElseThrow());
+        FaqDoc first =
+                faqService.require(1L, faqService.findIdByQuestion(1L, "如何申请退款").orElseThrow());
         assertEquals(FaqDoc.Status.DRAFT, first.status(), "文档导入应生成草稿，不直接进线上召回");
     }
 

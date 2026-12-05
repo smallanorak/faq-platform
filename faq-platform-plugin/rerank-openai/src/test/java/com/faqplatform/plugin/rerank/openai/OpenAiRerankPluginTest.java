@@ -43,17 +43,11 @@ class OpenAiRerankPluginTest {
         });
         server.start();
         OpenAiRerankPlugin plugin = new OpenAiRerankPlugin(new OpenAiRerankProperties(
-                true,
-                "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
-                "k",
-                "m",
-                5000));
+                true, "http://127.0.0.1:" + server.getAddress().getPort() + "/v1", "k", "m", 5000));
 
-        List<FaqHit> hits = List.of(
-                new FaqHit(1L, "问题A", "答案A", 0.9, "question"),
-                new FaqHit(2L, "问题B", "答案B", 0.8, "question"));
-        List<FaqHit> reranked =
-                plugin.rerank(new SearchRequest(1L, "query", 2, 0.35, null, "t"), hits);
+        List<FaqHit> hits =
+                List.of(new FaqHit(1L, "问题A", "答案A", 0.9, "question"), new FaqHit(2L, "问题B", "答案B", 0.8, "question"));
+        List<FaqHit> reranked = plugin.rerank(new SearchRequest(1L, "query", 2, 0.35, null, "t"), hits);
 
         assertEquals(2, reranked.size());
         assertEquals(2L, reranked.get(0).faqId(), "与 query 更相似的问题应排前面");
@@ -63,7 +57,9 @@ class OpenAiRerankPluginTest {
 
     @Test
     void resolvesEndpointVariants() {
-        assertEquals("https://api.openai.com/v1/embeddings", OpenAiRerankPlugin.resolveEndpoint("https://api.openai.com/v1"));
+        assertEquals(
+                "https://api.openai.com/v1/embeddings",
+                OpenAiRerankPlugin.resolveEndpoint("https://api.openai.com/v1"));
         assertEquals(
                 "https://api.openai.com/v1/embeddings",
                 OpenAiRerankPlugin.resolveEndpoint("https://api.openai.com/v1/"));

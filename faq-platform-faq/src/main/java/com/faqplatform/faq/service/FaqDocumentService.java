@@ -31,8 +31,7 @@ public class FaqDocumentService {
     private static final int MAX_QUESTION = 500;
 
     private static final String DOC_QA_PROMPT =
-            "你是 FAQ 整理助手。请根据下面这段资料提炼出最常见的一个问题和对应的标准答案，"
-                    + "严格按两行输出，第一行 Q: 问题，第二行 A: 答案，不要输出其他内容。";
+            "你是 FAQ 整理助手。请根据下面这段资料提炼出最常见的一个问题和对应的标准答案，" + "严格按两行输出，第一行 Q: 问题，第二行 A: 答案，不要输出其他内容。";
 
     private final FaqService faqService;
     private final ObjectProvider<PluginRegistry> registryProvider;
@@ -103,8 +102,8 @@ public class FaqDocumentService {
         LlmPlugin llm = llmPlugin();
         if (llm != null) {
             try {
-                LlmCompletion completion = llm.complete(
-                        new LlmRequest(DOC_QA_PROMPT, tenantId, segment, List.of(), List.of(), 512), null);
+                LlmCompletion completion =
+                        llm.complete(new LlmRequest(DOC_QA_PROMPT, tenantId, segment, List.of(), List.of(), 512), null);
                 if (completion != null && completion.text() != null) {
                     QaPair pair = parseQa(completion.text());
                     if (pair != null) {

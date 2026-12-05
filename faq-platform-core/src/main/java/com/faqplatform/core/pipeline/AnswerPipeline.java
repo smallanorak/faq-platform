@@ -282,7 +282,8 @@ public class AnswerPipeline {
     }
 
     /** 取会话最近若干轮。存储异常时按单轮处理，不影响回答。 */
-    private List<LlmTurn> loadHistory(AskCommand command) {        int turns = properties.sessionHistoryTurns();
+    private List<LlmTurn> loadHistory(AskCommand command) {
+        int turns = properties.sessionHistoryTurns();
         if (sessionTurnStore == null
                 || turns <= 0
                 || command.sessionId() == null

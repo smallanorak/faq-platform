@@ -27,8 +27,7 @@ public class OpenAiQueryRewritePlugin implements QueryRewritePlugin {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     private static final String REWRITE_PROMPT =
-            "你是对话改写助手。请根据对话历史，把用户当前的问题改写成一句独立、完整的问题，"
-                    + "补全其中的指代与省略。只输出改写后的问题本身，不要解释，不要加任何前缀或标点外的内容。";
+            "你是对话改写助手。请根据对话历史，把用户当前的问题改写成一句独立、完整的问题，" + "补全其中的指代与省略。只输出改写后的问题本身，不要解释，不要加任何前缀或标点外的内容。";
 
     private final OpenAiLlmProperties properties;
     private final HttpClient http;
@@ -79,9 +78,7 @@ public class OpenAiQueryRewritePlugin implements QueryRewritePlugin {
                 messages.addObject().put("role", "assistant").put("content", turn.answer());
             }
         }
-        messages.addObject()
-                .put("role", "user")
-                .put("content", "当前问题：" + (question == null ? "" : question));
+        messages.addObject().put("role", "user").put("content", "当前问题：" + (question == null ? "" : question));
 
         HttpRequest.Builder builder = HttpRequest.newBuilder(endpoint)
                 .timeout(Duration.ofMillis(properties.timeoutMs()))
@@ -89,8 +86,7 @@ public class OpenAiQueryRewritePlugin implements QueryRewritePlugin {
         if (!properties.apiKey().isBlank()) {
             builder.header("Authorization", "Bearer " + properties.apiKey());
         }
-        HttpRequest request = builder
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+        HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
                 .build();
 
         HttpResponse<String> response;

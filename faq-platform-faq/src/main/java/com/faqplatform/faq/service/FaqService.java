@@ -433,8 +433,7 @@ public class FaqService {
         args.add(tenantId);
         args.addAll(ids);
         Long count = jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN ("
-                        + placeholders + ")",
+                "SELECT COUNT(1) FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN (" + placeholders + ")",
                 Long.class,
                 args.toArray());
         if (count == null || count != ids.size()) {
