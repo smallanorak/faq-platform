@@ -17,6 +17,7 @@ COPY faq-platform-plugin/memory-search/pom.xml faq-platform-plugin/memory-search
 COPY faq-platform-plugin/es-search/pom.xml faq-platform-plugin/es-search/
 COPY faq-platform-plugin/vector-search/pom.xml faq-platform-plugin/vector-search/
 COPY faq-platform-plugin/llm-openai/pom.xml faq-platform-plugin/llm-openai/
+COPY faq-platform-plugin/rerank-openai/pom.xml faq-platform-plugin/rerank-openai/
 COPY faq-platform-statistic/pom.xml faq-platform-statistic/
 COPY faq-platform-admin/pom.xml faq-platform-admin/
 COPY faq-platform-openapi/pom.xml faq-platform-openapi/
