@@ -5,7 +5,19 @@
 
 ## [Unreleased]
 
-暂无。
+### Added
+
+- 平台端用量视图补充生成口径：`GET /api/v1/platform/usage` 的租户行新增 `generated`、`promptTokens`、`completionTokens`，管理台「租户用量」增加生成次数与两列 token，便于按租户核对模型消耗。
+- 管理台新增「生成设置」页签，直接读写当前租户的系统提示词，`available=false` 的 Lite 部署只读并提示原因。
+
+### Fixed
+
+- 流式问答线程池改为有界队列（`faq.openapi.stream-threads` 默认 4，`faq.openapi.stream-queue` 默认 64）：队列满时立即回 `error` 事件说明排队已满，避免请求排到 60s 超时后拿到空响应。
+- 流式问答处理异常时记录租户、traceId 与堆栈，之前只回通用错误文案，排障时无日志可查。
+
+### Docs
+
+- 修正差异化表中「模型按租户装配」的表述：插件是实例级装配，租户级可覆盖的是系统提示词。
 
 ## [0.3.0] - 2026-12-05
 

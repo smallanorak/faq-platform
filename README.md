@@ -80,7 +80,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | 维度 | 常见开源方案 | FAQ Platform |
 | --- | --- | --- |
 | 定位 | RAG 应用编排 / IM 客服窗口 / 单点 FAQ 页面 | 面向业务系统的问答中台，可嵌入、可被多系统调用 |
-| 租户 | 单租户或弱隔离 | 租户级数据 / 配置 / 索引 / 配额隔离；模型由 `LlmPlugin` 按租户装配 |
+| 租户 | 单租户或弱隔离 | 租户级数据 / 索引 / 配额隔离，系统提示词可按租户覆盖；生成插件全局装配，模型按实例选型 |
 | FAQ 治理 | 只有问题 + 答案 | 标准问题 + 同义问法 + 版本快照 + 四态发布闸门（含提交人 / 发布人留痕）+ 负反馈收集 |
 | 部署 | 依赖重（向量库、大模型） | 默认只要 MySQL；ES / 向量库 / LLM 都按插件叠加，能力矩阵由 `/capabilities` 自证 |
 | 接入 | 只有 HTTP 接口 | AppKey + HMAC 签名 + 防重放 + 限流；管理端与平台端两套令牌完全隔离 |
@@ -216,8 +216,8 @@ http://localhost:8080/admin.html
 
 | 令牌 | 头 | 本地默认 | 解锁的功能 |
 |---|---|---|---|
-| 租户管理 | `X-Admin-Token` | `local-admin-token` | FAQ 管理 |
-| 平台治理 | `X-Platform-Token` | `local-platform-token` | 接入凭据、管理令牌、租户用量 |
+| 租户管理 | `X-Admin-Token` | `local-admin-token` | FAQ 管理、统计、未命中待办、同义问法、生成设置 |
+| 平台治理 | `X-Platform-Token` | `local-platform-token` | 接入凭据、管理令牌、租户管理、租户用量 |
 
 页面能力：
 
@@ -225,7 +225,8 @@ http://localhost:8080/admin.html
 - **常用语**：按场景维护固定话术（开场白 / 兜底 / 转人工 / 结束语），可停用、编辑、软删；同一场景最多一条启用，**兜底**那条会直接用于「没命中 FAQ」时的回答，不必改配置文件
 - **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存
 - **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
-- **租户用量**：按租户看窗口内调用量、命中率、兜底与拦截次数、平均耗时、FAQ 存量；一次 `GET /api/v1/platform/usage?days=N` 拿全
+- **租户用量**：按租户看窗口内调用量、命中率、生成次数、兜底与拦截次数、平均耗时、FAQ 存量与两列 token 合计；一次 `GET /api/v1/platform/usage?days=N` 拿全
+- **生成设置**：编辑当前租户的系统提示词（1000 字以内），留空保存恢复服务端默认值；未接入配置存储的 Lite 部署只读并提示原因
 - **键盘可达性**：页签是 `role="tab"` + `aria-selected`，弹窗是 `role="dialog" aria-modal`（打开即聚焦、Tab 在框内循环、Esc 关闭、关闭后焦点还原），提示条带 `aria-live`
 
 功能边界：
@@ -618,7 +619,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/platform/usage?days=7` | 按租户聚合窗口内调用量：`total/faqHits/fallbacks/rejected/hitRate/avgCostMs` + `faqCount`（`faq_item` 未删存量）。数据直查 `qa_call_log`，含当天，不依赖日聚合任务 |
+| GET | `/api/v1/platform/usage?days=7` | 按租户聚合窗口内调用量：`total/faqHits/fallbacks/generated/rejected/promptTokens/completionTokens/hitRate/avgCostMs` + `faqCount`（`faq_item` 未删存量）。数据直查 `qa_call_log`，含当天，不依赖日聚合任务 |
 
 `hitRate` 的分母剔除了 `rejected`（被过滤器拦截的请求不该算"没答上"），所以 `faqHits + fallbacks + rejected` 才是 `total`。
 
@@ -788,7 +789,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - 生成按 token 计量但不计金额：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，单价随模型与供应商变化，需在外部按租户汇总后换算。服务端未返回用量时两列为 NULL，和「用量为 0」分开。
 - 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
 - `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
-- 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。
+- 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。生成线程与排队上限按实例计（`faq.openapi.stream-threads` / `stream-queue`），默认 4 / 64；队列满会回 `error` 事件说明排队已满，接入方应退避重试或改用普通问答接口。
 - 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。跨话题追问应携带明确问法，或等语义召回 / 查询改写落地。
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
