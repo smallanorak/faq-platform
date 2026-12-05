@@ -201,7 +201,7 @@ public class OpenApiAutoConfiguration {
                                                                  ObjectProvider<TenantGuard> tenantGuard,
                                                                  ObjectMapper objectMapper) {
         warnWeakSecrets(properties);
-        // 没有数据源时退化为「只读配置文件」，与 V7 之前的行为完全一致
+        // 无数据源时，凭据只从配置文件读取
         AppCredentialResolver resolver = resolverProvider.getIfAvailable(() -> properties::find);
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new OpenApiSignatureFilter(properties, resolver, nonceStore,
@@ -220,7 +220,7 @@ public class OpenApiAutoConfiguration {
                                                           ObjectProvider<AppCredentialResolver> resolverProvider,
                                                           ObjectMapper objectMapper) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
-        // 没有数据源时退化为「只按租户/默认配额」，与 V8 之前完全一致
+        // 无数据源时限流按租户配额计算，租户未配置时用默认配额
         registration.setFilter(new RateLimitFilter(properties, rateLimiter,
                 tenantGuard.getIfAvailable(), objectMapper,
                 resolverProvider.getIfAvailable(() -> properties::find)));

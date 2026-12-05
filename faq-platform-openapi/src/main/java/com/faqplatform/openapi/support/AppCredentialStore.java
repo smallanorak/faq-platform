@@ -162,8 +162,8 @@ public class AppCredentialStore implements AppCredentialResolver {
 
     /**
      * 密文优先、明文兼容。
-     * <p>明文分支只用于 V7 之前已入库的历史行：解不开或缺失都会让该应用不可用，
-     * 绝不会"解不开就当空密钥放过去"。</p>
+     * <p>明文分支仅用于早期版本写入、尚未加密的历史行。解不开或缺失时该应用不可用，
+     * 不会按空密钥放行。</p>
      */
     private String resolveSecret(String appId, Map<String, Object> row) {
         Object cipherValue = row.get("app_secret_cipher");

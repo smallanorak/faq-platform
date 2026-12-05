@@ -5,8 +5,7 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-      刻意不继承根 pom：SDK 有自己的版本节奏，不该被主项目版本号绑住，
-      也不该因为主项目某个模块编译失败而发不出去。
+      SDK 独立版本节奏，不继承根 pom。
     -->
     <groupId>com.faqplatform</groupId>
     <artifactId>faq-client</artifactId>
@@ -84,8 +83,8 @@
 
     <profiles>
         <!--
-          发布相关插件放在 profile 里：本地离线仓库没缓存 source/javadoc/gpg 三个插件，
-          写进默认 build 会让 mvn -o install 直接失败。发版时用 -Prelease 并保证联网。
+          源码包、Javadoc 与 GPG 签名只在 release profile 中启用，离线构建不加载。
+          发版命令：mvn -Prelease deploy
         -->
         <profile>
             <id>release</id>
@@ -136,11 +135,8 @@
     </profiles>
 
     <!--
-      发布目标地址故意留空。真发 Central 有两条路，选一条：
-        A) 新版 Central Portal：加 central-publishing-maven-plugin，在 settings.xml 配 <server id="central">，
-           然后 mvn -Prelease deploy。不需要下面的 distributionManagement。
-        B) 私有 Nexus / 老 OSSRH：取消下面的注释，把 url 换成自己的仓库。
-      现在凭空写一段 distributionManagement 只会让 mvn deploy 打到一个不存在的地址上、报一个看不懂的错。
+      发布到 Maven Central 时取消下面的注释，并补齐 <id>central</id> 对应的
+      settings.xml server 凭据；也可改用 central-publishing-maven-plugin。
     <distributionManagement>
         <repository>
             <id>central</id>

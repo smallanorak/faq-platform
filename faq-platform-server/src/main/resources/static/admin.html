@@ -265,6 +265,66 @@
   .sec-title { padding: 14px 16px 4px; font-weight: 500; font-size: 13px; border-top: 1px solid var(--line); }
   td.detail { max-width: 420px; word-break: break-all; color: var(--muted); }
   .toolbar input[type=date] { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+  /* ---------- 窄屏适配 ---------- */
+  @media (max-width: 1024px) {
+    main { padding: 12px; }
+    .topbar { padding: 8px 12px; gap: 12px; }
+    .tab { padding: 6px 10px; font-size: 13px; }
+    td.q { max-width: 260px; }
+    td.detail { max-width: 280px; }
+    .kpi .v { font-size: 18px; }
+    .modal.lg { width: 100%; }
+  }
+
+  @media (max-width: 768px) {
+    .topbar {
+      flex-wrap: wrap;
+      row-gap: 4px;
+      padding: 8px 10px;
+    }
+    .tabs {
+      order: 3;
+      flex: 0 0 100%;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      padding-bottom: 4px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { flex: 0 0 auto; }
+    .who { display: none; }
+
+    main { padding: 8px; }
+
+    /* 表格在窄屏横向滚动，不压缩列宽 */
+    .card { overflow-x: auto; }
+    table { min-width: 560px; }
+    th, td { padding: 8px 10px; }
+    td.q { max-width: 200px; }
+
+    .toolbar { padding: 10px; }
+    .toolbar .right { margin-left: 0; }
+    .row2 { flex-direction: column; gap: 0; }
+    .bulkbar { flex-wrap: wrap; }
+    .bulkbar .right { margin-left: 0; }
+    .pager { flex-wrap: wrap; padding: 10px; }
+
+    .mask { padding: 10px 8px 24px; }
+    .modal, .modal.sm, .modal.lg { width: 100%; border-radius: 10px; }
+    .modal-head { padding: 12px 14px; }
+    .modal-body { padding: 14px; max-height: calc(100vh - 170px); }
+    .modal-foot { padding: 10px 14px; }
+    .secret-box { flex-wrap: wrap; }
+    .login-card { padding: 22px; }
+    .kpis { padding: 12px; gap: 8px; }
+    .kpi { min-width: 88px; }
+    .kpi .v { font-size: 17px; }
+    .bar-row .d { width: 64px; }
+    .bar-row .n { width: 96px; }
+    .toast { max-width: calc(100vw - 32px); }
+  }
 </style>
 </head>
 <body>
@@ -273,7 +333,7 @@
 <div id="login-view" class="login-wrap">
   <form id="login-form" class="login-card">
     <h1>FAQ Platform 管理台</h1>
-    <div class="sub">填一个或两个令牌，各自对应不同接口，页面内自动按路径选择</div>
+    <div class="sub">按用途填写令牌，至少填一个</div>
 
     <div class="field">
       <label>租户管理令牌 · X-Admin-Token</label>
@@ -290,8 +350,7 @@
     <button type="submit" class="btn primary" style="width:100%;padding:9px">进入</button>
 
     <div class="hint">
-      两个令牌都可留空，但至少填一个，否则没有可用菜单。令牌只存在本标签页的
-      sessionStorage，关闭标签页即清除，不会写入磁盘。
+      令牌仅保存在当前标签页，关闭后需要重新输入。
     </div>
   </form>
 </div>

@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ Platform · 在线演示</title>
+<style>
+  :root {
+    --bg: #f5f6f8;
+    --panel: #fff;
+    --line: #e3e6eb;
+    --text: #1f2329;
+    --muted: #8a9099;
+    --primary: #2563eb;
+    --primary-dark: #1d4ed8;
+    --green: #16a34a;
+    --orange: #d97706;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.65 -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  a { color: var(--primary); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  button { font: inherit; cursor: pointer; }
+
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--line);
+  }
+  .bar {
+    max-width: 880px; margin: 0 auto; padding: 14px 20px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .brand { font-weight: 600; font-size: 15px; }
+  .brand span { color: var(--primary); }
+  .bar .right { margin-left: auto; font-size: 13px; }
+
+  .hero {
+    max-width: 880px; margin: 0 auto; padding: 40px 20px 8px;
+  }
+  .hero h1 {
+    font-size: 26px; line-height: 1.4; margin: 0 0 10px; letter-spacing: -.2px;
+  }
+  .hero p { margin: 0; color: var(--muted); max-width: 640px; }
+
+  .notice {
+    max-width: 880px; margin: 16px auto 0; padding: 0 20px;
+  }
+  .notice div {
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8;
+    border-radius: var(--radius); padding: 9px 12px; font-size: 13px;
+  }
+
+  main { max-width: 880px; margin: 0 auto; padding: 20px 20px 48px; }
+
+  .search {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 18px; margin-top: 18px;
+    box-shadow: 0 2px 10px rgba(15,23,42,.04);
+  }
+  .search form { display: flex; gap: 8px; }
+  .search input {
+    flex: 1; font: inherit; padding: 11px 14px;
+    border: 1px solid var(--line); border-radius: var(--radius);
+    background: #fff; color: var(--text);
+  }
+  .search input:focus {
+    outline: none; border-color: var(--primary);
+    box-shadow: 0 0 0 3px rgba(37,99,235,.12);
+  }
+  .search form button {
+    border: 0; background: var(--primary); color: #fff;
+    padding: 0 22px; border-radius: var(--radius); white-space: nowrap;
+  }
+  .search form button:hover { background: var(--primary-dark); }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  .chips span { color: var(--muted); font-size: 12px; line-height: 26px; }
+  .chip {
+    border: 1px solid var(--line); background: #fafbfc; color: #475569;
+    padding: 3px 10px; border-radius: 20px; font-size: 12px;
+  }
+  .chip:hover { border-color: #c9ced6; background: #f1f5f9; }
+
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 6px 16px;
+    color: var(--muted); font-size: 12px; margin: 18px 2px 10px;
+  }
+  .meta b { color: var(--text); font-weight: 500; }
+
+  .hit {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px 18px; margin-bottom: 10px;
+    animation: rise .18s ease-out both;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  .hit-head { display: flex; align-items: baseline; gap: 10px; }
+  .hit-q { font-weight: 600; font-size: 15px; }
+  .hit-score {
+    margin-left: auto; font-size: 12px; color: var(--muted); white-space: nowrap;
+  }
+  .tag {
+    display: inline-block; padding: 0 7px; border-radius: 4px;
+    background: #f1f5f9; color: #64748b; font-size: 12px; line-height: 20px;
+  }
+  .bar-track {
+    height: 4px; background: #f1f5f9; border-radius: 2px;
+    margin: 10px 0 10px; overflow: hidden;
+  }
+  .bar-fill { height: 100%; border-radius: 2px; }
+  .hit-a { color: #374151; font-size: 13.5px; }
+  .hit-why { margin-top: 8px; color: var(--muted); font-size: 12px; }
+
+  .miss {
+    background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius);
+    padding: 16px 18px; color: #92400e;
+  }
+  .miss b { display: block; margin-bottom: 4px; color: #78350f; }
+
+  .empty {
+    color: var(--muted); text-align: center; padding: 48px 16px;
+  }
+
+  .foot {
+    max-width: 880px; margin: 0 auto; padding: 0 20px 56px;
+  }
+  .foot h2 { font-size: 14px; margin: 0 0 8px; }
+  .foot p { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
+  pre {
+    background: #0f172a; color: #e2e8f0; border-radius: var(--radius);
+    padding: 14px 16px; overflow-x: auto; font-size: 12.5px; line-height: 1.7;
+    margin: 0 0 18px;
+  }
+  pre .c { color: #94a3b8; }
+
+  @media (max-width: 640px) {
+    .hero { padding-top: 28px; }
+    .hero h1 { font-size: 21px; }
+    .search form { flex-direction: column; }
+    .search form button { padding: 10px; }
+    .hit-score { margin-left: 0; width: 100%; }
+    .hit-head { flex-wrap: wrap; }
+    .bar .right { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="bar">
+    <div class="brand">FAQ <span>Platform</span></div>
+    <div class="right"><a href="https://github.com/smallanorak/faq-platform">GitHub 仓库</a></div>
+  </div>
+</header>
+
+<div class="hero">
+  <h1>把散落的 FAQ，变成一个能被任何系统调用的问答接口</h1>
+  <p>500 条企业 IT / 人事 / 财务 FAQ，字符二元组召回，阈值 0.55。输入一个真实问题，看它命中什么、为什么命中、命不中时返回什么。</p>
+
+</div>
+
+<div class="notice">
+  <div>本页是前端回放：召回算法与后端 <code>memory-search</code> 插件一致（字符二元组 Jaccard + 权重微调），数据来自仓库的 500 条演示 FAQ。最后一示例没有配同义问法，会走兜底并进入「未命中待办」。真实服务还包含签名、限流、租户隔离与审计，见文末命令。</div>
+</div>
+
+<main>
+  <div class="search">
+    <form id="search-form">
+      <input id="q" type="search" autocomplete="off" placeholder="例如：企业邮箱密码忘了 / 年假有几天 / 发票丢了怎么补">
+      <button type="submit">提问</button>
+    </form>
+    <div class="chips">
+      <span>试试：</span>
+      <button class="chip" type="button">邮箱密码忘了</button>
+      <button class="chip" type="button">企业邮箱登不上</button>
+      <button class="chip" type="button">报销流程怎么走</button>
+      <button class="chip" type="button">忘记企业邮箱密码</button>
+      <button class="chip" type="button">入职要带什么材料</button>
+    </div>
+  </div>
+
+  <div class="meta" id="meta" hidden></div>
+  <div id="result"><div class="empty">输入一个问题，或点上面的示例</div></div>
+</main>
+
+<div class="foot">
+  <h2>真实服务怎么调</h2>
+  <p>演示页只回放了召回这一步。完整链路是 HMAC 签名 → 防重放 → 租户上下文 → 限流 → 召回 → 阈值裁决 → 兜底。</p>
+<pre><span class="c"># 下载即用（JDK 17 + MySQL 8）</span>
+curl -LO https://github.com/smallanorak/faq-platform/releases/download/v0.2.1/faq-platform-quickstart-0.2.1.zip
+unzip faq-platform-quickstart-0.2.1.zip &amp;&amp; cd faq-platform-quickstart-0.2.1 &amp;&amp; sh start.sh
+
+<span class="c"># 开放接口（签名示例见 docs/接入指南-外部系统.md）</span>
+POST /openapi/v1/qa/ask
+{ "question": "企业邮箱密码忘了", "topK": 5 }</pre>
+  <p>返回体带 <code>answer</code>、<code>matched</code>、<code>score</code>、<code>traceId</code>；未命中时返回租户配置的兜底话术，并写入「未命中待办」，供运营补同义问法。</p>
+</div>
+
+<script>
+(function () {
+  var THRESHOLD = 0.55;
+  var TOP_K = 5;
+  var docs = [];
+
+  function grams(text) {
+    var s = (text || '').toLowerCase().replace(/\s+/g, '');
+    var set = new Set();
+    if (s.length < 2) {
+      if (s.length === 1) set.add(s);
+      return set;
+    }
+    for (var i = 0; i < s.length - 1; i++) set.add(s.substr(i, 2));
+    return set;
+  }
+
+  function score(query, qGrams, entry) {
+    if (entry.alias.toLowerCase() === query) return entry.isSyn ? 0.98 : 1.0;
+    if (!entry.grams.size || !qGrams.size) return 0;
+    var inter = 0;
+    qGrams.forEach(function (g) { if (entry.grams.has(g)) inter++; });
+    if (!inter) return 0;
+    var union = qGrams.size + entry.grams.size - inter;
+    var jaccard = inter / union;
+    var w = Math.min(100, Math.max(0, entry.w || 0));
+    return Math.min(0.95, jaccard + w / 100 * 0.01);
+  }
+
+  function index() {
+    var entries = [];
+    docs.forEach(function (d) {
+      entries.push({ doc: d, alias: d.q, grams: grams(d.q), w: d.w, isSyn: false });
+      (d.s || []).forEach(function (syn) {
+        entries.push({ doc: d, alias: syn, grams: grams(syn), w: d.w, isSyn: true });
+      });
+    });
+    return entries;
+  }
+
+  var entries = [];
+
+  function render(query) {
+    var q = query.trim();
+    if (!q) return;
+    var t0 = performance.now();
+    var normalized = q.toLowerCase();
+    var qGrams = grams(normalized);
+    var best = {};
+    entries.forEach(function (e) {
+      var s = score(normalized, qGrams, e);
+      if (s <= 0) return;
+      var prev = best[e.doc.q];
+      if (!prev || s > prev.score) {
+        best[e.doc.q] = { doc: e.doc, score: s, alias: e.alias, isSyn: e.isSyn };
+      }
+    });
+    var hits = Object.keys(best).map(function (k) { return best[k]; })
+      .sort(function (a, b) { return b.score - a.score; })
+      .slice(0, TOP_K)
+      .filter(function (h) { return h.score >= THRESHOLD; });
+    var ms = performance.now() - t0;
+
+    var meta = document.getElementById('meta');
+    meta.hidden = false;
+    meta.innerHTML = '<span>扫描 <b>' + docs.length + '</b> 条 FAQ / <b>' + entries.length + '</b> 条比对文本</span>' +
+      '<span>耗时 <b>' + ms.toFixed(1) + ' ms</b></span>' +
+      '<span>阈值 <b>' + THRESHOLD + '</b></span>' +
+      '<span>命中 <b>' + hits.length + '</b> 条</span>';
+
+    var box = document.getElementById('result');
+    if (!hits.length) {
+      box.innerHTML = '<div class="miss"><b>未命中，返回兜底话术</b>' +
+        '抱歉，这个问题我暂时没有找到答案。你可以换个说法再问一次，或联系人工客服。' +
+        '<div class="hit-why" style="margin-top:8px">此时后端会记一条未命中日志，运营在「未命中待办」里补同义问法后，下一次就能命中。</div></div>';
+      return;
+    }
+
+    box.innerHTML = hits.map(function (h, i) {
+      var pct = Math.round(h.score * 100);
+      var color = h.score >= 0.8 ? 'var(--green)' : (h.score >= 0.65 ? 'var(--primary)' : 'var(--orange)');
+      var why = h.isSyn ? '命中同义问法「' + h.alias + '」' : '命中标准问题';
+      return '<div class="hit" style="animation-delay:' + (i * 30) + 'ms">' +
+        '<div class="hit-head"><span class="hit-q">' + esc(h.doc.q) + '</span>' +
+        (h.doc.c ? '<span class="tag">' + esc(h.doc.c) + '</span>' : '') +
+        '<span class="hit-score">相似度 ' + pct + '%</span></div>' +
+        '<div class="bar-track"><div class="bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
+        '<div class="hit-a">' + esc(h.doc.a) + '</div>' +
+        '<div class="hit-why">' + why + '，字符二元组 Jaccard 相似度</div>' +
+        '</div>';
+    }).join('');
+  }
+
+  function esc(s) {
+    return String(s).replace(/[&<>"]/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
+    });
+  }
+
+  var form = document.getElementById('search-form');
+  var input = document.getElementById('q');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    render(input.value);
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (b) {
+    b.addEventListener('click', function () {
+      input.value = b.textContent;
+      render(b.textContent);
+    });
+  });
+
+  fetch('faqs.json')
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      docs = data;
+      entries = index();
+    })
+    .catch(function () {
+      document.getElementById('result').innerHTML =
+        '<div class="miss"><b>数据未加载</b>faqs.json 与页面需放在同一目录。</div>';
+    });
+})();
+</script>
+</body>
+</html>

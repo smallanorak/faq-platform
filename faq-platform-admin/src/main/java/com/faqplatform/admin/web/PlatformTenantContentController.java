@@ -23,11 +23,10 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 平台端只读查看指定租户的 FAQ 内容（{@code X-Platform-Token}）。
  *
- * <p>平台运营原本只能看到「数字」（用量）与「动作」（审计），看不到内容。客户说
- * 「你们把我们的答案改错了」时，能查到「租户 1 在 15:22 发布了 faq:44」，却点不开 44。
- * 这里补一条只读通道：按 tenantId 分页读 FAQ 与详情。</p>
+ * <p>平台端需要一条只读的内容通道：按 tenantId 分页读 FAQ 与详情，
+ * 用于处理客户对答案内容的质疑与内容审计。</p>
  *
- * <p>三条边界，都是刻意的：</p>
+ * <p>三条边界：</p>
  * <ul>
  *   <li><b>只读</b>：没有任何写方法。平台要改内容必须走租户令牌，避免"平台能替客户改内容"这种权限。</li>
  *   <li><b>不是 impersonation</b>：不签临时令牌、不切换身份，只在返回里带 tenantId，
