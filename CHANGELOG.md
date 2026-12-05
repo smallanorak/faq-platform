@@ -126,7 +126,7 @@
 
 - 开放接口 `POST /openapi/v1/qa/ask`：签名校验 → 限流 → 同义词归一 → 召回 → 组装答案，
   返回 `source`（`FAQ` / `GENERATED` / `FALLBACK` / `REJECTED`）、命中列表、`traceId` 与 `costMs`
-- `POST /openapi/v1/qa/feedback`：有用/无用评价进入待优化闭环
+- `POST /openapi/v1/qa/feedback`：有用/无用评价进入待优化列表
 - 支持 `Idempotency-Key`，键空间按 `appId:endpoint:key` 隔离，重复请求回放首次结果并带 `Idempotent-Replay` 响应头
 
 **多租户与安全**

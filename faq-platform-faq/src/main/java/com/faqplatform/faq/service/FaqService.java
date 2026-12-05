@@ -47,7 +47,7 @@ import java.util.Set;
 /**
  * FAQ 维护服务：新增、修改、状态流转、版本快照、回滚与查询。
  * <p>状态只由 {@code create(publish=true)} 与 {@link #transition} 决定；{@link #update} 只改内容，
- * 绝不隐式改变发布状态——否则运营改一个错别字就会把线上问答下线。</p>
+ * 不改变发布状态，否则运营改一个错别字就会把线上问答下线。</p>
  * <p>所有写操作发布 {@link FaqChangedEvent}（供召回插件刷新索引）与 {@link FaqAuditEvent}（供审计落库），
  * 业务层不感知下游实现。</p>
  */

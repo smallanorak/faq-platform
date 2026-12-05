@@ -124,7 +124,7 @@ appId + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + b
 
 ## 还差什么才叫 SDK
 
-这个客户端解决了「可用」，但离发布到 Maven Central 还有一段：
+这个客户端可以正常调用，但距离发布到 Maven Central 还有几项工作：
 
 1. **DTO 与 JSON**：现在用正则从响应里取扁平字段（够用、零依赖），正式 SDK 应该用 Jackson 绑定完整模型，并把 `hits[]` 解出来。
 2. **工程化**：`pom.xml`、`module-info.java`、javadoc jar、sources jar、GPG 签名、Central Portal 发布流程。
@@ -133,9 +133,9 @@ appId + "\n" + method + "\n" + path + "\n" + timestamp + "\n" + nonce + "\n" + b
 
 ### 这四项在 `sdk/faq-client` 里的进度
 
-1. ✅ 已做 —— Jackson 绑定 `AskResult` / `Hit` / `AskPayload`，`hits[]` 是 `List<Hit>`。
-2. 🟡 一半 —— `pom.xml`、sources/javadoc/GPG 插件齐了（在 `release` profile 里），`module-info.java` 没加，Central 尚未真正发布。
-3. ❌ 未做。
-4. 🟡 一半 —— 未知 `code` 不崩溃（`FaqException.code()` 是字符串），但没有版本兼容矩阵。
+1. 已完成：Jackson 绑定 `AskResult` / `Hit` / `AskPayload`，`hits[]` 是 `List<Hit>`。
+2. 部分完成：`pom.xml`、sources/javadoc/GPG 插件齐了（在 `release` profile 里），`module-info.java` 没加，Central 尚未真正发布。
+3. 未做。
+4. 部分完成：未知 `code` 不崩溃（`FaqException.code()` 是字符串），但没有版本兼容矩阵。
 
-也就是说，**想直接用就去 `sdk/faq-client`；想理解签名串怎么来的、重试为什么这么判，就留在这个目录**。这个目录不会删，它是契约的教学副本。
+`examples/java-signature` 作为签名契约的教学副本保留：想直接用选 `sdk/faq-client`，想看清签名串怎么拼、重试怎么判断，看这个目录。

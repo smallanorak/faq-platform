@@ -1,13 +1,13 @@
 # 部署方式总览
 
-六条启动路径，本质只有两种产物：**fat jar** 和 **Linux 容器镜像**。选型只看三件事——有没有容器运行时、要不要多实例、运维能不能接受「进程 + systemd」。
+六条启动路径最终只产出两种东西：**fat jar** 和 **Linux 容器镜像**。选型取决于三件事：有没有容器运行时、要不要多实例、运维能否接受「进程 + systemd」。
 
 ## 先决条件（所有路径共有）
 
 | 组件 | 是否必需 | 说明 |
 | --- | --- | --- |
 | JDK / JRE 17 | 必需 | 单测与本地开发用 JDK；运行只要 JRE |
-| MySQL 8.0 | **必需** | 运行时只认 MySQL。`h2` 依赖是 `test` scope，`application.yml` 的 driver 硬编码为 `com.mysql.cj.jdbc.Driver`——**没有「零依赖单文件」模式** |
+| MySQL 8.0 | **必需** | 运行时只认 MySQL。`h2` 依赖是 `test` scope，`application.yml` 的 driver 硬编码为 `com.mysql.cj.jdbc.Driver`，**不支持「零依赖单文件」模式** |
 | Redis 7 | 可选 | 多实例共享 nonce/限流、索引失效广播；单实例 `store=memory` 不连也能跑 |
 | ES / 向量库 / 大模型 | 不需要 | 内置 `memory` 召回插件，`rerank` / `generate` 未装配 |
 

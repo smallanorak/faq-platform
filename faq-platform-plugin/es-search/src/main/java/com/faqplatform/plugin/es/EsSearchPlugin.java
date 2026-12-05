@@ -91,7 +91,7 @@ public class EsSearchPlugin implements SearchPlugin, SearchIndexInvalidator {
 
     /**
      * 事务提交后再同步索引：写事务回滚时不该把文档写进 ES。
-     * 同步失败只记日志——索引落后一条 FAQ 是可修的，把业务事务带崩不可修。
+     * 同步失败只记日志：索引落后可以补同步，业务事务失败无法回滚。
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {

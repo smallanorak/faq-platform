@@ -4,15 +4,15 @@
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](https://smallanorak.github.io/faq-platform/)
 
-**给 ERP / OA / 工单系统补一个能维护、能审核、能审计的 FAQ 问答接口。只要有 MySQL，2C4G 就能跑。**
+**给 ERP / OA / 工单系统提供一个可维护、可审核、可审计的 FAQ 问答接口。默认只依赖 MySQL，2C4G 可以运行。**
 
-底层是一个多租户、可插拔的 FAQ 问答中台：不做又一个智能客服页面，也不做 RAG 编排，而是把「问答能力」做成一个能被多个业务系统调用的 HTTP 接口——租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 都按插件叠加。
+底层是一个多租户、可插拔的 FAQ 问答中台。它不提供客服工作台，也不做 RAG 编排，对外只暴露 HTTP 问答接口，供多个业务系统调用。租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 按插件叠加。
 
-> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中——换个说法、但用词有交叠的问题可以召回；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）仍会落到兜底话术，需补同义问法或接入语义召回。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`rerank` 与 `generate` 为插件位，默认关闭，仓库内暂无实现；语义召回、向量检索与 LLM 生成可通过实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin` 接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
-## 60 秒看到效果
+## 先看到效果
 
-不装环境：[在线演示](https://smallanorak.github.io/faq-platform/) 用 500 条演示 FAQ 在浏览器里回放召回效果。
+不装环境：[在线演示](https://smallanorak.github.io/faq-platform/) 用 500 条演示 FAQ 在浏览器里展示召回结果。
 
 有 Docker 时不用装 JDK，镜像已在 GHCR，本地不编译：
 
@@ -33,7 +33,7 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 ```
 
-脚本按需构建、启动服务并打开演示页。页面上输入问题就能走完整链路——签名、限流、召回、组装答案、提交反馈——不用 Postman，也不用手算 HMAC。签名在浏览器里用 WebCrypto 完成，仅用于本地演示。
+脚本按需构建、启动服务并打开演示页。在页面上输入问题即可走完整链路（签名、限流、召回、组装答案、提交反馈），不需要 Postman，也不需要手算 HMAC。签名在浏览器里用 WebCrypto 计算，仅用于本地演示。
 
 ![demo](docs/assets/demo.gif)
 
@@ -53,7 +53,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 - 需要成品客服工作台或多渠道接入：管理台用于维护 FAQ，不是坐席工作台
 - 主要诉求是大模型回答开放问题：字面召回命中不了的问题会落到兜底话术，需要维护同义问法
 
-如果需求落在「不适合」里，Dify、RAGFlow、FastGPT 这类平台更合适。本项目补的是已有 FAQ 之上的治理与接入层。
+以上三类需求选 Dify、RAGFlow、FastGPT 更合适。本项目的范围是已有 FAQ 的治理与接入，不做文档解析与模型编排。
 
 ## 三种角色的第一小时
 
@@ -81,7 +81,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | --- | --- | --- |
 | 定位 | RAG 应用编排 / IM 客服窗口 / 单点 FAQ 页面 | 面向业务系统的问答中台，可嵌入、可被多系统调用 |
 | 租户 | 单租户或弱隔离 | 租户级数据 / 配置 / 索引 / 配额隔离；模型由 `LlmPlugin` 按租户装配 |
-| FAQ 治理 | 只有问题 + 答案 | 标准问题 + 同义问法 + 版本快照 + 四态发布闸门（含提交人 / 发布人留痕）+ 负反馈闭环 |
+| FAQ 治理 | 只有问题 + 答案 | 标准问题 + 同义问法 + 版本快照 + 四态发布闸门（含提交人 / 发布人留痕）+ 负反馈收集 |
 | 部署 | 依赖重（向量库、大模型） | 默认只要 MySQL；ES / 向量库 / LLM 都按插件叠加，能力矩阵由 `/capabilities` 自证 |
 | 接入 | 只有 HTTP 接口 | AppKey + HMAC 签名 + 防重放 + 限流；管理端与平台端两套令牌完全隔离 |
 
@@ -147,7 +147,7 @@ cd docker
 docker compose -f docker-compose-lite.yml up -d --build
 ```
 
-首次启动会执行 Flyway 建表（v1→v15）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ；**不含任何应用凭据**——开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
+首次启动会执行 Flyway 建表（v1→v15）。种子数据只有一个默认租户（`code=default`，名称「默认租户」）与 3 条 FAQ，**不含任何应用凭据**；开放接口的 appId/appSecret 来自 `faq.openapi.apps` 配置，默认值只用于本地开发（见「安全基线」）。
 
 ### 2. 本地 Maven
 
@@ -201,7 +201,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 
 ## 管理台页面（轻量单页）
 
-随 jar 一起发布，无需 node、无需构建，打开即用：
+随 jar 一起发布，无需 node，也不需要构建，浏览器直接打开：
 
 ```
 http://localhost:8080/admin.html
@@ -234,21 +234,21 @@ http://localhost:8080/admin.html
 
 三张实拍（1440 宽，默认演示数据）：
 
-**FAQ 管理** —— 状态/关键词/分类/标签四种条件组合，按状态给流转按钮，批量与导入导出都在这一页。
+**FAQ 管理**：状态/关键词/分类/标签四种条件组合，按状态给流转按钮，批量与导入导出都在这一页。
 
 ![FAQ 管理](docs/assets/admin-faq.png)
 
-**未命中待办** —— 按问法字面聚合兜底问题（同义说法不自动合并）。每条可以先点「找相似」看看有没有能合并的旧条目：同租户的已发布 FAQ 会按相似度排出来，确认后一键把这条问法并入它的同义问法，不用新建重复条目；确实没有才点「转草稿」。下面是点了「没用」的负反馈明细。
+**未命中待办**：按问法字面聚合兜底问题（同义说法不自动合并）。每条可以先点「找相似」看有没有能合并的旧条目：同租户的已发布 FAQ 会按相似度排出来，确认后把这条问法并入它的同义问法，不必新建重复条目；确实没有才点「转草稿」。下面是点了「没用」的负反馈明细。
 
 ![未命中待办](docs/assets/admin-todo.png)
 
-**同义问法** —— 补同义问法的工作台。左侧选「别名少于 1 / 3 / 5 条」（默认 5），右侧选统计窗口（近 7 / 14 / 30 天），列出同义问法偏少、且答案本身没问题的条目；每条下面挂的是真实没命中的问法（按与它的相似度排序，带百分比和「被问 N 次」），勾选后一次提交，只追加不覆盖已有答案。候选按「最近被问」取，只被问过一次的新说法也会出现；同一句话被问多次会合并成一条，已经能答上的说法不会再推荐。
+**同义问法**：补同义问法的工作台。左侧选「别名少于 1 / 3 / 5 条」（默认 5），右侧选统计窗口（近 7 / 14 / 30 天），列出同义问法偏少、且答案本身没问题的条目；每条下面挂的是真实没命中的问法（按与它的相似度排序，带百分比和「被问 N 次」），勾选后一次提交，只追加不覆盖已有答案。候选按「最近被问」取，只被问过一次的新说法也会出现；同一句话被问多次会合并成一条，已经能答上的说法不会再推荐。
 
-候选只是线索，不是结论：相似度 30% 上下的问法常常只是「话题相邻」而不是「同一个问题」，采纳前看一眼问的是不是同一件事，拿不准就点「去编辑」或去「未命中待办」看上下文。没有真实漏招的条目不会硬塞候选，页面会显示「近期没有相关问法」。
+候选仅供参考：相似度 30% 上下的问法往往只是话题相邻，不是同一个问题。采纳前确认问的是同一件事，拿不准就点「去编辑」，或去「未命中待办」看上下文。没有真实漏招的条目不生成候选，页面显示「近期没有相关问法」。
 
 ![同义问法](docs/assets/admin-synonym.png)
 
-**租户管理** —— 开通、配额、启停，操作列四按钮单行不溢出；改配额会失效本实例缓存，多实例下其他节点等 TTL 过期。
+**租户管理**：开通、配额、启停，操作列四按钮单行不溢出；改配额会失效本实例缓存，多实例下其他节点等 TTL 过期。
 
 ![租户管理](docs/assets/admin-tenant.png)
 
@@ -260,9 +260,9 @@ http://localhost:8080/admin.html
 - `path`：请求路径，如 `/openapi/v1/qa/ask`；**不含查询串，不做尾部斜杠归一化**（`/x` 与 `/x/` 是两个不同的签名）
 - `body`：原始请求体字节的 UTF-8 文本；GET 等无请求体时为空串
 
-method 与 path 参与签名，是为了让一个签名只能用于它当时被签发的那个端点——只签 body 时，空 body 的请求可以把 A 端点的签名原样发到 B 端点，nonce 只能保证不重复，不能保证不跨端点。
+method 与 path 参与签名，是为了让一个签名只能用于签发时的那个端点。只签 body 时，空 body 的请求可以把 A 端点的签名原样发到 B 端点；nonce 只保证不重复，不保证不跨端点。
 
-`X-Timestamp` 支持 **秒（10 位）或毫秒（13 位）** Unix 时间戳，两种都可以，推荐毫秒；服务端统一按毫秒与服务器时间比对，默认容差 300 秒。签名串里使用的是**你发送的原始字符串**，不做单位换算——发什么就签什么。
+`X-Timestamp` 支持 **秒（10 位）或毫秒（13 位）** Unix 时间戳，两种都可以，推荐毫秒；服务端统一按毫秒与服务器时间比对，默认容差 300 秒。签名串里使用的是**发送时的原始字符串**，不做单位换算。
 
 ```bash
 # Windows PowerShell 一键演示（自动计算签名）
@@ -315,7 +315,7 @@ curl -X POST http://localhost:8080/openapi/v1/qa/ask \
 
 两种拿法，按需要选：
 
-**`sdk/faq-client`（推荐，JDK 17 + Jackson）** —— 独立的 Maven 工程，有坐标、有 DTO、有单测：
+**`sdk/faq-client`（推荐，JDK 17 + Jackson）**：独立的 Maven 工程，有坐标、有 DTO、有单测：
 
 ```bash
 cd sdk\faq-client
@@ -338,7 +338,7 @@ try (FaqClient c = FaqClient.builder()
 }
 ```
 
-**`examples/java-signature`（零依赖，单文件可跑）** —— 教学版，只用 JDK 自带 `HttpClient` 与 `javax.crypto`，正则解析响应，适合先读懂签名契约再决定要不要引依赖：
+**`examples/java-signature`（零依赖，单文件可跑）**：教学版，只用 JDK 自带 `HttpClient` 与 `javax.crypto`，正则解析响应，适合先读懂签名契约再决定要不要引依赖：
 
 ```bat
 cd examples\java-signature
@@ -381,11 +381,11 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 **流转留痕**：`submit` 写 `submitted_by`（令牌 `name`，与审计 `operator` 同口径）与 `submitted_at`，`publish` 写 `published_by` 与 `published_at`；`GET /faq/{id}` 把这四个字段一并返回（V15 加的列），管理台编辑弹窗直接显示「提交人 … | 发布人 …」。
 
-> 这里叫「审核四态」，实际是一道**发布闸门**，不是双人复核：状态机不校验提交人与发布人是否不同，同一个 `TENANT_ADMIN` 令牌可以把 `DRAFT → PENDING → PUBLISHED` 一口气走完，留痕里两个名字会是同一个。要真做双人复核，得先有「人」这一层实体与角色（现在库里只有令牌），勉强拼一个判断条件只会得到一个能被同一个令牌绕过的假闸门——所以只把「谁提交、谁发布」如实记下来，让同一个人全程操作这件事在界面上看得见。
+> 文档里叫「审核四态」，实现上是一道**发布闸门**，不做双人复核：状态机不校验提交人与发布人是否不同，同一个 `TENANT_ADMIN` 令牌可以把 `DRAFT → PENDING → PUBLISHED` 连续走完，留痕里两个名字是同一个。双人复核需要先有账号和角色，目前库里只有令牌；只加一个「提交人 ≠ 发布人」的判断条件，同一个令牌照样能绕过。因此这里只如实记录「谁提交、谁发布」，同一人全程操作在界面上可见。
 
 **幂等**：目标状态与当前状态相同时直接返回成功（HTTP 200），不写版本、不发变更事件、不重复审计。前端重复点击「发布」不会产生 v2/v3 空快照。
 
-**批量语义**：批量的每个 id 各走一次独立的 `FaqService` 调用，拥有各自的事务、审计与索引事件——第 3 条因状态机不合法失败时，前 2 条已经真实生效，不会整体回滚。响应是部分成功语义：`{"total":6,"succeeded":5,"failed":[{"id":9,"message":"不允许从 DRAFT 流转到 OFFLINE"}]}`，HTTP 仍是 200。`ids` 会去重保序，空数组、非法状态、单标签含英文逗号（与分隔符冲突）均返回 400。
+**批量语义**：批量的每个 id 各走一次独立的 `FaqService` 调用，拥有各自的事务、审计与索引事件。第 3 条因状态机不合法失败时，前 2 条已经真实生效，不会整体回滚。响应是部分成功语义：`{"total":6,"succeeded":5,"failed":[{"id":9,"message":"不允许从 DRAFT 流转到 OFFLINE"}]}`，HTTP 仍是 200。`ids` 会去重保序，空数组、非法状态、单标签含英文逗号（与分隔符冲突）均返回 400。
 
 **令牌与角色**：`faq.admin.tokens[].name` 会写进审计的 `operator`（请求头 `X-App-Id` 不再参与身份判定）；`role: READONLY` 的令牌只允许 `GET/HEAD`，其余方法返回 `403 ACCESS403`。
 
@@ -402,7 +402,7 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`——`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
+| GET | `/api/v1/tenant/capabilities` | 能力矩阵：召回/过滤/重排/生成/嵌入/统计 + 已装配插件 + 步骤开关 + 构建版本。`embedding` 现在恒为 `false`：`EmbeddingPlugin` 已注册进 `PluginRegistry` 并被披露，但没接入主链路，向量召回仍由 `SearchPlugin` 自持 |
 | GET | `/api/v1/tenant/category` | 分类扁平列表 |
 | GET | `/api/v1/tenant/category/tree` | 分类树 |
 | POST/PUT | `/api/v1/tenant/category`、`/api/v1/tenant/category/{id}` | 新增/修改（防自挂与循环，body `{"parentId":null,"name":"账号","sortNo":0}`，写操作记审计） |
@@ -477,7 +477,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook \
 curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Token: local-admin-token"
 ```
 
-> `faq.webhook.enabled=false` 时订阅接口照旧可用，但事件只入队不投递——本地和压测环境用它把外呼关掉。订阅的 `secret` 自 V10 起与接入凭据共用同一把主密钥做 AES-256-GCM 加密入库（`v1:` 前缀，列扩到 `VARCHAR(512)`）；主密钥 `FAQ_APP_SECRET_KEY` 没配时只能明文存并在启动日志里告警，密文损坏则投递直接失败而不是拿乱码去签名。管理台「WebHook」页能完成订阅的增删改、测试投递、投递记录查看与失败记录一键重投。
+> `faq.webhook.enabled=false` 时订阅接口照旧可用，但事件只入队不投递，本地和压测环境用它把外呼关掉。订阅的 `secret` 自 V10 起与接入凭据共用同一把主密钥做 AES-256-GCM 加密入库（`v1:` 前缀，列扩到 `VARCHAR(512)`）；主密钥 `FAQ_APP_SECRET_KEY` 没配时只能明文存并在启动日志里告警，密文损坏则投递直接失败而不是拿乱码去签名。管理台「WebHook」页能完成订阅的增删改、测试投递、投递记录查看与失败记录一键重投。
 >
 > 主密钥轮换走灰度：新密钥配到 `faq.openapi.secret-key`，旧密钥临时配到 `faq.openapi.secret-key-previous`。解密先试当前密钥，失败才回落旧密钥；**加密永远用当前密钥**。因此启动日志打出「已启用上一把主密钥（灰度解密）」后，老密文照常可用，逐个 `PUT` 轮换掉订阅密钥与接入凭据，再把 `secret-key-previous` 去掉即可收尾。接入凭据与 WebHook 共用这一对配置。
 
@@ -507,7 +507,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 
 ## 平台端接口（跨租户治理）
 
-平台端使用**独立令牌** `X-Platform-Token`（配置 `faq.platform.tokens`），与租户令牌互不通用：用 `X-Admin-Token` 打 `/api/v1/platform/**` 返回 401，用平台令牌打 `/api/v1/tenant/**` 同样 401。平台令牌不绑定租户——治理本身就要跨租户。
+平台端使用**独立令牌** `X-Platform-Token`（配置 `faq.platform.tokens`），与租户令牌互不通用：用 `X-Admin-Token` 打 `/api/v1/platform/**` 返回 401，用平台令牌打 `/api/v1/tenant/**` 同样 401。平台令牌不绑定租户，治理本身需要跨租户。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
@@ -671,7 +671,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 `.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行 `mvn -B verify`（当前 385 个用例）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。
 
-**覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准——server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
+**覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准：server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 
 当前基线（2026-12-05，聚合 80.3% 行 / 64.6% 分支）：
 
@@ -692,7 +692,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 覆盖率较低的三个模块是 `admin`（65.7% 行 / 50.0% 分支）、`es-search`（68.1%，HTTP 失败分支多，用 JDK HttpServer 模拟 ES 只能覆盖主路径）与 `server`（60.4%，几乎全是启动装配、Actuator 配置与安全护栏）。`core.spi` 与 `tenant.isolation` 保持 **100%**：SPI 的四个 default 方法与隔离 key 的拼接方式都有契约测试钉住，改动默认值会直接失败。分层架构由 `LayeringTest`（ArchUnit）守护：`core` 依赖任何业务模块、`core.spi` 依赖 Web 容器或 JDBC 类型，构建即失败。
 
-代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，默认不参与构建——离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败。联网机器执行：
+代码格式基线：`.editorconfig`（UTF-8 / LF / 4 空格 / 文件末尾换行）+ `.gitattributes`（java/yml/sql/md 强制 LF，ps1/bat/cmd 用 CRLF）随仓库提交；`spotless` 放在 **`qa` profile**，默认不参与构建：离线机器缺 `com.diffplug` 与 `palantir-java-format`，绑进默认构建会让 `mvn -o verify` 失败。联网机器执行：
 
 ```bash
 mvn -Pqa spotless:check    # 只校验
@@ -704,7 +704,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
-- 内置召回为「单字 IDF 加权余弦（0.55）+ 字符二元组 Dice（0.45）」，默认阈值 **0.35**。以 500 条标准问题 / 296 条未登记同义问法做跨类目负样本校准：阈值 0.30 时召回 68.9%、跨主题误命中 1.0%；0.35 时 58.1% / 0.3%；0.55 时 24.7% / 0.0%。负样本分位 p90 约 18%、p99 约 32%，0.35 是「换主题」与「同主题换说法」的分界。字面完全不重合的换词型近义（如库里只有「请假怎么提交」时问「年假可以跨年吗」）仍会给出偏题结果，这类问题要靠补同义问法或 `es-search` 插件解决——管理台「同义问法」页签用真实未命中问句生成候选，采纳后立即生效。
+- 内置召回为「单字 IDF 加权余弦（0.55）+ 字符二元组 Dice（0.45）」，默认阈值 **0.35**。以 500 条标准问题 / 296 条未登记同义问法做跨类目负样本校准：阈值 0.30 时召回 68.9%、跨主题误命中 1.0%；0.35 时 58.1% / 0.3%；0.55 时 24.7% / 0.0%。负样本分位 p90 约 18%、p99 约 32%，0.35 是「换主题」与「同主题换说法」的分界。字面完全不重合的换词型近义（如库里只有「请假怎么提交」时问「年假可以跨年吗」）仍会给出偏题结果，这类问题需要补同义问法或接 `es-search` 插件。管理台「同义问法」页签用真实未命中问句生成候选，采纳后立即生效。
 - 多实例能力（Redis nonce、共享限流、索引失效广播）由单测覆盖，`docker-compose-cluster.yml` 尚未端到端验证；单容器运行已验证（非 root、healthy、`/actuator/prometheus` 可抓）。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚生成新版本，不回退版本指针。
 - 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。任务漏跑或历史数据晚到时，用 `POST /api/v1/tenant/stat/aggregate?from=&to=` 手动补算。
@@ -848,7 +848,7 @@ Flyway 只向前迁移，升级出错后需要手工修库。`scripts/` 下的�
 实现要点：
 
 - 密码走 `MYSQL_PWD` 环境变量，不进命令行（否则会留在进程列表和 PowerShell 历史里）。
-- 用 `Start-Process -RedirectStandardOutput` 直写文件，不经过 PowerShell 管道——管道会把 `mysqldump` 的输出按默认编码破坏，中文数据回灌时报语法错。
+- 用 `Start-Process -RedirectStandardOutput` 直写文件，不经过 PowerShell 管道，因为管道会把 `mysqldump` 的输出按默认编码破坏，中文数据回灌时报语法错。
 - `mysqldump` 带 `--single-transaction --quick --routines --triggers --events --hex-blob`，并对 MySQL 5.7 旧版本预留 `-NoTablespaces:$false`（默认带 `--no-tablespaces`，避免 `PROCESS` 权限报错）。
 - 恢复**不带 `--databases`**，目标库必须已存在：宁可失败，也不要因为脚本里写错库名把别的库灌掉。
 
@@ -869,7 +869,7 @@ curl http://localhost:8080/actuator/health
 1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则各实例独立计数，防重放与限流不生效。
 2. `FAQ_CLUSTER_ENABLED=true`：FAQ 变更提交后，实例通过 `faq:index:invalidate` 频道广播 `instanceId:tenantId:faqId`，其它实例按 faqId 精确替换/移除这一条；只有缺 faqId 的消息才整体失效。不开启则其它实例最长一个缓存周期内仍命中旧内容。
 3. `FAQ_TENANT_CACHE_TTL`：租户信息本地缓存，默认 60s。调低租户停用/禁用的生效延迟，代价是每个实例更多 DB 查询。
-4. `FAQ_INSTANCE_ID`：每个实例配不同的值（建议直接给数字，如 `1`、`2`）。它决定雪花 ID 的节点号（0–1023，数字取模、其它字符串取哈希），也是索引广播里判断"这条消息是不是我自己发的"的依据。不配置时回退为 `主机名-PID`，容器里通常也唯一，但节点号不可预测——两个实例哈希撞到同一个节点号，同一毫秒内可能生成重复 ID。
+4. `FAQ_INSTANCE_ID`：每个实例配不同的值（建议直接给数字，如 `1`、`2`）。它决定雪花 ID 的节点号（0–1023，数字取模、其它字符串取哈希），也是索引广播里判断"这条消息是不是我自己发的"的依据。不配置时回退为 `主机名-PID`，容器里通常也唯一，但节点号不可预测：两个实例哈希撞到同一个节点号，同一毫秒内可能生成重复 ID。
 
 `memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
@@ -953,7 +953,7 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 **中期**
 
-- 全局插件管理与套餐 / 计费，补齐平台端从「治理」到「运营」的闭环
+- 全局插件管理与套餐 / 计费，补齐平台端的运营能力
 - 依赖大版本迁移：Spring Boot 3.5、springdoc 3、testcontainers 2、spotless 3（跟踪 issue #10）
 - 多实例端到端验证：`docker-compose-cluster.yml` 纳入 CI，覆盖共享 nonce、限流与索引失效广播
 
@@ -966,4 +966,4 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 
 [MIT](LICENSE)。商用、闭源二次开发、SaaS 分发都不需要额外授权，只要求随分发保留版权声明与许可副本。
 
-仓库里的 [NOTICE](NOTICE) 不是 MIT 要求的，是主动留的归属说明：第三方组件清单，以及 MySQL Connector/J 的 GPL 边界提醒——把容器镜像分发给第三方之前值得读一遍。
+仓库里的 [NOTICE](NOTICE) 不是 MIT 要求的，是主动留的归属说明：第三方组件清单，以及 MySQL Connector/J 的 GPL 边界提醒，把容器镜像分发给第三方之前需要确认。

@@ -55,8 +55,8 @@ public class PluginRegistry {
      * 按 order 排序的全部可用召回插件。Pipeline 依次尝试，前一个为空或失败才落到下一个。
      *
      * <p>与 {@link #pickSearch} 的「择一」不同：同时装了 ES 与内存插件时，ES 故障会自动
-     * 落到内存索引，而不是直接把空结果返回给调用方。这是「可插拔」在运行期的实际含义——
-     * 插件不是二选一的配置项，而是一条可以逐级退让的链路。</p>
+     * 落到内存索引，而不是直接把空结果返回给调用方。插件在这里按顺序退让，不是二选一的
+     * 配置项。</p>
      */
     public List<SearchPlugin> searchCandidates(SearchRequest request) {
         return searchPlugins.stream()
