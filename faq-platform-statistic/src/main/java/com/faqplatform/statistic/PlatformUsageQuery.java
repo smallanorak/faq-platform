@@ -26,11 +26,15 @@ public class PlatformUsageQuery {
     private static final String SQL_TENANTS =
             "SELECT id, code, name, status FROM tenant WHERE deleted = 0 ORDER BY id";
 
+    // 列别名用 generated_count：MySQL 26 把 GENERATED 列为保留字，直接写 AS generated 会报 1064
     private static final String SQL_CALLS = "SELECT tenant_id, COUNT(1) AS total, "
             + "COALESCE(SUM(CASE WHEN source = 'FAQ' THEN 1 ELSE 0 END), 0) AS faq_hits, "
             + "COALESCE(SUM(CASE WHEN source = 'FALLBACK' THEN 1 ELSE 0 END), 0) AS fallbacks, "
+            + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated_count, "
             + "COALESCE(SUM(CASE WHEN source = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected, "
-            + "COALESCE(SUM(cost_ms), 0) AS cost_sum "
+            + "COALESCE(SUM(cost_ms), 0) AS cost_sum, "
+            + "COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
+            + "COALESCE(SUM(completion_tokens), 0) AS completion_tokens "
             + "FROM qa_call_log WHERE created_at >= ? GROUP BY tenant_id";
 
     private static final String SQL_FAQ_COUNTS =
@@ -53,7 +57,8 @@ public class PlatformUsageQuery {
         jdbcTemplate.query(SQL_CALLS, rs -> {
             calls.put(rs.getLong("tenant_id"), new long[]{
                     rs.getLong("total"), rs.getLong("faq_hits"), rs.getLong("fallbacks"),
-                    rs.getLong("rejected"), rs.getLong("cost_sum")});
+                    rs.getLong("generated_count"), rs.getLong("rejected"), rs.getLong("cost_sum"),
+                    rs.getLong("prompt_tokens"), rs.getLong("completion_tokens")});
         }, Timestamp.valueOf(since));
 
         Map<Long, Long> faqCounts = new HashMap<>();
@@ -64,16 +69,16 @@ public class PlatformUsageQuery {
         List<TenantUsage> tenants = new ArrayList<>();
         jdbcTemplate.query(SQL_TENANTS, rs -> {
             Long tenantId = rs.getLong("id");
-            long[] stat = calls.getOrDefault(tenantId, new long[]{0, 0, 0, 0, 0});
+            long[] stat = calls.getOrDefault(tenantId, new long[]{0, 0, 0, 0, 0, 0, 0, 0});
             long total = stat[0];
             long faqHits = stat[1];
-            long rejected = stat[3];
+            long rejected = stat[4];
             long effective = Math.max(total - rejected, 0);
             double hitRate = effective == 0 ? 0D : round(faqHits * 1D / effective);
-            double avgCostMs = total == 0 ? 0D : round(stat[4] * 1D / total);
+            double avgCostMs = total == 0 ? 0D : round(stat[5] * 1D / total);
             tenants.add(new TenantUsage(tenantId, rs.getString("code"), rs.getString("name"),
                     rs.getString("status"), faqCounts.getOrDefault(tenantId, 0L),
-                    total, faqHits, stat[2], rejected, hitRate, avgCostMs));
+                    total, faqHits, stat[2], stat[3], rejected, stat[6], stat[7], hitRate, avgCostMs));
         });
 
         return new Report(safeDays, since, tenants);
@@ -100,12 +105,16 @@ public class PlatformUsageQuery {
      * @param total     窗口内调用次数
      * @param faqHits   FAQ 直接命中次数
      * @param fallbacks 未命中转兜底次数
+     * @param generated 模型生成次数（`source=GENERATED`）
      * @param rejected  被安全策略拒绝次数
+     * @param promptTokens     提示词 token 合计；非生成请求不计
+     * @param completionTokens 生成 token 合计；服务端未回传用量时不计
      * @param hitRate   命中率 = faqHits / (total - rejected)
      * @param avgCostMs 平均耗时
      */
     public record TenantUsage(Long tenantId, String code, String name, String status, long faqCount,
-                              long total, long faqHits, long fallbacks, long rejected,
+                              long total, long faqHits, long fallbacks, long generated, long rejected,
+                              long promptTokens, long completionTokens,
                               double hitRate, double avgCostMs) {
     }
 }

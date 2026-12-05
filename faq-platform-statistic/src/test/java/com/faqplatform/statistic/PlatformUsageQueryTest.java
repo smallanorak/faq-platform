@@ -20,7 +20,8 @@ class PlatformUsageQueryTest {
     private static final String DDL_TENANT = "CREATE TABLE tenant (id BIGINT PRIMARY KEY, "
             + "code VARCHAR(32), name VARCHAR(64), status VARCHAR(16), deleted TINYINT DEFAULT 0)";
     private static final String DDL_CALL = "CREATE TABLE qa_call_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, "
-            + "tenant_id BIGINT, source VARCHAR(16), cost_ms INT, created_at TIMESTAMP)";
+            + "tenant_id BIGINT, source VARCHAR(16), cost_ms INT, prompt_tokens INT, completion_tokens INT, "
+            + "created_at TIMESTAMP)";
     private static final String DDL_FAQ = "CREATE TABLE faq_item (id BIGINT AUTO_INCREMENT PRIMARY KEY, "
             + "tenant_id BIGINT, deleted TINYINT DEFAULT 0)";
 
@@ -52,6 +53,12 @@ class PlatformUsageQueryTest {
                 tenantId, source, costMs, Timestamp.valueOf(at));
     }
 
+    private void generatedCall(long tenantId, int costMs, int promptTokens, int completionTokens) {
+        jdbc.update("INSERT INTO qa_call_log (tenant_id, source, cost_ms, prompt_tokens, completion_tokens, created_at) "
+                        + "VALUES (?, 'GENERATED', ?, ?, ?, ?)",
+                tenantId, costMs, promptTokens, completionTokens, Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)));
+    }
+
     @Test
     @DisplayName("按租户聚合调用量、命中率与 FAQ 存量；闲置租户返回 0 行数据而不是缺失")
     void aggregatesPerTenant() {
@@ -70,6 +77,7 @@ class PlatformUsageQueryTest {
         assertThat(acme.total()).isEqualTo(3);
         assertThat(acme.faqHits()).isEqualTo(2);
         assertThat(acme.fallbacks()).isEqualTo(1);
+        assertThat(acme.generated()).isZero();
         assertThat(acme.faqCount()).isEqualTo(2);
         assertThat(acme.hitRate()).isEqualTo(0.6667);
         assertThat(acme.avgCostMs()).isEqualTo(30.0);
@@ -78,6 +86,21 @@ class PlatformUsageQueryTest {
         assertThat(idle.total()).isZero();
         assertThat(idle.hitRate()).isZero();
         assertThat(idle.avgCostMs()).isZero();
+        assertThat(idle.promptTokens()).isZero();
+    }
+
+    @Test
+    @DisplayName("生成次数与 token 用量按租户汇总，未生成时为 0")
+    void sumsGeneratedTokens() {
+        generatedCall(1, 800, 420, 90);
+        generatedCall(1, 1200, 380, 110);
+
+        PlatformUsageQuery.TenantUsage acme = query.report(7).tenants().get(0);
+
+        assertThat(acme.generated()).isEqualTo(2);
+        assertThat(acme.promptTokens()).isEqualTo(800);
+        assertThat(acme.completionTokens()).isEqualTo(200);
+        assertThat(acme.hitRate()).isZero();
     }
 
     @Test

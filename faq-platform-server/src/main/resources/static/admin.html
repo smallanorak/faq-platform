@@ -365,6 +365,7 @@
       <button class="tab" role="tab" id="tabbtn-stat" data-tab="stat" aria-selected="false" aria-controls="tab-stat">统计</button>
       <button class="tab" role="tab" id="tabbtn-todo" data-tab="todo" aria-selected="false" aria-controls="tab-todo">未命中待办</button>
     <button class="tab" role="tab" id="tabbtn-synonym" data-tab="synonym" aria-selected="false" aria-controls="tab-synonym">同义问法</button>
+      <button class="tab" role="tab" id="tabbtn-llm" data-tab="llm" aria-selected="false" aria-controls="tab-llm">生成设置</button>
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
       <button class="tab" role="tab" id="tabbtn-tenant" data-tab="tenant" aria-selected="false" aria-controls="tab-tenant">租户管理</button>
@@ -602,7 +603,7 @@
           <option value="7" selected>最近 7 天</option>
           <option value="30">最近 30 天</option>
         </select>
-        <span class="muted">调用量、命中率与 FAQ 存量均按租户聚合；数据来自调用明细，含今天</span>
+        <span class="muted">调用量、命中率、生成 token 与 FAQ 存量均按租户聚合；数据来自调用明细，含今天</span>
         <div class="right">
           <button class="btn" id="btn-refresh-usage">刷新</button>
         </div>
@@ -616,6 +617,22 @@
       <div id="ptrace-result"></div>
       <div id="usage-body">
         <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 生成设置 -->
+    <section id="tab-llm" class="card" role="tabpanel" aria-labelledby="tabbtn-llm" hidden>
+      <div class="toolbar">
+        <span class="muted">只影响模型生成的回答；FAQ 直出与兜底不读这段提示词。留空表示使用服务端默认值</span>
+        <div class="right">
+          <button class="btn primary" id="btn-save-llm">保存</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="llm-prompt">系统提示词（最多 1000 字）</label>
+        <textarea id="llm-prompt" maxlength="1000"
+                  placeholder="例如：你是内部 IT 服务台助手，只依据参考资料回答；资料没覆盖时说明没有找到，并引导用户提交工单"></textarea>
+        <div class="tip" id="llm-tip">当前部署未接入配置存储时只能查看</div>
       </div>
     </section>
   </main>
@@ -862,6 +879,7 @@
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="usage"]').hidden = !S.platformToken;
+    document.querySelector('[data-tab="llm"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="stat"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="todo"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="synonym"]').hidden = !S.adminToken;
@@ -916,6 +934,7 @@
     $('#tab-stat').hidden = name !== 'stat';
     $('#tab-todo').hidden = name !== 'todo';
     $('#tab-synonym').hidden = name !== 'synonym';
+    $('#tab-llm').hidden = name !== 'llm';
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-tenant').hidden = name !== 'tenant';
@@ -931,6 +950,7 @@
     if (name === 'stat') loadStat();
     if (name === 'todo') loadTodo();
     if (name === 'synonym') loadSynonymGaps();
+    if (name === 'llm') loadLlmSettings();
     if (name === 'audit') loadAudit(1);
   }
 
@@ -941,6 +961,7 @@
       if (name === 'stat' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'todo' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'synonym' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
+      if (name === 'llm' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'tenant' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
@@ -3231,6 +3252,45 @@
   }
 
   // ============ 租户用量 ============
+  async function loadLlmSettings() {
+    var box = $('#llm-prompt');
+    var tip = $('#llm-tip');
+    var btn = $('#btn-save-llm');
+    box.disabled = true;
+    btn.disabled = true;
+    tip.textContent = '加载中…';
+    try {
+      var data = await api('/api/v1/tenant/llm-settings');
+      box.value = data.systemPrompt || '';
+      box.disabled = !data.available;
+      btn.disabled = !data.available;
+      tip.textContent = data.available
+        ? '留空保存即恢复服务端默认提示词；保存后本机立即生效，多实例最迟一个缓存周期'
+        : '当前部署未接入租户配置存储，无法保存';
+    } catch (e) {
+      tip.textContent = '加载失败：' + e.message;
+    }
+  }
+
+  async function saveLlmSettings() {
+    var btn = $('#btn-save-llm');
+    var tip = $('#llm-tip');
+    btn.disabled = true;
+    try {
+      var data = await api('/api/v1/tenant/llm-settings', {
+        method: 'PUT',
+        body: { systemPrompt: $('#llm-prompt').value.trim() }
+      });
+      $('#llm-prompt').value = data.systemPrompt || '';
+      toast('已保存');
+      tip.textContent = '保存成功：本机立即生效，多实例最迟一个缓存周期';
+    } catch (e) {
+      toast('保存失败：' + e.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   async function loadUsage() {
     var box = $('#usage-body');
     clear(box);
@@ -3249,18 +3309,21 @@
     var list = (report && report.tenants) || [];
     var totalCalls = 0;
     var totalFaq = 0;
+    var totalTokens = 0;
     list.forEach(function (t) {
       totalCalls += t.total || 0;
       totalFaq += t.faqCount || 0;
+      totalTokens += (t.promptTokens || 0) + (t.completionTokens || 0);
     });
 
     var kpis = make('div', 'kpis');
-    [['租户数', list.length], ['窗口调用量', totalCalls], ['FAQ 总量', totalFaq]].forEach(function (pair) {
-      var k = make('div', 'kpi');
-      k.appendChild(make('div', 'v', pair[1]));
-      k.appendChild(make('div', 'k', pair[0]));
-      kpis.appendChild(k);
-    });
+    [['租户数', list.length], ['窗口调用量', totalCalls], ['FAQ 总量', totalFaq], ['生成 Token', totalTokens]]
+      .forEach(function (pair) {
+        var k = make('div', 'kpi');
+        k.appendChild(make('div', 'v', pair[1]));
+        k.appendChild(make('div', 'k', pair[0]));
+        kpis.appendChild(k);
+      });
     box.appendChild(kpis);
 
     if (!list.length) {
@@ -3271,7 +3334,7 @@
     var table = make('table');
     var thead = make('thead');
     var trh = make('tr');
-    ['租户', '编码', '状态', 'FAQ', '调用量', 'FAQ 命中', '兜底', '被拦截', '命中率', '平均耗时']
+    ['租户', '编码', '状态', 'FAQ', '调用量', 'FAQ 命中', '生成', '兜底', '被拦截', '命中率', '平均耗时', 'Prompt token', '生成 token']
       .forEach(function (h) { trh.appendChild(make('th', null, h)); });
     thead.appendChild(trh);
     table.appendChild(thead);
@@ -3285,11 +3348,13 @@
       tdStatus.appendChild(make('span', 'badge ' + (t.status === 'ENABLED' ? 'SUCCESS' : 'FAILED'),
         t.status === 'ENABLED' ? '启用' : '停用'));
       tr.appendChild(tdStatus);
-      [t.faqCount, t.total, t.faqHits, t.fallbacks, t.rejected].forEach(function (v) {
+      [t.faqCount, t.total, t.faqHits, t.generated, t.fallbacks, t.rejected].forEach(function (v) {
         tr.appendChild(make('td', 'mono', v));
       });
       tr.appendChild(make('td', null, t.total > 0 ? pct(t.hitRate) : '—'));
       tr.appendChild(make('td', null, t.total > 0 ? t.avgCostMs.toFixed(0) + ' ms' : '—'));
+      tr.appendChild(make('td', 'mono', t.promptTokens || 0));
+      tr.appendChild(make('td', 'mono', t.completionTokens || 0));
       tbody.appendChild(tr);
     });
     table.appendChild(tbody);
@@ -3697,6 +3762,7 @@
   $('#btn-refresh-token').onclick = loadTokens;
   $('#btn-new-token').onclick = openCreateToken;
   $('#btn-refresh-usage').onclick = loadUsage;
+  $('#btn-save-llm').onclick = saveLlmSettings;
 
   $('#btn-ptrace-lookup').onclick = function () {
     lookupTrace('ptrace-input', 'ptrace-result', '/api/v1/platform/call-log/', true);
