@@ -43,7 +43,8 @@ class OpenApiSignatureFilterTest {
             "X-App-Id",
             "X-Timestamp",
             "X-Nonce",
-            "X-Signature");
+            "X-Signature",
+            List.of());
     private final OpenApiSignatureFilter filter = new OpenApiSignatureFilter(
             properties, appId -> properties.find(appId), nonceStore, null, new ObjectMapper());
 

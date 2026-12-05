@@ -162,6 +162,10 @@ faq:
     default-qps: ${FAQ_OPENAPI_DEFAULT_QPS:20}
     # 防重放与限流的存储：memory（单实例，默认）/ redis（多实例必须）
     store: ${FAQ_OPENAPI_STORE:memory}
+    # 浏览器端挂件直连开放接口时的 CORS 来源白名单；默认空 = 不开启 CORS。
+    # 逗号分隔多个 Origin；第三方页面生产环境建议走同源签名代理（examples/widget-proxy），
+    # 只有内网/演示才直连并列出具体 Origin，例如 FAQ_OPENAPI_CORS_ORIGINS=http://localhost:3000
+    cors-allowed-origins: ${FAQ_OPENAPI_CORS_ORIGINS:}
     # 流式问答的生成线程数与排队上限：队列满直接回 error 事件，避免排到 60s 超时
     stream-threads: ${FAQ_OPENAPI_STREAM_THREADS:4}
     stream-queue: ${FAQ_OPENAPI_STREAM_QUEUE:64}

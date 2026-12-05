@@ -58,7 +58,8 @@ class AppCredentialServiceTest {
             "X-App-Id",
             "X-Timestamp",
             "X-Nonce",
-            "X-Signature");
+            "X-Signature",
+            List.of());
 
     private AppCredentialService service;
 

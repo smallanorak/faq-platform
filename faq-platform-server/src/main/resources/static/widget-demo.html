@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FAQ Platform · 终端挂件演示</title>
+<style>
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f3f4f6;color:#1f2937}
+  main{max-width:960px;margin:0 auto;padding:32px 20px 120px}
+  h1{font-size:26px;margin:0 0 8px}
+  p.sub{color:#6b7280;margin:0 0 28px}
+  .card{background:#fff;border:1px solid #e5e7eb;border-radius:14px;padding:20px;margin-bottom:20px}
+  label{display:block;font-size:13px;color:#374151;margin:12px 0 4px}
+  input{width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid #d1d5db;border-radius:10px;font-size:14px}
+  button.act{background:#2563eb;color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:14px;cursor:pointer;margin-top:16px}
+  pre{background:#111827;color:#e5e7eb;padding:16px;border-radius:12px;overflow-x:auto;font-size:13px;line-height:1.6}
+  code{font-family:ui-monospace,Consolas,monospace}
+  .row{display:flex;gap:14px;flex-wrap:wrap}
+  .row>div{flex:1;min-width:220px}
+</style>
+</head>
+<body>
+<main>
+  <h1>终端挂件演示</h1>
+  <p class="sub">右下角悬浮球即 <code>faq-widget.js</code>。默认直连本服务（同源），可在下方改配置后重新挂载。</p>
+
+  <div class="card">
+    <div class="row">
+      <div><label>服务地址（留空 = 当前同源）</label><input id="baseUrl" placeholder="http://localhost:8080"></div>
+      <div><label>App ID</label><input id="appId" value="demo-app"></div>
+      <div><label>App Secret</label><input id="appSecret" value="demo-secret-please-change"></div>
+    </div>
+    <button class="act" id="remount">重新挂载</button>
+  </div>
+
+  <div class="card">
+    <h2 style="margin-top:0">最小接入片段</h2>
+    <p>direct 直连（前端签名，需 CORS 或同源）：</p>
+    <pre id="directCode"></pre>
+    <p>proxy 代理（生产推荐，密钥不落前端）：</p>
+    <pre id="proxyCode"></pre>
+  </div>
+</main>
+
+<script src="./faq-widget.js"></script>
+<script>
+  var directCode = document.getElementById('directCode');
+  directCode.textContent =
+    '<script src="http://localhost:8080/faq-widget.js"><\/script>\n' +
+    '<script>\n' +
+    '  FaqWidget.mount({\n' +
+    '    baseUrl: "http://localhost:8080",\n' +
+    '    appId: "demo-app",\n' +
+    '    appSecret: "demo-secret-please-change",\n' +
+    '    title: "智能客服"\n' +
+    '  });\n' +
+    '<\/script>';
+
+  var proxyCode = document.getElementById('proxyCode');
+  proxyCode.textContent =
+    '<script src="/faq-widget.js"><\/script>\n' +
+    '<script>\n' +
+    '  FaqWidget.mount({\n' +
+    '    proxyUrl: "/faq/ask",  // 你的同源代理，POST 返回 SSE\n' +
+    '    title: "智能客服"\n' +
+    '  });\n' +
+    '<\/script>';
+
+  function mount() {
+    var baseUrl = document.getElementById('baseUrl').value.trim();
+    var appId = document.getElementById('appId').value.trim();
+    var appSecret = document.getElementById('appSecret').value.trim();
+    var old = document.querySelector('.fq-widget');
+    if (old) old.remove();
+    FaqWidget.mount({
+      baseUrl: baseUrl,
+      appId: appId,
+      appSecret: appSecret,
+      title: '智能客服',
+      sessionId: 'demo-' + Date.now()
+    });
+  }
+
+  document.getElementById('remount').addEventListener('click', mount);
+  mount();
+</script>
+</body>
+</html>

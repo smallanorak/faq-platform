@@ -8,6 +8,8 @@
 ### Added
 
 - 每租户每日 token 配额：`tenant.daily_token_limit`（0 表示不限），生成前按当日已用 token 校验，额度用完走兜底并在答案末尾标注「今日生成额度已用完」，不返回错误码。平台端「租户管理」支持设置额度，管理台「生成设置」页展示当日用量与余量（`GET /api/v1/tenant/llm-usage`）。
+- 终端挂件 `faq-widget.js`：10KB 内零依赖悬浮球，SSE 流式输出；支持同源代理（生产推荐，密钥不落前端）与直连签名（内网/演示）两种接入，`/widget-demo.html` 为同源演示页，`examples/widget-proxy/proxy.js` 为零依赖签名代理示例。
+- 开放接口 CORS 白名单：`faq.openapi.cors-allowed-origins`（默认空 = 不开启），用于浏览器端挂件直连，预检请求在签名过滤器前短路放行。
 
 ## [0.3.0] - 2026-12-05
 
