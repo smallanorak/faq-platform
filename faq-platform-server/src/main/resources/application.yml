@@ -162,6 +162,9 @@ faq:
     default-qps: ${FAQ_OPENAPI_DEFAULT_QPS:20}
     # 防重放与限流的存储：memory（单实例，默认）/ redis（多实例必须）
     store: ${FAQ_OPENAPI_STORE:memory}
+    # 流式问答的生成线程数与排队上限：队列满直接回 error 事件，避免排到 60s 超时
+    stream-threads: ${FAQ_OPENAPI_STREAM_THREADS:4}
+    stream-queue: ${FAQ_OPENAPI_STREAM_QUEUE:64}
     # 演示凭据：生产环境用环境变量覆盖密钥（FAQ_DEMO_APP_SECRET），并迁移到 tenant_app 表加密存储
     apps:
       - app-id: demo-app

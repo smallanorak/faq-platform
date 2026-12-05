@@ -19,6 +19,8 @@ import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -35,8 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
@@ -56,6 +61,8 @@ public class QaController {
     /** 幂等键的合法形状：可打印 ASCII 子集，1–64 位，便于直接落 Redis key。 */
     private static final Pattern IDEMPOTENCY_KEY = Pattern.compile("[A-Za-z0-9._:-]{1,64}");
 
+    private static final Logger log = LoggerFactory.getLogger(QaController.class);
+
     /** 响应头：本次是否命中幂等回放。 */
     private static final String REPLAY_HEADER = "Idempotent-Replay";
 
@@ -74,18 +81,26 @@ public class QaController {
                         ApplicationEventPublisher eventPublisher,
                         IdempotencyStore idempotencyStore,
                         ObjectMapper objectMapper,
-                        @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl) {
+                        @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
+                        @Value("${faq.openapi.stream-threads:4}") int streamThreads,
+                        @Value("${faq.openapi.stream-queue:64}") int streamQueue) {
         this.pipeline = pipeline;
         this.eventPublisher = eventPublisher;
         this.idempotencyStore = idempotencyStore;
         this.objectMapper = objectMapper;
         this.idempotencyTtl = idempotencyTtl;
         AtomicInteger seq = new AtomicInteger();
-        this.streamExecutor = Executors.newFixedThreadPool(4, runnable -> {
-            Thread thread = new Thread(runnable, "qa-stream-" + seq.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        });
+        // 有界队列 + 拒绝策略：模型变慢时排队会无限增长，最终先到的请求在 60s 超时后拿到空响应。
+        // 队列满直接拒绝，调用方收到明确的 busy 事件，可以退避重试或走普通问答接口。
+        this.streamExecutor = new ThreadPoolExecutor(
+                Math.max(1, streamThreads), Math.max(1, streamThreads),
+                60L, TimeUnit.SECONDS, new ArrayBlockingQueue<>(Math.max(1, streamQueue)),
+                runnable -> {
+                    Thread thread = new Thread(runnable, "qa-stream-" + seq.incrementAndGet());
+                    thread.setDaemon(true);
+                    return thread;
+                },
+                new ThreadPoolExecutor.AbortPolicy());
     }
 
     @PreDestroy
@@ -158,30 +173,37 @@ public class QaController {
         TenantInfo info = requireTenant();
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
         AtomicBoolean closed = new AtomicBoolean(false);
-        streamExecutor.execute(() -> {
-            StringBuilder emitted = new StringBuilder();
-            try {
-                send(emitter, closed, "start", Map.of("traceId", info.traceId()));
-                AnswerResult result = pipeline.streamAnswer(
-                        new AskCommand(info.tenantId(), info.appId(), request.question(),
-                                request.topK(), request.sessionId(), info.traceId()),
-                        delta -> {
-                            emitted.append(delta);
-                            send(emitter, closed, "delta", Map.of("text", delta));
-                        });
-                if (emitted.length() == 0) {
-                    // 命中 FAQ 或走兜底：没有增量，整段补发一次
-                    send(emitter, closed, "delta", Map.of("text", result.answer()));
+        try {
+            streamExecutor.execute(() -> {
+                StringBuilder emitted = new StringBuilder();
+                try {
+                    send(emitter, closed, "start", Map.of("traceId", info.traceId()));
+                    AnswerResult result = pipeline.streamAnswer(
+                            new AskCommand(info.tenantId(), info.appId(), request.question(),
+                                    request.topK(), request.sessionId(), info.traceId()),
+                            delta -> {
+                                emitted.append(delta);
+                                send(emitter, closed, "delta", Map.of("text", delta));
+                            });
+                    if (emitted.length() == 0) {
+                        // 命中 FAQ 或走兜底：没有增量，整段补发一次
+                        send(emitter, closed, "delta", Map.of("text", result.answer()));
+                    }
+                    send(emitter, closed, "done", result);
+                    eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
+                            request.question(), result));
+                    emitter.complete();
+                } catch (RuntimeException ex) {
+                    log.error("[tenant={}][trace={}] 流式问答失败", info.tenantId(), info.traceId(), ex);
+                    send(emitter, closed, "error", Map.of("message", "问答处理失败，请重试"));
+                    emitter.complete();
                 }
-                send(emitter, closed, "done", result);
-                eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(),
-                        request.question(), result));
-                emitter.complete();
-            } catch (RuntimeException ex) {
-                send(emitter, closed, "error", Map.of("message", "问答处理失败，请重试"));
-                emitter.complete();
-            }
-        });
+            });
+        } catch (RejectedExecutionException ex) {
+            log.warn("[tenant={}][trace={}] 流式队列已满，拒绝本次请求", info.tenantId(), info.traceId());
+            send(emitter, closed, "error", Map.of("message", "当前排队已满，请稍后重试"));
+            emitter.complete();
+        }
         return emitter;
     }
 
