@@ -32,6 +32,8 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 ![demo](docs/assets/demo.gif)
 
+想部署一个公网可访问的演示站（一台 2C4G，含 500 条演示 FAQ 自动导入），见 [docs/部署在线演示.md](docs/部署在线演示.md)。
+
 ## 差异化
 
 | 维度 | 常见开源方案 | FAQ Platform |
