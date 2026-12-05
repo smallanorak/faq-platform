@@ -122,6 +122,21 @@ class CallLogQueryTest {
         assertFalse(query.findByTraceId(1L, "NOPE").isPresent());
     }
 
+    @Test
+    @DisplayName("生成类答案带回 token 用量，非生成类为 null")
+    void returnsTokenUsageOnlyForGenerated() {
+        insertLogWithTokens(1L, "T-G", "开放问题", "GENERATED", 0.1, 12, 5);
+        insertLog(1L, "T-F", "命中问题", "FAQ", 0.9, null, 4L);
+
+        CallLogQuery.CallLogDetail generated = query.findByTraceId(1L, "T-G").orElseThrow();
+        CallLogQuery.CallLogDetail faq = query.findByTraceId(1L, "T-F").orElseThrow();
+
+        assertEquals(12, generated.promptTokens());
+        assertEquals(5, generated.completionTokens());
+        assertNull(faq.promptTokens(), "FAQ 直出没有生成用量，应为 null 而不是 0");
+        assertNull(faq.completionTokens());
+    }
+
     private void insertFaq(Long tenantId, Long id, String question) {
         jdbc.update("INSERT INTO faq_item (id, tenant_id, question, question_hash, answer, answer_type, weight, status, deleted) "
                 + "VALUES (?, ?, ?, ?, '答案', 'TEXT', 0, 'PUBLISHED', 0)", id, tenantId, question, "h" + id);
@@ -132,6 +147,15 @@ class CallLogQueryTest {
         jdbc.update("INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, hit_faq_id, cost_ms, created_at) "
                         + "VALUES (?, 'demo-app', ?, ?, ?, ?, ?, ?, ?)",
                 tenantId, traceId, question, source, score, hitFaqId, (int) costMs,
+                new Timestamp(System.currentTimeMillis()));
+    }
+
+    private void insertLogWithTokens(Long tenantId, String traceId, String question, String source,
+                                     double score, Integer promptTokens, Integer completionTokens) {
+        jdbc.update("INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, "
+                        + "hit_faq_id, cost_ms, prompt_tokens, completion_tokens, created_at) "
+                        + "VALUES (?, 'demo-app', ?, ?, ?, ?, NULL, 9, ?, ?, ?)",
+                tenantId, traceId, question, source, score, promptTokens, completionTokens,
                 new Timestamp(System.currentTimeMillis()));
     }
 

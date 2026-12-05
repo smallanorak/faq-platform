@@ -7,8 +7,10 @@ import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
+import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
+import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.FilterPlugin;
@@ -16,6 +18,7 @@ import com.faqplatform.core.spi.LlmPlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
+import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.text.TextNormalizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,23 +44,33 @@ public class AnswerPipeline {
     private final FallbackPhraseResolver fallbackPhraseResolver;
     /** 可选：会话轮次存储，用于多轮上下文。为 null 时按单轮处理。 */
     private final SessionTurnStore sessionTurnStore;
+    /** 可选：租户级系统提示词。为 null 时使用插件默认提示词。 */
+    private final SystemPromptStore systemPromptStore;
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties) {
-        this(registry, properties, null, null);
+        this(registry, properties, null, null, null);
     }
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
                           FallbackPhraseResolver fallbackPhraseResolver) {
-        this(registry, properties, fallbackPhraseResolver, null);
+        this(registry, properties, fallbackPhraseResolver, null, null);
     }
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
                           FallbackPhraseResolver fallbackPhraseResolver,
                           SessionTurnStore sessionTurnStore) {
+        this(registry, properties, fallbackPhraseResolver, sessionTurnStore, null);
+    }
+
+    public AnswerPipeline(PluginRegistry registry, PipelineProperties properties,
+                          FallbackPhraseResolver fallbackPhraseResolver,
+                          SessionTurnStore sessionTurnStore,
+                          SystemPromptStore systemPromptStore) {
         this.registry = registry;
         this.properties = properties;
         this.fallbackPhraseResolver = fallbackPhraseResolver;
         this.sessionTurnStore = sessionTurnStore;
+        this.systemPromptStore = systemPromptStore;
     }
 
     /**
@@ -276,29 +289,40 @@ public class AnswerPipeline {
         if (plugin == null) {
             return fallback(request.tenantId(), hits, traceId);
         }
-        LlmRequest llmRequest = new LlmRequest(null, request.tenantId(), request.question(),
-                hits, history, properties.generateMaxTokens());
-        StringBuilder answer = new StringBuilder();
+        LlmRequest llmRequest = new LlmRequest(systemPrompt(request.tenantId()), request.tenantId(),
+                request.question(), hits, history, properties.generateMaxTokens());
+        String text;
+        LlmUsage usage;
         try {
-            if (onDelta != null) {
-                plugin.generateStream(llmRequest, delta -> {
-                    answer.append(delta);
-                    onDelta.accept(delta);
-                });
-            } else {
-                String text = plugin.generate(llmRequest);
-                if (text != null) {
-                    answer.append(text);
-                }
-            }
+            LlmCompletion completion = plugin.complete(llmRequest, onDelta);
+            text = completion == null || completion.text() == null ? "" : completion.text();
+            usage = completion == null ? null : completion.usage();
         } catch (RuntimeException ex) {
             log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案",
                     request.tenantId(), traceId, plugin.name(), ex);
-        }
-        if (answer.isEmpty()) {
             return fallback(request.tenantId(), hits, traceId);
         }
-        return new AnswerResult(AnswerResult.Source.GENERATED, answer.toString(), hits, traceId, 0);
+        if (text.isEmpty()) {
+            return fallback(request.tenantId(), hits, traceId);
+        }
+        return new AnswerResult(AnswerResult.Source.GENERATED, text, hits, traceId, 0, null, usage);
+    }
+
+    /**
+     * 取租户提示词：查库失败或未配置都返回 null，由插件回落默认值。
+     * <p>提示词只影响生成口径，任何异常都不应让问答失败。</p>
+     */
+    private String systemPrompt(Long tenantId) {
+        if (systemPromptStore == null || tenantId == null) {
+            return null;
+        }
+        try {
+            String prompt = systemPromptStore.promptFor(tenantId);
+            return prompt == null || prompt.isBlank() ? null : prompt;
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}] 读取租户系统提示词失败，使用默认提示词", tenantId, ex);
+            return null;
+        }
     }
 
     /** 去重（同 faqId 取最高分）、按分数倒序、截断 topK。 */

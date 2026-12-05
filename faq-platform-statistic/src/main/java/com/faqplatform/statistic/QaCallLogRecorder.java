@@ -4,6 +4,7 @@ import com.faqplatform.core.event.AnswerCompletedEvent;
 import com.faqplatform.core.event.FeedbackEvent;
 import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.LlmUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -20,8 +21,9 @@ public class QaCallLogRecorder {
     private static final Logger log = LoggerFactory.getLogger(QaCallLogRecorder.class);
 
     private static final String SQL_CALL_LOG = "INSERT INTO qa_call_log "
-            + "(tenant_id, app_id, trace_id, question, source, top_score, hit_faq_id, cost_ms) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+            + "(tenant_id, app_id, trace_id, question, source, top_score, hit_faq_id, cost_ms, "
+            + "prompt_tokens, completion_tokens) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_FEEDBACK = "INSERT INTO faq_feedback "
             + "(tenant_id, trace_id, faq_id, useful, remark) VALUES (?, ?, ?, ?, ?)";
@@ -40,6 +42,7 @@ public class QaCallLogRecorder {
     public void onAnswerCompleted(AnswerCompletedEvent event) {
         AnswerResult result = event.result();
         FaqHit top = result.hits().isEmpty() ? null : result.hits().get(0);
+        LlmUsage usage = result.usage();
         try {
             jdbcTemplate.update(SQL_CALL_LOG,
                     event.tenantId(),
@@ -49,7 +52,9 @@ public class QaCallLogRecorder {
                     result.source().name(),
                     top == null ? 0D : top.score(),
                     top == null ? null : top.faqId(),
-                    result.costMs());
+                    result.costMs(),
+                    usage == null ? null : usage.promptTokens(),
+                    usage == null ? null : usage.completionTokens());
         } catch (RuntimeException ex) {
             log.warn("[tenant={}][trace={}] 问答埋点写入失败：{}",
                     event.tenantId(), result.traceId(), ex.getMessage());

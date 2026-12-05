@@ -3,6 +3,7 @@ package com.faqplatform.plugin.llm.openai;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
 import com.sun.net.httpserver.HttpServer;
@@ -16,6 +17,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +61,7 @@ class OpenAiLlmPluginTest {
 
         assertEquals("test-model", payload.path("model").asText());
         assertTrue(payload.path("stream").asBoolean());
+        assertTrue(payload.path("stream_options").path("include_usage").asBoolean(), "需要服务端回传用量");
         assertEquals(256, payload.path("max_tokens").asInt());
         JsonNode messages = payload.path("messages");
         assertEquals(4, messages.size(), "system + 一轮历史（user/assistant）+ 当前问题");
@@ -67,6 +70,32 @@ class OpenAiLlmPluginTest {
         assertTrue(system.contains("如何退款"), "候选问题应作为参考资料注入");
         assertEquals("怎么退货", messages.get(1).path("content").asText());
         assertEquals("那退款呢", messages.get(3).path("content").asText());
+    }
+
+    @Test
+    void parsesUsageFromTrailingChunk() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"好的\"}}]}\n\n"
+                + "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":5}}\n\n"
+                + "data: [DONE]\n\n";
+        OpenAiLlmPlugin plugin = pluginWith(sse);
+
+        LlmCompletion completion = plugin.complete(request(), null);
+
+        assertEquals("好的", completion.text());
+        assertTrue(completion.usage() != null && completion.usage().present(), "用量应被解析");
+        assertEquals(12, completion.usage().promptTokens());
+        assertEquals(5, completion.usage().completionTokens());
+        assertEquals(17, completion.usage().total());
+    }
+
+    @Test
+    void usageAbsentWhenServerDoesNotReportIt() throws Exception {
+        OpenAiLlmPlugin plugin = pluginWith("data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: [DONE]\n\n");
+
+        LlmCompletion completion = plugin.complete(request(), null);
+
+        assertEquals("好", completion.text());
+        assertNull(completion.usage());
     }
 
     @Test
@@ -108,7 +137,7 @@ class OpenAiLlmPluginTest {
 
     private OpenAiLlmProperties properties(String baseUrl) {
         return new OpenAiLlmProperties(true, baseUrl, "test-key", "test-model",
-                3000, 256, 0.2, "默认提示", 3, 600, 200);
+                3000, 256, 0.2, "默认提示", 3, 600, 200, true);
     }
 
     private LlmRequest request() {

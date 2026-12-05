@@ -106,6 +106,12 @@ faq:
         # 注入提示词的候选条数与截断长度
         max-context-items: ${FAQ_LLM_CONTEXT_ITEMS:3}
         max-context-chars: ${FAQ_LLM_CONTEXT_CHARS:600}
+        # 全局默认系统提示词；留空使用插件内置默认。租户级覆盖走 /api/v1/tenant/llm-settings
+        system-prompt: ${FAQ_LLM_SYSTEM_PROMPT:}
+        # 历史轮次中每条答案的截断长度
+        history-chars: ${FAQ_LLM_HISTORY_CHARS:200}
+        # 请求服务端在流末尾回传 token 用量；个别兼容实现不支持时置 false
+        report-usage: ${FAQ_LLM_REPORT_USAGE:true}
   filter:
     sensitive:
       enabled: ${FAQ_SENSITIVE_ENABLED:true}

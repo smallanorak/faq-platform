@@ -23,7 +23,8 @@ public class CallLogQuery {
      * JOIN 会把主记录放大成多行，再取第一条就变成了"挑一行"而不是"取一条"。
      */
     private static final String COLUMNS = "SELECT l.trace_id, l.tenant_id, l.app_id, l.question, l.source, "
-            + "l.top_score, l.hit_faq_id, f.question AS hit_question, l.cost_ms, l.created_at, "
+            + "l.top_score, l.hit_faq_id, f.question AS hit_question, l.cost_ms, "
+            + "l.prompt_tokens, l.completion_tokens, l.created_at, "
             + "(SELECT fb.useful FROM faq_feedback fb WHERE fb.tenant_id = l.tenant_id AND fb.trace_id = l.trace_id "
             + " ORDER BY fb.id DESC LIMIT 1) AS useful, "
             + "(SELECT fb.remark FROM faq_feedback fb WHERE fb.tenant_id = l.tenant_id AND fb.trace_id = l.trace_id "
@@ -69,6 +70,8 @@ public class CallLogQuery {
                 rs.getObject("hit_faq_id", Long.class),
                 rs.getString("hit_question"),
                 rs.getInt("cost_ms"),
+                rs.getObject("prompt_tokens", Integer.class),
+                rs.getObject("completion_tokens", Integer.class),
                 createdAt == null ? null : createdAt.toInstant(),
                 rs.getObject("useful", Boolean.class),
                 rs.getString("remark"));
@@ -84,13 +87,16 @@ public class CallLogQuery {
      * @param hitFaqId      命中的 FAQ ID，未命中为 null
      * @param hitFaqQuestion 命中 FAQ 的标准问题（左连 faq_item，已删除的 FAQ 也能取到）
      * @param costMs        服务端耗时
+     * @param promptTokens  提示词 token 数；非生成请求为 null
+     * @param completionTokens 生成 token 数；非生成请求或服务端未返回为 null
      * @param createdAt     落库时间
      * @param useful        反馈结论：true 有用 / false 没用 / null 未反馈
      * @param remark        反馈备注
      */
     public record CallLogDetail(
             String traceId, Long tenantId, String appId, String question, String source,
-            double topScore, Long hitFaqId, String hitFaqQuestion, int costMs, Instant createdAt,
+            double topScore, Long hitFaqId, String hitFaqQuestion, int costMs,
+            Integer promptTokens, Integer completionTokens, Instant createdAt,
             Boolean useful, String remark) {
     }
 }

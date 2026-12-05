@@ -8,6 +8,8 @@ CREATE TABLE qa_call_log (
     top_score  DECIMAL(6, 5) NOT NULL DEFAULT 0,
     hit_faq_id BIGINT      NULL,
     cost_ms    INT         NOT NULL DEFAULT 0,
+    prompt_tokens     INT  NULL,
+    completion_tokens INT  NULL,
     created_at TIMESTAMP   NOT NULL
 );
 

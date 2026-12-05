@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.tenant.isolation.RowIsolationStrategy;
 import com.faqplatform.tenant.isolation.TenantIsolationStrategy;
+import com.faqplatform.tenant.registry.JdbcSystemPromptStore;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.faqplatform.tenant.service.AdminTokenService;
 import com.faqplatform.tenant.service.TenantAdminService;
@@ -55,6 +56,14 @@ public class TenantAutoConfiguration {
     public JdbcTenantRegistry tenantGuard(DataSource dataSource,
                                           @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
         return new JdbcTenantRegistry(new JdbcTemplate(dataSource), cacheTtl);
+    }
+
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public JdbcSystemPromptStore systemPromptStore(DataSource dataSource,
+                                                   @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
+        return new JdbcSystemPromptStore(new JdbcTemplate(dataSource), cacheTtl);
     }
 
     @Bean
