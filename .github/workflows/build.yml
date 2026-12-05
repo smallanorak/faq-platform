@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Set up Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # 只有 main 的镜像进 GHCR：develop 与特性分支的构建产物不该出现在公共 registry 里
       - name: Log in to GHCR
