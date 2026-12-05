@@ -51,7 +51,8 @@ class FaqServiceTest {
                 null,
                 new FaqVersionService(jdbcTemplate),
                 categoryService,
-                new ObjectMapper());
+                new ObjectMapper(),
+                new FaqQueryService(jdbcTemplate));
         this.importExportService = new FaqImportExportService(faqService, null, events::add);
     }
 
@@ -106,7 +107,8 @@ class FaqServiceTest {
                 guard,
                 new FaqVersionService(jdbcTemplate),
                 categoryService,
-                new ObjectMapper());
+                new ObjectMapper(),
+                new FaqQueryService(jdbcTemplate));
 
         limited.create(1L, command("第一个问题", "答案", true), null);
 

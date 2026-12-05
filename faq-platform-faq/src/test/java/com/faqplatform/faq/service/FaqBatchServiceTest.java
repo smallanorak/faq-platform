@@ -44,7 +44,8 @@ class FaqBatchServiceTest {
                 null,
                 new FaqVersionService(jdbcTemplate),
                 new FaqCategoryService(jdbcTemplate, events::add),
-                new ObjectMapper());
+                new ObjectMapper(),
+                new FaqQueryService(jdbcTemplate));
         this.batchService = new FaqBatchService(faqService, events::add);
     }
 
