@@ -1,8 +1,8 @@
 version: 2
 
-# 依赖升级统一指向 develop，不直接砸主干。
-# 跨大版本的升级在 CI 上大概率是红的，即使自动开 PR 也合不掉——这类交给 issue 跟踪，
-# 所以下面按依赖把 major 升级排除掉，避免 PR 列表里堆积永远合不掉的红叉。
+# 依赖升级统一指向 develop，不直接进入主干。
+# 跨大版本升级需要连同测试与配置一起修改，无法由自动 PR 直接合并，
+# 因此各类生态统一排除 major 版本，需要时人工排期（见 issue「依赖大版本升级」）。
 updates:
   - package-ecosystem: maven
     directory: "/"
@@ -31,14 +31,8 @@ updates:
           - "org.jacoco*"
           - "org.apache.maven.plugins*"
     ignore:
-      # 主版本升级需要人工评估并连测试一起改，单独排期（见 issue「依赖大版本升级」）
-      - dependency-name: "org.springframework.boot:*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "org.springdoc:*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "org.testcontainers:*"
-        update-types: ["version-update:semver-major"]
-      - dependency-name: "com.diffplug.spotless:*"
+      # 所有依赖的主版本升级交由 issue 排期，不自动开 PR
+      - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
@@ -52,6 +46,9 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directory: "/docker"
@@ -61,3 +58,7 @@ updates:
     open-pull-requests-limit: 2
     commit-message:
       prefix: "chore(docker)"
+    ignore:
+      # 基础镜像主版本涉及 JRE 基线与运行时兼容性，需人工评估
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
