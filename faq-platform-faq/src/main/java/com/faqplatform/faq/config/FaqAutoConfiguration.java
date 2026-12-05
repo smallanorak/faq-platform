@@ -1,14 +1,17 @@
 package com.faqplatform.faq.config;
 
 import com.faqplatform.core.config.FaqCoreAutoConfiguration;
+import com.faqplatform.core.pipeline.PluginRegistry;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.faq.repository.JdbcFaqStore;
 import com.faqplatform.faq.repository.JdbcSessionTurnStore;
+import com.faqplatform.faq.service.ChitchatService;
 import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCategoryService;
+import com.faqplatform.faq.service.FaqDocumentService;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqQueryService;
 import com.faqplatform.faq.service.FaqService;
@@ -110,6 +113,23 @@ public class FaqAutoConfiguration {
     public TenantPhraseService tenantPhraseService(
             JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
         return new TenantPhraseService(jdbcTemplate, eventPublisher);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    public ChitchatService chitchatService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
+        return new ChitchatService(jdbcTemplate, eventPublisher);
+    }
+
+    @Bean
+    @ConditionalOnBean(FaqService.class)
+    @ConditionalOnMissingBean
+    public FaqDocumentService faqDocumentService(
+            FaqService faqService,
+            ObjectProvider<PluginRegistry> pluginRegistry,
+            ApplicationEventPublisher eventPublisher) {
+        return new FaqDocumentService(faqService, pluginRegistry, eventPublisher);
     }
 
     /**

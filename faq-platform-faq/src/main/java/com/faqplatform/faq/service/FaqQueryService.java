@@ -29,7 +29,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class FaqQueryService {
 
     private static final String COLUMNS =
-            "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status";
+            "id, tenant_id, question, answer, answer_type, category_id, tags, weight, status, effective_from, effective_to";
 
     private static final String SQL_FIND =
             "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND id = ? AND deleted = 0";
@@ -43,6 +43,10 @@ public class FaqQueryService {
             "SELECT tags FROM faq_item " + "WHERE tenant_id = ? AND deleted = 0 AND tags IS NOT NULL AND tags <> ''";
 
     private static final String SQL_SYNONYMS = "SELECT synonym FROM faq_synonym "
+            + "WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
+
+    /** 关联问题 id：只取未删除，按 sort_no 排序保证展示顺序稳定。 */
+    private static final String SQL_RELATED_IDS = "SELECT related_faq_id FROM faq_related "
             + "WHERE tenant_id = ? AND faq_id = ? AND deleted = 0 ORDER BY sort_no, id";
 
     /** 批量取同义问法：占位符个数由调用方按 id 个数拼出，id 走预编译参数。 */
@@ -217,6 +221,38 @@ public class FaqQueryService {
      * <p>不单独建标签表：标签是 FAQ 的从属属性，独立表要引入增删同步与孤儿清理，
      * 而单租户万级以内一次全扫代价可接受（只取 tags 一列）。量级上来后再换标签表。</p>
      */
+    /** 命中 FAQ 后推荐的关联问题，按维护顺序返回（已过滤不存在与软删的条目）。 */
+    public List<FaqDoc> relatedOf(Long tenantId, Long faqId) {
+        List<Long> ids = jdbcTemplate.queryForList(SQL_RELATED_IDS, Long.class, tenantId, faqId);
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, FaqDoc> byId = new HashMap<>();
+        for (FaqDoc doc : findByIds(tenantId, ids)) {
+            byId.put(doc.id(), doc);
+        }
+        List<FaqDoc> ordered = new ArrayList<>(ids.size());
+        for (Long id : ids) {
+            FaqDoc doc = byId.get(id);
+            if (doc != null) {
+                ordered.add(doc);
+            }
+        }
+        return ordered;
+    }
+
+    private List<FaqDoc> findByIds(Long tenantId, List<Long> ids) {
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>(ids.size() + 1);
+        args.add(tenantId);
+        args.addAll(ids);
+        return jdbcTemplate.query(
+                "SELECT " + COLUMNS + " FROM faq_item WHERE tenant_id = ? AND deleted = 0 AND id IN (" + placeholders
+                        + ")",
+                FaqRowMapper.INSTANCE,
+                args.toArray());
+    }
+
     public List<FaqService.TagCount> tags(Long tenantId) {
         Map<String, Integer> counter = new HashMap<>();
         for (String raw : jdbcTemplate.queryForList(SQL_ALL_TAGS, String.class, tenantId)) {

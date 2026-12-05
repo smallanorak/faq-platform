@@ -104,6 +104,15 @@ faq:
       min-score: ${FAQ_VECTOR_MIN_SCORE:0.6}
       # 构建索引时单次请求最多携带的文本条数
       batch-size: ${FAQ_VECTOR_BATCH_SIZE:32}
+    # 重排插件（OpenAI 兼容 embedding）。默认关闭：与语义召回共用 embedding 服务即可，
+    # 开启需要同时设 faq.plugin.rerank.openai.enabled=true 与 faq.pipeline.steps.rerank=true。
+    rerank:
+      openai:
+        enabled: ${FAQ_RERANK_ENABLED:false}
+        base-url: ${FAQ_RERANK_BASE_URL:https://api.openai.com/v1}
+        api-key: ${FAQ_RERANK_API_KEY:}
+        model: ${FAQ_RERANK_MODEL:text-embedding-3-small}
+        timeout-ms: ${FAQ_RERANK_TIMEOUT_MS:5000}
     # 生成插件（OpenAI 兼容协议）。默认关闭：未配密钥时不产生任何外部请求。
     # 打开需要同时设 FAQ_LLM_ENABLED=true 与 faq.pipeline.steps.generate=true。
     llm:

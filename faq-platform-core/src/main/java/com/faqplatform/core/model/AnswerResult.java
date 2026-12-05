@@ -48,6 +48,7 @@ public record AnswerResult(
     public enum Source {
         FAQ,
         GENERATED,
+        CHITCHAT,
         FALLBACK,
         REJECTED
     }

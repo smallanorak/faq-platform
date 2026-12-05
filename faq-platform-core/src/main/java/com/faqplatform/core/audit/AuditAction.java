@@ -54,6 +54,16 @@ public enum AuditAction {
     PHRASE_DELETE,
     /** 一键套用通用话术模板（汇总一条，逐条创建另记 PHRASE_CREATE） */
     PHRASE_TEMPLATE_APPLY,
+    /** 租户新建闲聊问答 */
+    CHITCHAT_CREATE,
+    /** 租户修改 / 启停闲聊问答 */
+    CHITCHAT_UPDATE,
+    /** 租户删除闲聊问答 */
+    CHITCHAT_DELETE,
+    /** 租户设置 FAQ 关联问题 */
+    FAQ_RELATED_UPDATE,
+    /** 租户导入文档生成 FAQ 草稿（汇总一条） */
+    FAQ_DOC_IMPORT,
     /** 平台端以只读方式查看某个租户的 FAQ 内容（列表或详情），用于排障与内容审计 */
     PLATFORM_VIEW_FAQ;
 

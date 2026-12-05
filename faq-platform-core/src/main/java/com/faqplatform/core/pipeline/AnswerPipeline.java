@@ -12,9 +12,11 @@ import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.spi.ChitchatPlugin;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.LlmPlugin;
+import com.faqplatform.core.spi.QueryRewritePlugin;
 import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
@@ -141,6 +143,7 @@ public class AnswerPipeline {
         int recallK = properties.steps().rerank() ? topK * Math.max(1, properties.recallFactor()) : topK;
 
         List<LlmTurn> history = loadHistory(command);
+        question = rewriteQuestion(command, question, history);
 
         // 1. 内容过滤：任一插件拒绝即短路
         if (properties.steps().filter()) {
@@ -220,6 +223,10 @@ public class AnswerPipeline {
         if (direct) {
             return new AnswerResult(AnswerResult.Source.FAQ, top.answer(), hits, traceId, 0);
         }
+        AnswerResult chitchat = chitchat(request.question(), command.tenantId(), hits, traceId);
+        if (chitchat != null) {
+            return chitchat;
+        }
         return fallback(command.tenantId(), hits, traceId);
     }
 
@@ -230,6 +237,48 @@ public class AnswerPipeline {
     private AnswerResult fallback(Long tenantId, List<FaqHit> hits, String traceId) {
         String suggestion = hits.isEmpty() ? null : hits.get(0).question();
         return new AnswerResult(AnswerResult.Source.FALLBACK, fallbackText(tenantId), hits, traceId, 0, suggestion);
+    }
+
+    /** 多轮改写：有历史且装配改写插件时，把含指代的当前问题改写为完整查询；失败沿用原问题。 */
+    private String rewriteQuestion(AskCommand command, String question, List<LlmTurn> history) {
+        if (history.isEmpty()) {
+            return question;
+        }
+        QueryRewritePlugin plugin = registry.rewrite().orElse(null);
+        if (plugin == null) {
+            return question;
+        }
+        try {
+            String rewritten = plugin.rewrite(command.tenantId(), question, history);
+            if (rewritten != null && !rewritten.isBlank()) {
+                return TextNormalizer.normalize(rewritten);
+            }
+        } catch (RuntimeException ex) {
+            log.warn(
+                    "[tenant={}][trace={}][plugin={}] 多轮改写失败，沿用原问题",
+                    command.tenantId(),
+                    command.traceId(),
+                    plugin.name(),
+                    ex);
+        }
+        return question;
+    }
+
+    /** 未命中 FAQ 且不生成时，先尝试闲聊，命中则返回闲聊回复；否则返回 null 让调用方继续兜底。 */
+    private AnswerResult chitchat(String question, Long tenantId, List<FaqHit> hits, String traceId) {
+        ChitchatPlugin plugin = registry.chitchat().orElse(null);
+        if (plugin == null) {
+            return null;
+        }
+        try {
+            return plugin.match(tenantId, question)
+                    .filter(answer -> !answer.isBlank())
+                    .map(answer -> new AnswerResult(AnswerResult.Source.CHITCHAT, answer, hits, traceId, 0))
+                    .orElse(null);
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}][trace={}][plugin={}] 闲聊匹配失败，回落兜底", tenantId, traceId, plugin.name(), ex);
+            return null;
+        }
     }
 
     /** 取会话最近若干轮。存储异常时按单轮处理，不影响回答。 */

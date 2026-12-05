@@ -1,5 +1,6 @@
 package com.faqplatform.core.model;
 
+import java.time.Instant;
 import java.util.List;
 
 /**
@@ -16,7 +17,9 @@ public record FaqDoc(
         List<String> tags,
         List<String> synonyms,
         int weight,
-        Status status) {
+        Status status,
+        Instant effectiveFrom,
+        Instant effectiveTo) {
 
     public FaqDoc {
         tags = tags == null ? List.of() : List.copyOf(tags);
@@ -25,12 +28,51 @@ public record FaqDoc(
         status = status == null ? Status.DRAFT : status;
     }
 
+    /** 兼容旧调用：不设有效期即长期有效。 */
+    public FaqDoc(
+            Long id,
+            Long tenantId,
+            String question,
+            String answer,
+            AnswerType answerType,
+            Long categoryId,
+            List<String> tags,
+            List<String> synonyms,
+            int weight,
+            Status status) {
+        this(id, tenantId, question, answer, answerType, categoryId, tags, synonyms, weight, status, null, null);
+    }
+
     public FaqDoc withSynonyms(List<String> newSynonyms) {
-        return new FaqDoc(id, tenantId, question, answer, answerType, categoryId, tags, newSynonyms, weight, status);
+        return new FaqDoc(
+                id,
+                tenantId,
+                question,
+                answer,
+                answerType,
+                categoryId,
+                tags,
+                newSynonyms,
+                weight,
+                status,
+                effectiveFrom,
+                effectiveTo);
     }
 
     public FaqDoc withStatus(Status newStatus) {
-        return new FaqDoc(id, tenantId, question, answer, answerType, categoryId, tags, synonyms, weight, newStatus);
+        return new FaqDoc(
+                id,
+                tenantId,
+                question,
+                answer,
+                answerType,
+                categoryId,
+                tags,
+                synonyms,
+                weight,
+                newStatus,
+                effectiveFrom,
+                effectiveTo);
     }
 
     /** 答案承载形态。 */

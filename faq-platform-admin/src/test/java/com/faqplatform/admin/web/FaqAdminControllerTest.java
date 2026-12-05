@@ -19,6 +19,7 @@ import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCommand;
+import com.faqplatform.faq.service.FaqDocumentService;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
 import java.util.List;
@@ -37,7 +38,9 @@ class FaqAdminControllerTest {
     private final FaqService faqService = mock(FaqService.class);
     private final FaqImportExportService importExportService = mock(FaqImportExportService.class);
     private final FaqBatchService batchService = mock(FaqBatchService.class);
-    private final FaqAdminController controller = new FaqAdminController(faqService, importExportService, batchService);
+    private final FaqDocumentService documentService = mock(FaqDocumentService.class);
+    private final FaqAdminController controller =
+            new FaqAdminController(faqService, importExportService, batchService, documentService);
 
     @BeforeEach
     void login() {
@@ -52,7 +55,8 @@ class FaqAdminControllerTest {
     @Test
     void createMapsRequestAndClampsWeight() {
         when(faqService.create(eq(7L), any(FaqCommand.class), eq("admin"))).thenReturn(88L);
-        FaqRequest request = new FaqRequest("如何重置密码", "点忘记密码", null, 3L, List.of("账号"), List.of("密码忘了"), 500, null);
+        FaqRequest request =
+                new FaqRequest("如何重置密码", "点忘记密码", null, 3L, List.of("账号"), List.of("密码忘了"), 500, null, null, null);
 
         ApiResponse<Long> response = controller.create(request);
 
@@ -69,7 +73,7 @@ class FaqAdminControllerTest {
 
     @Test
     void createRejectsUnknownAnswerType() {
-        FaqRequest request = new FaqRequest("问题", "答案", "video", null, null, null, 0, true);
+        FaqRequest request = new FaqRequest("问题", "答案", "video", null, null, null, 0, true, null, null);
 
         BizException ex = assertThrows(BizException.class, () -> controller.create(request));
         assertEquals(ErrorCode.PARAM_INVALID, ex.errorCode());

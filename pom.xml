@@ -13,7 +13,7 @@
 
     <groupId>com.faqplatform</groupId>
     <artifactId>faq-platform</artifactId>
-    <version>0.4.0</version>
+    <version>0.5.0</version>
     <packaging>pom</packaging>
 
     <name>faq-platform</name>
@@ -102,6 +102,11 @@
             <dependency>
                 <groupId>com.faqplatform</groupId>
                 <artifactId>faq-platform-llm-openai</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-rerank-openai</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

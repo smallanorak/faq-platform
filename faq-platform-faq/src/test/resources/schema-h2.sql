@@ -9,6 +9,8 @@ CREATE TABLE faq_item (
     tags          VARCHAR(500) NULL,
     weight        INT          NOT NULL DEFAULT 0,
     status        VARCHAR(16)  NOT NULL DEFAULT 'DRAFT',
+    effective_from TIMESTAMP   NULL,
+    effective_to   TIMESTAMP   NULL,
     submitted_by  VARCHAR(64)  NULL,
     submitted_at  TIMESTAMP    NULL,
     published_by  VARCHAR(64)  NULL,
@@ -61,3 +63,26 @@ CREATE TABLE tenant_phrase (
     deleted    TINYINT NOT NULL DEFAULT 0
 );
 CREATE INDEX idx_tenant_phrase_scene ON tenant_phrase (tenant_id, scene, enabled, deleted);
+
+CREATE TABLE faq_chitchat (
+    id         BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id  BIGINT NOT NULL,
+    question   VARCHAR(200) NOT NULL,
+    answer     VARCHAR(1000) NOT NULL,
+    sort_no    INT NOT NULL DEFAULT 0,
+    enabled    TINYINT NOT NULL DEFAULT 1,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted    TINYINT NOT NULL DEFAULT 0
+);
+
+CREATE TABLE faq_related (
+    id             BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id      BIGINT NOT NULL,
+    faq_id         BIGINT NOT NULL,
+    related_faq_id BIGINT NOT NULL,
+    sort_no        INT NOT NULL DEFAULT 0,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted        TINYINT NOT NULL DEFAULT 0
+);

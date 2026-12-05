@@ -10,6 +10,7 @@ import com.faqplatform.core.web.EnumParams;
 import com.faqplatform.core.web.PageResult;
 import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCommand;
+import com.faqplatform.faq.service.FaqDocumentService;
 import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
 import com.faqplatform.faq.service.FaqVersionService;
@@ -19,6 +20,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -36,6 +38,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 /**
  * 租户管理员 FAQ 维护接口。租户来自管理端令牌绑定的身份，不接受客户端传入的租户号。
@@ -52,12 +55,17 @@ public class FaqAdminController {
     private final FaqService faqService;
     private final FaqImportExportService importExportService;
     private final FaqBatchService batchService;
+    private final FaqDocumentService documentService;
 
     public FaqAdminController(
-            FaqService faqService, FaqImportExportService importExportService, FaqBatchService batchService) {
+            FaqService faqService,
+            FaqImportExportService importExportService,
+            FaqBatchService batchService,
+            FaqDocumentService documentService) {
         this.faqService = faqService;
         this.importExportService = importExportService;
         this.batchService = batchService;
+        this.documentService = documentService;
     }
 
     @Operation(
@@ -211,6 +219,30 @@ public class FaqAdminController {
         return ApiResponse.ok(importExportService.importCsv(TenantContext.requireTenantId(), csv, dryRun, operator()));
     }
 
+    @Operation(summary = "查询关联问题", description = "命中 FAQ 后可推荐的相关问题，按维护顺序返回")
+    @GetMapping("/{id}/related")
+    public ApiResponse<List<FaqDoc>> related(@PathVariable Long id) {
+        return ApiResponse.ok(faqService.relatedOf(TenantContext.requireTenantId(), id));
+    }
+
+    @Operation(summary = "设置关联问题", description = "整体替换，先校验目标存在再写入")
+    @PutMapping("/{id}/related")
+    public ApiResponse<Void> setRelated(@PathVariable Long id, @RequestBody List<Long> relatedIds) {
+        faqService.replaceRelated(TenantContext.requireTenantId(), id, relatedIds, operator());
+        return ApiResponse.ok(null);
+    }
+
+    @Operation(summary = "导入文档生成 FAQ 草稿", description = "支持 txt/md，装配 LLM 时提炼问答对，否则按段落生成草稿")
+    @PostMapping(value = "/import-document", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ApiResponse<FaqDocumentService.ImportReport> importDocument(@RequestParam("file") MultipartFile file) {
+        try {
+            return ApiResponse.ok(documentService.importDocument(
+                    TenantContext.requireTenantId(), file.getOriginalFilename(), file.getBytes(), operator()));
+        } catch (IOException ex) {
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "读取上传文件失败");
+        }
+    }
+
     private String operator() {
         TenantInfo info = TenantContext.get();
         return info == null || info.appId() == null ? "admin" : info.appId();
@@ -225,7 +257,9 @@ public class FaqAdminController {
                 request.tags(),
                 request.synonyms(),
                 request.weight(),
-                request.publish());
+                request.publish(),
+                request.effectiveFrom(),
+                request.effectiveTo());
     }
 
     private FaqDoc.AnswerType parseAnswerType(String value) {
