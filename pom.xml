@@ -178,11 +178,10 @@
 
     <profiles>
         <!--
-          代码格式基线。默认不激活：离线环境（mvn -o）解析不到 spotless 插件，
-          激活会让所有本地构建失败。联网机器上执行：
+          代码格式基线，规则与 .editorconfig 一致（4 空格缩进 / LF / 文件末尾换行 / 去尾随空格）。
+          该 profile 不参与默认构建，需要时显式激活：
               mvn -Pqa spotless:check    仅校验
               mvn -Pqa spotless:apply    自动格式化
-          与 .editorconfig 保持一致（4 空格缩进 / LF / 文件末尾换行 / 去尾随空格）。
         -->
         <profile>
             <id>qa</id>

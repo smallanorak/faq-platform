@@ -22,9 +22,9 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>与内存插件（order=10）相比这里 order=5，装配后优先命中 ES；ES 不可用时
  * {@link #supports} 会在 {@value #DOWN_COOLDOWN_MS} 毫秒内返回 false，
- * 由 {@code AnswerPipeline} 自动落到下一个插件。降级是「下一次请求」生效，
- * 触发故障的那一次仍然会失败——这是刻意取舍：与其在请求线程里重试两次、把超时翻倍，
- * 不如让第一次快失败、后续请求走备用链路。</p>
+ * 由 {@code AnswerPipeline} 自动落到下一个插件。降级在下一次请求生效，
+ * 触发故障的那一次会直接失败：不在请求线程内重试，避免超时翻倍，
+ * 由后续请求走备用链路。</p>
  *
  * <p>首次查询会检查索引是否存在、为空则从 {@link FaqStore} 全量导入。导入只做一次，
  * 之后靠 {@link #onFaqChanged} 增量同步；索引被外部清空不会自动重建，需要重启或调失效接口。</p>

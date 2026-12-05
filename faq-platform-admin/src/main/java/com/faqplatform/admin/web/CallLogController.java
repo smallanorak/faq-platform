@@ -16,8 +16,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 租户侧按 traceId 反查问答明细。
  *
- * <p>用户的反馈只能是「那条答错了」，能给出的唯一句柄就是 traceId。之前这个 ID 只出现在响应体里，
- * 服务端没有任何入口能把它换回一条记录，排障只能连库。这里补上这一段。</p>
+ * <p>用户的反馈只能是「那条答错了」，能给出的唯一句柄就是 traceId。
+ * 该接口把 traceId 还原成一条调用明细，无需连库查询。</p>
  *
  * <p>租户隔离：查询强制带令牌绑定的 tenantId，别的租户的 traceId 一律 404。</p>
  */

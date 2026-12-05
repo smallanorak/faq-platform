@@ -16,13 +16,13 @@ import java.util.List;
 /**
  * FAQ 批量操作：批量状态流转与批量打标签。
  *
- * <p>刻意做成独立 bean 而不是 {@link FaqService} 里的循环调用：同一次批量里，每条 FAQ
+ * <p>独立成 bean，不在 {@link FaqService} 内循环调用：同一次批量里，每条 FAQ
  * 必须走各自的事务与代理，一条失败不能回滚已经成功的那些，也不能丢掉它自己的审计与索引失效事件。
  * 从 {@code FaqService} 内部 self-invocation 调 {@code transition} 会让 {@code @Transactional} 失效，
  * 所以这里通过注入的 {@code FaqService} 代理逐条调用。</p>
  *
  * <p>结果语义是「部分成功」：返回成功数、失败明细，由调用方决定怎么提示。
- * 全部失败与全部成功都不抛异常，避免前端拿到 500 却不知道哪几条其实已经改了。</p>
+ * 全部失败与全部成功都不抛异常，避免前端拿到 500 却不知道哪几条已生效。</p>
  */
 public class FaqBatchService {
 

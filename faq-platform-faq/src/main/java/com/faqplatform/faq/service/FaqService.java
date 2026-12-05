@@ -312,8 +312,8 @@ public class FaqService {
 
     /**
      * 「谁提交、谁发布」——只回最近一次，历史流转在 {@code faq_version} 与 {@code audit_log}。
-     * <p>四态机本身不限制「提交人 = 审核人」：没有账号体系之前，同一个人把 DRAFT 推到 PUBLISHED
-     * 是允许的。这里能回答的是「是不是同一人」，不负责拦截。</p>
+     * <p>四态机不限制「提交人 = 审核人」：当前无账号体系，同一个人可以把 DRAFT 推到 PUBLISHED。
+     * 该接口回答「是不是同一人」，不负责拦截。</p>
      */
     public StatusActors statusActors(Long tenantId, Long faqId) {
         return jdbcTemplate.query(SQL_STATUS_ACTORS, rs -> {

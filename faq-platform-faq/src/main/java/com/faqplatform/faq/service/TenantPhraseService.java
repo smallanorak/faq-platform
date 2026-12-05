@@ -82,9 +82,8 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     private final Map<Long, CacheEntry> fallbackCache = new ConcurrentHashMap<>();
 
     /**
-     * 通用话术模板：给"不想从零想文案"的租户一个能直接改的起点。
-     * <p>刻意不绑定任何行业与话术风格，也不写死联系方式——那类内容各租户差别太大，
-     * 提示里留了可以自己补的位置。</p>
+     * 通用话术模板：租户未配置话术时使用的默认文案，可直接修改。
+     * <p>模板不绑定具体行业与话术风格，联系方式由租户自行补充。</p>
      */
     private static final List<PhraseTemplate> DEFAULT_TEMPLATES = List.of(
             new PhraseTemplate(SCENE_GREETING, "通用开场白",

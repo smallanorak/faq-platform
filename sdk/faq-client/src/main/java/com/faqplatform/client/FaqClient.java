@@ -241,7 +241,7 @@ public final class FaqClient implements AutoCloseable {
     /**
      * 按业务码判断该不该重试，HTTP 状态只看兜底（响应体不是 JSON 时）。
      *
-     * <p>两个刻意为之的反直觉判断：</p>
+     * <p>两个反直觉的重试判断：</p>
      * <ul>
      *   <li>{@code IDEMPOTENT409}：状态码 409 看着像「冲突，别重试」，但服务端的语义是
      *       「同一个键正在处理，稍后用同一个键再来」——不重试就等于把并发重复提交判死。</li>

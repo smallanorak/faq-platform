@@ -127,7 +127,7 @@ public class AppCredentialService {
         return findView(appId);
     }
 
-    /** 更新元信息（租户、名称、启停）；密钥轮换走独立分支，避免"改个名字顺手把密钥清空"。 */
+    /** 更新元信息（租户、名称、启停）；密钥轮换走独立分支，改名不影响密钥。 */
     public AppView update(String rawAppId, UpdateCommand command, String operator) {
         String appId = normalizeAppId(rawAppId);
         Map<String, Object> current = requireDbApp(appId);

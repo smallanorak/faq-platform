@@ -34,6 +34,42 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 想部署一个公网可访问的演示站（一台 2C4G，含 500 条演示 FAQ 自动导入），见 [docs/部署在线演示.md](docs/部署在线演示.md)。
 
+## 适合谁
+
+**适合**
+
+- 已有几十到几千条 FAQ，散落在 Wiki、Excel、工单系统或客服话术里，需要统一入口
+- 有 ERP / OA / 工单 / 商城等自有系统，希望在自己的界面里问答，而不是跳到第三方客服页
+- 需要审核、版本、审计、租户配额这类治理能力，而不是只拿到一个问答接口
+
+**不适合**
+
+- 要从零做 RAG：仓库内没有文档解析、切分、向量化与 LLM 编排，`rerank` / `generate` / `embedding` 只有扩展位
+- 需要成品客服工作台或多渠道接入：管理台用于维护 FAQ，不是坐席工作台
+- 主要诉求是大模型回答开放问题：字面召回命中不了的问题会落到兜底话术，需要维护同义问法
+
+如果需求落在「不适合」里，Dify、RAGFlow、FastGPT 这类平台更合适。本项目补的是已有 FAQ 之上的治理与接入层。
+
+## 三种角色的第一小时
+
+### 后端集成方
+
+1. 起服务：`docker compose -f docker/docker-compose-ghcr.yml up -d`，或 `./scripts/demo-up.sh`
+2. 建租户、签发接入应用，拿到 `appId` / `appSecret`（管理台「租户管理」→「接入凭据」）
+3. 按 [接入指南](docs/接入指南-外部系统.md) 签名调用 `POST /openapi/v1/qa/ask`，或直接引 [`sdk/faq-client`](sdk/faq-client)
+
+### 运营 / 客服主管
+
+1. 打开 `http://localhost:8080/admin.html`，填入管理令牌
+2. 「FAQ 管理」新建或导入条目；「未命中待办」处理答不上的问题，可找相似、并入同义问法
+3. 「统计」看命中率与未命中趋势，按周清空待办
+
+### 平台方 / ISV
+
+1. 「租户管理」创建租户并设置配额，「管理令牌」为每个租户签发独立令牌
+2. 「接入凭据」为每个租户的每个业务系统签发一对 AppKey
+3. 「租户用量」核对调用量与超额情况；需要计费时读 `qa_call_log` 或开启 WebHook
+
 ## 差异化
 
 | 维度 | 常见开源方案 | FAQ Platform |
