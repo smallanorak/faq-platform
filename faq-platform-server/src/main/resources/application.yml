@@ -91,6 +91,19 @@ faq:
       enabled: true
       # 召回分数下限：低于该值的候选直接丢弃，避免把无关问题透给调用方
       min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}
+    # 语义召回插件（OpenAI 兼容 embedding）。默认关闭：未配 embedding 服务时不产生任何外部请求。
+    # 打开后 order=1 优先于 ES(5) 与内存(10)；服务不可用时 Pipeline 自动回落到下一个召回插件。
+    vector:
+      enabled: ${FAQ_VECTOR_ENABLED:false}
+      # 写到版本段即可，插件自动拼 /embeddings
+      base-url: ${FAQ_VECTOR_BASE_URL:https://api.openai.com/v1}
+      api-key: ${FAQ_VECTOR_API_KEY:}
+      model: ${FAQ_VECTOR_MODEL:text-embedding-3-small}
+      timeout-ms: ${FAQ_VECTOR_TIMEOUT_MS:5000}
+      # 向量余弦下限：语义相似度通常高于字面相似度，默认 0.6
+      min-score: ${FAQ_VECTOR_MIN_SCORE:0.6}
+      # 构建索引时单次请求最多携带的文本条数
+      batch-size: ${FAQ_VECTOR_BATCH_SIZE:32}
     # 生成插件（OpenAI 兼容协议）。默认关闭：未配密钥时不产生任何外部请求。
     # 打开需要同时设 FAQ_LLM_ENABLED=true 与 faq.pipeline.steps.generate=true。
     llm:

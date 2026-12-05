@@ -10,6 +10,7 @@ import com.faqplatform.faq.repository.JdbcSessionTurnStore;
 import com.faqplatform.faq.service.FaqBatchService;
 import com.faqplatform.faq.service.FaqCategoryService;
 import com.faqplatform.faq.service.FaqImportExportService;
+import com.faqplatform.faq.service.FaqQueryService;
 import com.faqplatform.faq.service.FaqService;
 import com.faqplatform.faq.service.FaqVersionService;
 import com.faqplatform.faq.service.TenantPhraseService;
@@ -63,20 +64,29 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
+    public FaqQueryService faqQueryService(JdbcTemplate jdbcTemplate) {
+        return new FaqQueryService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
     public FaqService faqService(
             JdbcTemplate jdbcTemplate,
             ApplicationEventPublisher eventPublisher,
             ObjectProvider<TenantGuard> tenantGuard,
             FaqVersionService faqVersionService,
             FaqCategoryService faqCategoryService,
-            ObjectProvider<ObjectMapper> objectMapper) {
+            ObjectProvider<ObjectMapper> objectMapper,
+            FaqQueryService faqQueryService) {
         return new FaqService(
                 jdbcTemplate,
                 eventPublisher,
                 tenantGuard.getIfAvailable(),
                 faqVersionService,
                 faqCategoryService,
-                objectMapper.getIfAvailable());
+                objectMapper.getIfAvailable(),
+                faqQueryService);
     }
 
     @Bean

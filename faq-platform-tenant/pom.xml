@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.faqplatform</groupId>
         <artifactId>faq-platform</artifactId>
-        <version>0.3.0</version>
+        <version>0.4.0</version>
     </parent>
 
     <artifactId>faq-platform-tenant</artifactId>
