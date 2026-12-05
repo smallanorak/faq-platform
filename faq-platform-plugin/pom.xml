@@ -18,6 +18,7 @@
     <modules>
         <module>memory-search</module>
         <module>es-search</module>
+        <module>vector-search</module>
         <module>llm-openai</module>
     </modules>
 </project>

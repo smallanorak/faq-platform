@@ -8,7 +8,7 @@
 
 底层是一个多租户、可插拔的 FAQ 问答中台。它不提供客服工作台，也不做 RAG 编排，对外只暴露 HTTP 问答接口，供多个业务系统调用。租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 按插件叠加。
 
-> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`generate` 已内置 `llm-openai`（OpenAI 兼容，默认关闭），支持基于召回候选改写、多轮上下文与 SSE 流式输出；`rerank`、向量召回与文档解析仍是扩展位。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
+> **能力边界**：内置召回为「单字 IDF 余弦 + 字符二元组 Dice」的加权字面相似度，叠加同义问法命中。用词有交叠的换说法问句可以命中；完全不共享词汇的近义句（如库内只有「请假怎么提交」时问「年假可以跨年吗」）会落到兜底话术，需要补同义问法或接入语义召回。`generate` 已内置 `llm-openai`（OpenAI 兼容，默认关闭），支持基于召回候选改写、多轮上下文与 SSE 流式输出；`rerank` 与文档解析仍是扩展位，向量召回通过可选 `vector-search` 插件接入。运行时能力以 `GET /api/v1/tenant/capabilities` 的返回为准。
 
 ## 先看到效果
 
@@ -49,7 +49,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 **不适合**
 
-- 要从零做 RAG：仓库内没有文档解析、切分与向量化，`embedding` / `rerank` 只有扩展位，`generate` 也只能基于已有 FAQ 候选改写，不能从文档生成知识
+- 要从零做 RAG：仓库内没有文档解析与切分，`embedding`（平台级向量服务接口）与 `rerank` 仍是扩展位；语义召回只面向已有 FAQ 做向量匹配，不从文档生成知识
 - 需要成品客服工作台或多渠道接入：管理台用于维护 FAQ，不是坐席工作台
 - 主要诉求是回答开放式问题：召回仍是字面相似度，模型只在候选基础上改写；候选为空时 `faq-first` 策略直接兜底，`hybrid` 可放开但缺知识来源支撑，实际效果取决于同义问法的维护密度
 
@@ -106,12 +106,13 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 | `faq-platform-filter` | 敏感词过滤插件 | 内置（包含匹配，词库大时换 DFA） |
 | `faq-platform-plugin/memory-search` | 内存召回（单字 IDF 余弦 + 字符二元组 Dice 加权） | 内置 |
 | `faq-platform-plugin/es-search` | Elasticsearch 召回（REST 直连，索引按租户拆分，ES 不可用自动回退内存） | 内置，默认关闭 |
+| `faq-platform-plugin/vector-search` | 语义召回（OpenAI 兼容 embedding + 内存向量索引，服务不可用自动回退） | 内置，默认关闭 |
 | `faq-platform-statistic` | 调用日志、反馈落库、日聚合、审计查询 | 内置 |
 | `faq-platform-admin` | 租户端 FAQ 管理接口、能力查询、导入导出 | 内置（含中文 OpenAPI 注解） |
 | `faq-platform-openapi` | 签名校验、问答 / 反馈接口、接入凭据签发与加密 | 内置 |
 | `faq-platform-server` | 装配、配置、Flyway 迁移、actuator | 内置 |
 | `faq-platform-plugin/llm-openai` | 生成（OpenAI 兼容协议，SSE 流式，失败降级兜底） | 内置，默认关闭 |
-| `bge-embedding` / `rerank` | 向量化、重排插件 | 未提供实现 |
+| `rerank` | 重排插件 | 未提供实现 |
 
 ## 运行模式与能力
 
@@ -119,10 +120,10 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 | 能力 | 来源 | 状态 |
 | --- | --- | --- |
-| 召回（recall） | `SearchPlugin` 实现，内置 `memory`，可选 `es` | 可用 |
+| 召回（recall） | `SearchPlugin` 实现，内置 `memory`，可选 `es`、`vector` | 可用 |
 | 内容过滤（filters） | `FilterPlugin` 实现，内置 `sensitive-word` | 可用（`pipeline.steps.filter`） |
 | 统计（statistics） | 调用日志、反馈落库、日聚合 | 可用 |
-| 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已定义，Pipeline 未使用（`embedding=false`） |
+| 向量化（embedding） | `EmbeddingPlugin` 实现 | 接口已定义，Pipeline 未使用（`embedding=false`）；语义召回由 `vector-search` 插件自持 embedding |
 | 重排（rerank） | `RerankPlugin` 实现 | 未装配，`rerank=false` |
 | 生成（generate） | `LlmPlugin` 实现，内置 `llm-openai`（OpenAI 兼容协议） | 插件已装配，默认关闭；打开后 `generate=true` |
 | 流式（streaming） | `LlmPlugin.streaming()` + `/qa/ask/stream` | 生成开启且插件支持增量时 `streaming=true` |
@@ -353,9 +354,21 @@ run.cmd "怎么重置密码"
 
 > SDK 尚未发布到 Central，现在只能 `mvn install` 到本地仓库或私有 Nexus。
 
-## 生成、多轮与流式（可选）
+## 语义召回、生成、多轮与流式（可选）
 
-生成插件与多轮、流式默认都不参与回答：不开 `generate` 时行为与纯 FAQ 召回完全一致，开关逐项独立，可单独回退。
+语义召回与生成插件默认都不参与回答：不开时行为与纯 FAQ 字面召回完全一致，开关逐项独立，可单独回退。
+
+### 打开语义召回
+
+```bash
+# 启用 vector-search 插件（默认关闭，未配 embedding 服务时不产生外部请求）
+export FAQ_VECTOR_ENABLED=true
+export FAQ_VECTOR_BASE_URL=https://api.openai.com/v1   # OpenAI 兼容 /embeddings，写到版本段即可
+export FAQ_VECTOR_API_KEY=sk-xxx
+export FAQ_VECTOR_MODEL=text-embedding-3-small
+```
+
+`vector-search` 与 `llm-openai` 一样只依赖 JDK HttpClient，不引厂商 SDK；OpenAI / DeepSeek / Qwen / 豆包 / 本地 bge 只改 `base-url` 与 `model`。开启后 `vector`（order=1）优先于 `es`(5) 与 `memory`(10)，embedding 服务不可用时由 Pipeline 自动回落到下一个召回插件。向量余弦阈值默认 0.6，可用 `FAQ_VECTOR_MIN_SCORE` 调整。
 
 ### 打开生成
 
@@ -409,7 +422,7 @@ curl -X PUT http://localhost:8080/api/v1/tenant/llm-settings \
 
 请求带上 `sessionId`，服务端把最近 `session-history-turns`（默认 3）轮的问答按 user/assistant 成对拼进提示词；不传或传空按单轮处理。历史存在 `qa_session_turn`（V16），按租户 + sessionId 隔离，写入失败只记日志，不影响本次回答。
 
-历史只进提示词，不参与召回：追问「那退款呢」时字面召回仍会失配，这类指代需要先把问题补全，或等语义召回落地。
+历史只进提示词，不参与召回：追问「那退款呢」时字面召回仍会失配，这类指代需要先把问题补全，或接入语义召回插件（`vector-search`）。
 
 ```bash
 curl -X POST http://localhost:8080/openapi/v1/qa/ask \

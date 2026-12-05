@@ -39,6 +39,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-es-search</artifactId>
         </dependency>
+        <!-- 语义召回插件：默认关闭，配置 faq.plugin.vector.enabled=true 后生效 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-vector-search</artifactId>
+        </dependency>
         <!-- 生成插件：默认关闭，配置 faq.plugin.llm.openai.enabled=true 后生效 -->
         <dependency>
             <groupId>com.faqplatform</groupId>
