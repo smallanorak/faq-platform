@@ -5,12 +5,12 @@
     <modelVersion>4.0.0</modelVersion>
 
     <!--
-      刻意不继承根 pom：SDK 有自己的版本节奏，不该被主项目 0.2.0 绑住，
+      刻意不继承根 pom：SDK 有自己的版本节奏，不该被主项目版本号绑住，
       也不该因为主项目某个模块编译失败而发不出去。
     -->
     <groupId>com.faqplatform</groupId>
     <artifactId>faq-client</artifactId>
-    <version>0.2.0</version>
+    <version>0.2.1</version>
     <packaging>jar</packaging>
 
     <name>FAQ Platform :: Java Client</name>
