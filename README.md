@@ -696,6 +696,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
 - MySQL 26.x 对 `TINYINT(1)` 的显示宽度已弃用，迁移日志有 `Integer display width is deprecated` 警告，不影响使用；`TINYINT(1)` 仍被 Connector/J 映射为布尔。
 - MySQL 26.x 把 `GENERATED` 列为保留字，用作列名会报 1064，故聚合表列名为 `generated_count`（与 `faq_item` 保持一致）。
+- 召回使用字符二元组 Jaccard 相似度，默认阈值 **0.55** 面向 8–15 字的短问句调优。自然长问句（如「入职要带什么材料」「年假可以跨年吗」）与库内标准问句的相似度通常只有 0.1–0.3，会被判为未命中并进入待办。上线前应用真实问法抽样验证，按 `faq.match.threshold` 调整，或为高频 FAQ 补充同义问法；阈值下调会带来误命中，不建议低于 0.4，需要更强召回时改用 `es-search` 插件。
 - 多实例能力（Redis nonce、共享限流、索引失效广播）由单测覆盖，`docker-compose-cluster.yml` 尚未端到端验证；单容器运行已验证（非 root、healthy、`/actuator/prometheus` 可抓）。
 - 版本快照只记录「发布时」的内容，草稿的编辑不产生版本；回滚生成新版本，不回退版本指针。
 - 聚合任务每 5 分钟滚动重算「今天 + 最近 `backfill-days` 天」（默认 2），当天的概览接口仍读明细，跨零点后才有聚合收益；历史区间是否走聚合表按「凡是有明细的日期是否都已有聚合行」判定，缺任何一天都整体回退明细（没有问答的日期不参与判定，低频租户同样可用聚合）。任务漏跑或历史数据晚到时，用 `POST /api/v1/tenant/stat/aggregate?from=&to=` 手动补算。
