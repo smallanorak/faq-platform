@@ -3,7 +3,7 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.4.0] - 2026-12-05
 
 ### Added
 
@@ -198,7 +198,8 @@
 - WebHook 投递扫描没有原子占用，多副本部署可能重复投递，当前固定单副本
 - 集群模式（Redis 共享 nonce / 限流 / 缓存）需要显式开启，Lite 模式下仅适用单实例
 
-[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/smallanorak/faq-platform/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/smallanorak/faq-platform/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/smallanorak/faq-platform/compare/v0.1.0...v0.2.0

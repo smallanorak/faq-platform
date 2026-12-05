@@ -24,7 +24,7 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 
 约 40 秒后打开 `http://localhost:8080/`（根路径会跳到演示页）。
 
-不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.3.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
+不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.4.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
 
 没有 Docker，用本机 JDK 17：
 
@@ -135,7 +135,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
 # {"recall":true,"filters":true,"rerank":false,"generate":false,"streaming":false,"embedding":false,
 #  "statistics":true,"plugins":["sensitive-word","llm-openai(disabled)","memory"],
-#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.3.0"}
+#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.4.0"}
 ```
 
 插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
@@ -331,7 +331,7 @@ mvn -o install
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.3.0</version>
+  <version>0.4.0</version>
 </dependency>
 ```
 
