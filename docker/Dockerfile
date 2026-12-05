@@ -25,7 +25,7 @@ COPY . .
 RUN mvn -B -q -pl faq-platform-server -am clean package -DskipTests
 
 # 运行阶段：仅保留 JRE
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:24-jre
 WORKDIR /app
 
 # 非 root 运行：容器逃逸后的影响面从"整机"缩到"一个无家目录的系统用户"。
