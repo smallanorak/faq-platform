@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * 反馈闭环：把未命中的问题与负反馈收敛成待办，并支持一键转 FAQ 草稿。
+ * 反馈处理：把未命中的问题与负反馈收敛成待办，并支持转 FAQ 草稿。
  */
 @Tag(name = "租户-反馈", description = "负反馈待办与转 FAQ")
 @SecurityRequirement(name = "admin-token")

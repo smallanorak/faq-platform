@@ -1411,8 +1411,8 @@
       body.appendChild(cw);
     }
 
-    // 四态流转留痕：谁提交、谁发布。同一个人全程操作时这里会显示同一名字，
-    // 那本身就是信息——说明没有第二人复核。
+    // 四态流转留痕：谁提交、谁发布。同一个人全程操作时这里显示同一名字，
+    // 表示没有第二人复核。
     if (doc && (doc.submittedBy || doc.publishedBy)) {
       var parts = [];
       if (doc.submittedBy) parts.push('提交人 ' + doc.submittedBy + ' · ' + fmtTime(doc.submittedAt));
@@ -1691,7 +1691,7 @@
 
   /**
    * 平台端只读查看某租户的 FAQ 内容。
-   * 只调 GET，弹窗里没有任何写入按钮——平台替客户改内容是一条不该存在的权限。
+   * 只调 GET，弹窗里不放写入按钮：平台侧不提供代客户修改内容的入口。
    */
   async function openTenantFaqViewer(t) {
     var m = openModal('只读查看 · ' + (t.name || t.code), { size: 'lg', noFoot: true });

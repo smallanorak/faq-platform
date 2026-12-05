@@ -238,7 +238,7 @@ public class FaqImportExportService {
         }
     }
 
-    /** 把一段问题文本落为草稿，用于反馈闭环「一键转 FAQ」。 */
+    /** 把一段问题文本落为草稿，用于「反馈转 FAQ」。 */
     public Long draftFromQuestion(Long tenantId, String question, String operator) {
         String normalized = question == null ? "" : question.trim();
         if (normalized.isEmpty()) {

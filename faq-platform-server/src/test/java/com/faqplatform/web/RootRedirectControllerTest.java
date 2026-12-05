@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 根路径跳转的两个分支：管理台开着就 302 到演示页，关着就 404。
- * 后者是刻意的——302 到一个同样 404 的地址，会让「功能已关闭」看起来像「链接坏了」。
+ * 关闭时不做跳转，避免 302 到一个同样 404 的地址。
  */
 class RootRedirectControllerTest {
 

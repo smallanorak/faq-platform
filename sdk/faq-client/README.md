@@ -72,7 +72,7 @@ try (FaqClient client = FaqClient.builder()
 
 完整表见 `examples/java-signature/README.md`，两个版本共用同一套策略，`FaqClientTest` 里逐条固化。
 
-重试三原则：`X-Nonce` 换新、`Idempotency-Key` 不变、`X-Timestamp` 重取。切换 `nonce` 后签名必须重算——`retriesIdempotentInProgress` 和 `rotatesNonceButKeepsIdempotencyKey` 两条单测就是守这个的。
+重试三原则：`X-Nonce` 换新、`Idempotency-Key` 不变、`X-Timestamp` 重取。切换 `nonce` 后签名必须重算；`retriesIdempotentInProgress` 和 `rotatesNonceButKeepsIdempotencyKey` 两条单测就是守这个的。
 
 ## 错误处理
 
@@ -86,7 +86,7 @@ try {
 }
 ```
 
-未知 `code` 不崩溃：`FaqException` 原样带着字符串，调用方按前缀自己判即可。这也是兼容性契约的一部分——服务端新增错误码不会让老客户端抛 `NullPointerException`。
+未知 `code` 不崩溃：`FaqException` 原样带着字符串，调用方按前缀自己判即可。这也是兼容性契约的一部分：服务端新增错误码不会让老客户端抛 `NullPointerException`。
 
 ## 构建与测试
 
@@ -115,7 +115,7 @@ mvn -o install     # 装到本地仓库，供其他工程引用
 mvn -Prelease clean deploy
 ```
 
-`release` profile 会额外产出 `-sources.jar`、`-javadoc.jar` 并对全部构件做 GPG 签名——Central 硬性要求这三样齐全、签名可验证。`javadoc` 关了 `doclint`（`-Xdoclint:none`），因为中文注释里带 `<` `>` 的会报错。
+`release` profile 会额外产出 `-sources.jar`、`-javadoc.jar` 并对全部构件做 GPG 签名，Central 硬性要求这三样齐全、签名可验证。`javadoc` 关了 `doclint`（`-Xdoclint:none`），因为中文注释里带 `<` `>` 的会报错。
 
 **`pom.xml` 里 `distributionManagement` 是注释状态，故意留空**。真发之前必须选一条路，否则 `deploy` 会打到一个不存在的地址上报错：
 
