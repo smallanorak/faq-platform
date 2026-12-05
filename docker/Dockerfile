@@ -15,6 +15,7 @@ COPY faq-platform-filter/pom.xml faq-platform-filter/
 COPY faq-platform-plugin/pom.xml faq-platform-plugin/
 COPY faq-platform-plugin/memory-search/pom.xml faq-platform-plugin/memory-search/
 COPY faq-platform-plugin/es-search/pom.xml faq-platform-plugin/es-search/
+COPY faq-platform-plugin/llm-openai/pom.xml faq-platform-plugin/llm-openai/
 COPY faq-platform-statistic/pom.xml faq-platform-statistic/
 COPY faq-platform-admin/pom.xml faq-platform-admin/
 COPY faq-platform-openapi/pom.xml faq-platform-openapi/
