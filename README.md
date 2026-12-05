@@ -3,9 +3,9 @@
 [![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**多租户可插拔式 FAQ 智能问答中台。**
+**给 ERP / OA / 工单系统补一个能维护、能审核、能审计的 FAQ 问答接口。只要有 MySQL，2C4G 就能跑。**
 
-不是又一个智能客服页面，而是给 SAP、ERP、OA、工控、运维系统统一供给问答能力的底座：租户强隔离、SPI 全链路可插拔、默认只要 MySQL 即可跑。
+底层是一个多租户、可插拔的 FAQ 问答中台：不做又一个智能客服页面，也不做 RAG 编排，而是把「问答能力」做成一个能被多个业务系统调用的 HTTP 接口——租户级数据 / 配置 / 索引 / 配额四层隔离，SPI 全链路可插拔，默认只依赖 MySQL，ES / 向量库 / LLM 都按插件叠加。
 
 > **先看清能力边界，再决定要不要用。** 当前版本内置的召回是**字符二元组相似度 + 同义问法精确命中**：字面相近的问题能召回，换个说法的近义句大概率落到兜底话术，要靠人工维护同义问法补。`rerank` 与 `generate` 是插件位，默认关闭且**仓库内尚无实现**。所以这一版准确的自我描述是「字面匹配的 FAQ 检索与治理平台」：语义召回、向量检索、LLM 生成都需要自行实现 `SearchPlugin` / `EmbeddingPlugin` / `RerankPlugin` / `LlmPlugin`，编排与降级路径已经留好。不想读文档就启动后问实例自己：`GET /api/v1/tenant/capabilities`。
 
@@ -590,16 +590,7 @@ OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带�
 
 
 
-## 本地 Maven 约定
-
-本机 Maven 采用「配置跟着安装走」的方式：
-
-- 全局配置：`D:\apache-maven-3.8.1\conf\settings.xml`（原默认文件已备份为 `settings.xml.original.bak`）
-- 本地仓库：`D:\maven-repository`（不再使用 `C:\Users\<user>\.m2`）
-- 远程镜像：阿里云 `public` / `spring` / `google`，default profile 固定 JDK 17 与 UTF-8
-- `JAVA_HOME`、`MAVEN_HOME`、`PATH` 均为用户级环境变量，新开终端生效
-
-IDEA 中把 `Maven home` 指向 `D:\apache-maven-3.8.1` 即可复用同一份配置与仓库。
+## 构建注意
 
 Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar` 会持有 `faq-platform-server.jar`，`spring-boot:repackage` 覆盖它时抛 `PluginExecutionException`（Maven 只提示看帮助文档，真正原因被吞掉）。表现为 `mvn test` 一切正常、`package` 在 server 模块失败，且 `target` 下的 jar 还是上一次的时间戳。
 
