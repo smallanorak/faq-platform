@@ -14,8 +14,9 @@ services:
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
+    # 宿主机 3307，避开本机可能已装的 MySQL 占用的 3306
     ports:
-      - "3306:3306"
+      - "3307:3306"
     volumes:
       - faq-mysql-data:/var/lib/mysql
     healthcheck:
