@@ -3,7 +3,6 @@ package com.faqplatform.faq.service;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
-
 import java.util.EnumSet;
 import java.util.Map;
 import java.util.Set;
@@ -28,8 +27,7 @@ public final class FaqStatusMachine {
             FaqDoc.Status.PUBLISHED, EnumSet.of(FaqDoc.Status.OFFLINE),
             FaqDoc.Status.OFFLINE, EnumSet.of(FaqDoc.Status.PENDING, FaqDoc.Status.PUBLISHED));
 
-    private FaqStatusMachine() {
-    }
+    private FaqStatusMachine() {}
 
     /** 当前状态是否已完成目标状态（幂等短路用）。 */
     public static boolean isSatisfied(FaqDoc.Status from, FaqDoc.Status to) {
@@ -38,8 +36,7 @@ public final class FaqStatusMachine {
 
     public static void check(FaqDoc.Status from, FaqDoc.Status to) {
         if (!ALLOWED.getOrDefault(from, Set.of()).contains(to)) {
-            throw new BizException(ErrorCode.FAQ_STATUS_INVALID,
-                    "不允许从 " + from + " 流转到 " + to);
+            throw new BizException(ErrorCode.FAQ_STATUS_INVALID, "不允许从 " + from + " 流转到 " + to);
         }
     }
 }

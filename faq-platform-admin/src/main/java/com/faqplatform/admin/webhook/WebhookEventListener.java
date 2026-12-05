@@ -2,12 +2,11 @@ package com.faqplatform.admin.webhook;
 
 import com.faqplatform.core.event.FaqChangedEvent;
 import com.faqplatform.core.event.FeedbackEvent;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
-
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 把业务事件翻译成 WebHook 事件入队。
@@ -25,7 +24,8 @@ public class WebhookEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
-        webhookService.publish(event.tenantId(),
+        webhookService.publish(
+                event.tenantId(),
                 "faq." + event.type().name().toLowerCase(Locale.ROOT),
                 Map.of("faqId", event.faqId(), "changeType", event.type().name()));
     }
@@ -38,7 +38,6 @@ public class WebhookEventListener {
         data.put("faqId", event.faqId());
         data.put("useful", event.useful());
         data.put("remark", event.remark());
-        webhookService.publish(event.tenantId(),
-                event.useful() ? "feedback.positive" : "feedback.negative", data);
+        webhookService.publish(event.tenantId(), event.useful() ? "feedback.positive" : "feedback.negative", data);
     }
 }

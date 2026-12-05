@@ -18,8 +18,7 @@ public final class Limits {
     /** 历史聚合补算单次最大跨度（天）。 */
     public static final int MAX_BACKFILL_DAYS = 31;
 
-    private Limits() {
-    }
+    private Limits() {}
 
     /** 页码下限 1。 */
     public static int page(int page) {

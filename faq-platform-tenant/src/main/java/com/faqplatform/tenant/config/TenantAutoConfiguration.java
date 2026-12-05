@@ -1,6 +1,5 @@
 package com.faqplatform.tenant.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.tenant.isolation.RowIsolationStrategy;
 import com.faqplatform.tenant.isolation.TenantIsolationStrategy;
@@ -15,22 +14,22 @@ import com.faqplatform.tenant.web.PlatformAuthFilter;
 import com.faqplatform.tenant.web.PlatformProperties;
 import com.faqplatform.tenant.web.TenantContextFilter;
 import com.faqplatform.tenant.web.TenantProperties;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
+import java.time.Duration;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
-
-import javax.sql.DataSource;
-import java.time.Duration;
 
 /**
  * 租户模块自动装配：上下文过滤器、管理端/平台端鉴权过滤器、隔离策略与租户注册表。
@@ -53,24 +52,23 @@ public class TenantAutoConfiguration {
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean(TenantGuard.class)
-    public JdbcTenantRegistry tenantGuard(DataSource dataSource,
-                                          @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
+    public JdbcTenantRegistry tenantGuard(
+            DataSource dataSource, @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
         return new JdbcTenantRegistry(new JdbcTemplate(dataSource), cacheTtl);
     }
 
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public JdbcSystemPromptStore systemPromptStore(DataSource dataSource,
-                                                   @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
+    public JdbcSystemPromptStore systemPromptStore(
+            DataSource dataSource, @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
         return new JdbcSystemPromptStore(new JdbcTemplate(dataSource), cacheTtl);
     }
 
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public TenantAdminService tenantAdminService(DataSource dataSource,
-                                                 ObjectProvider<JdbcTenantRegistry> registry) {
+    public TenantAdminService tenantAdminService(DataSource dataSource, ObjectProvider<JdbcTenantRegistry> registry) {
         return new TenantAdminService(new JdbcTemplate(dataSource), registry.getIfAvailable());
     }
 
@@ -81,19 +79,22 @@ public class TenantAutoConfiguration {
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public AdminTokenStore adminTokenStore(DataSource dataSource, AdminProperties adminProperties,
-                                           @Value("${faq.admin.token-cache-ttl:60s}") Duration cacheTtl) {
+    public AdminTokenStore adminTokenStore(
+            DataSource dataSource,
+            AdminProperties adminProperties,
+            @Value("${faq.admin.token-cache-ttl:60s}") Duration cacheTtl) {
         return new AdminTokenStore(new JdbcTemplate(dataSource), adminProperties, cacheTtl);
     }
 
     @Bean
     @ConditionalOnBean(AdminTokenStore.class)
     @ConditionalOnMissingBean
-    public AdminTokenService adminTokenService(DataSource dataSource, AdminTokenStore store,
-                                               ObjectProvider<TenantGuard> tenantGuard,
-                                               ApplicationEventPublisher eventPublisher) {
-        return new AdminTokenService(new JdbcTemplate(dataSource), store,
-                tenantGuard.getIfAvailable(), eventPublisher);
+    public AdminTokenService adminTokenService(
+            DataSource dataSource,
+            AdminTokenStore store,
+            ObjectProvider<TenantGuard> tenantGuard,
+            ApplicationEventPublisher eventPublisher) {
+        return new AdminTokenService(new JdbcTemplate(dataSource), store, tenantGuard.getIfAvailable(), eventPublisher);
     }
 
     @Bean
@@ -109,8 +110,8 @@ public class TenantAutoConfiguration {
 
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    public FilterRegistrationBean<Filter> platformAuthFilter(PlatformProperties platformProperties,
-                                                            ObjectMapper objectMapper) {
+    public FilterRegistrationBean<Filter> platformAuthFilter(
+            PlatformProperties platformProperties, ObjectMapper objectMapper) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new PlatformAuthFilter(platformProperties, objectMapper));
         registration.addUrlPatterns("/api/v1/platform/*");
@@ -121,18 +122,19 @@ public class TenantAutoConfiguration {
 
     @Bean
     @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-    public FilterRegistrationBean<Filter> adminAuthFilter(AdminProperties adminProperties,
-                                                          TenantProperties tenantProperties,
-                                                          ObjectMapper objectMapper,
-                                                          ObjectProvider<TenantGuard> tenantGuard,
-                                                          ObjectProvider<AdminTokenStore> tokenStore) {
+    public FilterRegistrationBean<Filter> adminAuthFilter(
+            AdminProperties adminProperties,
+            TenantProperties tenantProperties,
+            ObjectMapper objectMapper,
+            ObjectProvider<TenantGuard> tenantGuard,
+            ObjectProvider<AdminTokenStore> tokenStore) {
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         AdminTokenStore store = tokenStore.getIfAvailable();
         // 没有数据源时退回「只认配置文件」的形态，保证 Lite 单机也能跑
         AdminAuthFilter filter = store == null
                 ? new AdminAuthFilter(adminProperties, tenantProperties, tenantGuard.getIfAvailable(), objectMapper)
-                : new AdminAuthFilter(adminProperties, store, tenantProperties,
-                        tenantGuard.getIfAvailable(), objectMapper);
+                : new AdminAuthFilter(
+                        adminProperties, store, tenantProperties, tenantGuard.getIfAvailable(), objectMapper);
         registration.setFilter(filter);
         registration.addUrlPatterns("/api/*");
         registration.setName("adminAuthFilter");

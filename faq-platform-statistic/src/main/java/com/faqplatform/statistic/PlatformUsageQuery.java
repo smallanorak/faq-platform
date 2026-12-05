@@ -1,14 +1,13 @@
 package com.faqplatform.statistic;
 
 import com.faqplatform.core.web.Limits;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 平台端跨租户用量视图：一次回答「各租户这段时间用了多少、命中率如何、还占着多少条 FAQ」。
@@ -23,8 +22,7 @@ import java.util.Map;
  */
 public class PlatformUsageQuery {
 
-    private static final String SQL_TENANTS =
-            "SELECT id, code, name, status FROM tenant WHERE deleted = 0 ORDER BY id";
+    private static final String SQL_TENANTS = "SELECT id, code, name, status FROM tenant WHERE deleted = 0 ORDER BY id";
 
     // 列别名用 generated_count：MySQL 26 把 GENERATED 列为保留字，直接写 AS generated 会报 1064
     private static final String SQL_CALLS = "SELECT tenant_id, COUNT(1) AS total, "
@@ -51,15 +49,20 @@ public class PlatformUsageQuery {
      */
     public Report report(int days) {
         int safeDays = Limits.days(days, Limits.MAX_WINDOW_DAYS);
-        LocalDateTime since = LocalDateTime.now().toLocalDate().minusDays(safeDays - 1L).atStartOfDay();
+        LocalDateTime since =
+                LocalDateTime.now().toLocalDate().minusDays(safeDays - 1L).atStartOfDay();
 
         Map<Long, long[]> calls = new HashMap<>();
-        jdbcTemplate.query(SQL_CALLS, rs -> {
-            calls.put(rs.getLong("tenant_id"), new long[]{
-                    rs.getLong("total"), rs.getLong("faq_hits"), rs.getLong("fallbacks"),
-                    rs.getLong("generated_count"), rs.getLong("rejected"), rs.getLong("cost_sum"),
-                    rs.getLong("prompt_tokens"), rs.getLong("completion_tokens")});
-        }, Timestamp.valueOf(since));
+        jdbcTemplate.query(
+                SQL_CALLS,
+                rs -> {
+                    calls.put(rs.getLong("tenant_id"), new long[] {
+                        rs.getLong("total"), rs.getLong("faq_hits"), rs.getLong("fallbacks"),
+                        rs.getLong("generated_count"), rs.getLong("rejected"), rs.getLong("cost_sum"),
+                        rs.getLong("prompt_tokens"), rs.getLong("completion_tokens")
+                    });
+                },
+                Timestamp.valueOf(since));
 
         Map<Long, Long> faqCounts = new HashMap<>();
         jdbcTemplate.query(SQL_FAQ_COUNTS, rs -> {
@@ -69,16 +72,28 @@ public class PlatformUsageQuery {
         List<TenantUsage> tenants = new ArrayList<>();
         jdbcTemplate.query(SQL_TENANTS, rs -> {
             Long tenantId = rs.getLong("id");
-            long[] stat = calls.getOrDefault(tenantId, new long[]{0, 0, 0, 0, 0, 0, 0, 0});
+            long[] stat = calls.getOrDefault(tenantId, new long[] {0, 0, 0, 0, 0, 0, 0, 0});
             long total = stat[0];
             long faqHits = stat[1];
             long rejected = stat[4];
             long effective = Math.max(total - rejected, 0);
             double hitRate = effective == 0 ? 0D : round(faqHits * 1D / effective);
             double avgCostMs = total == 0 ? 0D : round(stat[5] * 1D / total);
-            tenants.add(new TenantUsage(tenantId, rs.getString("code"), rs.getString("name"),
-                    rs.getString("status"), faqCounts.getOrDefault(tenantId, 0L),
-                    total, faqHits, stat[2], stat[3], rejected, stat[6], stat[7], hitRate, avgCostMs));
+            tenants.add(new TenantUsage(
+                    tenantId,
+                    rs.getString("code"),
+                    rs.getString("name"),
+                    rs.getString("status"),
+                    faqCounts.getOrDefault(tenantId, 0L),
+                    total,
+                    faqHits,
+                    stat[2],
+                    stat[3],
+                    rejected,
+                    stat[6],
+                    stat[7],
+                    hitRate,
+                    avgCostMs));
         });
 
         return new Report(safeDays, since, tenants);
@@ -93,8 +108,7 @@ public class PlatformUsageQuery {
      * @param since 窗口起点（含）
      * @param tenants 按租户号升序
      */
-    public record Report(int days, LocalDateTime since, List<TenantUsage> tenants) {
-    }
+    public record Report(int days, LocalDateTime since, List<TenantUsage> tenants) {}
 
     /**
      * @param tenantId  租户号
@@ -112,9 +126,19 @@ public class PlatformUsageQuery {
      * @param hitRate   命中率 = faqHits / (total - rejected)
      * @param avgCostMs 平均耗时
      */
-    public record TenantUsage(Long tenantId, String code, String name, String status, long faqCount,
-                              long total, long faqHits, long fallbacks, long generated, long rejected,
-                              long promptTokens, long completionTokens,
-                              double hitRate, double avgCostMs) {
-    }
+    public record TenantUsage(
+            Long tenantId,
+            String code,
+            String name,
+            String status,
+            long faqCount,
+            long total,
+            long faqHits,
+            long fallbacks,
+            long generated,
+            long rejected,
+            long promptTokens,
+            long completionTokens,
+            double hitRate,
+            double avgCostMs) {}
 }

@@ -1,30 +1,29 @@
 package com.faqplatform.faq.service;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.faqplatform.core.event.FaqAuditEvent;
-import com.faqplatform.core.exception.BizException;
-import com.faqplatform.core.exception.ErrorCode;
-import com.faqplatform.core.model.FaqDoc;
-import com.faqplatform.core.tenant.TenantGuard;
-import com.faqplatform.core.web.PageResult;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Test;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
-import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.faqplatform.core.event.FaqAuditEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.core.web.PageResult;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
 
 /**
  * FAQ 维护服务：编辑不改状态、归一化去重、软删释放唯一键、租户配额、状态机、版本与回滚、导入。
@@ -46,8 +45,13 @@ class FaqServiceTest {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("schema-h2.sql"));
         }
         this.categoryService = new FaqCategoryService(jdbcTemplate, events::add);
-        this.faqService = new FaqService(jdbcTemplate, events::add, null,
-                new FaqVersionService(jdbcTemplate), categoryService, new ObjectMapper());
+        this.faqService = new FaqService(
+                jdbcTemplate,
+                events::add,
+                null,
+                new FaqVersionService(jdbcTemplate),
+                categoryService,
+                new ObjectMapper());
         this.importExportService = new FaqImportExportService(faqService, null, events::add);
     }
 
@@ -68,16 +72,15 @@ class FaqServiceTest {
 
         faqService.update(1L, id, command("草稿问题", "新答案", true), null);
 
-        assertEquals(FaqDoc.Status.DRAFT, faqService.require(1L, id).status(),
-                "发布必须走状态接口，编辑接口不得越权发布");
+        assertEquals(FaqDoc.Status.DRAFT, faqService.require(1L, id).status(), "发布必须走状态接口，编辑接口不得越权发布");
     }
 
     @Test
     void duplicateQuestionRejectedAfterNormalization() {
         faqService.create(1L, command("How Are You", "答案", true), null);
 
-        BizException ex = assertThrows(BizException.class,
-                () -> faqService.create(1L, command("ｈｏｗ　ａｒｅ　ｙｏｕ", "答案", true), null));
+        BizException ex =
+                assertThrows(BizException.class, () -> faqService.create(1L, command("ｈｏｗ　ａｒｅ　ｙｏｕ", "答案", true), null));
 
         assertEquals(ErrorCode.FAQ_CONFLICT, ex.errorCode(), "全角与多空白不应绕过重复校验");
     }
@@ -97,13 +100,18 @@ class FaqServiceTest {
     void quotaExceededRejected() {
         DataSource dataSource = jdbcTemplate.getDataSource();
         TenantGuard guard = tenantId -> new TenantGuard.TenantPolicy(tenantId, "demo", 1, 20);
-        FaqService limited = new FaqService(new JdbcTemplate(dataSource), events::add, guard,
-                new FaqVersionService(jdbcTemplate), categoryService, new ObjectMapper());
+        FaqService limited = new FaqService(
+                new JdbcTemplate(dataSource),
+                events::add,
+                guard,
+                new FaqVersionService(jdbcTemplate),
+                categoryService,
+                new ObjectMapper());
 
         limited.create(1L, command("第一个问题", "答案", true), null);
 
-        BizException ex = assertThrows(BizException.class,
-                () -> limited.create(1L, command("第二个问题", "答案", true), null));
+        BizException ex =
+                assertThrows(BizException.class, () -> limited.create(1L, command("第二个问题", "答案", true), null));
         assertEquals(ErrorCode.TENANT_QUOTA_EXCEEDED, ex.errorCode());
     }
 
@@ -117,8 +125,8 @@ class FaqServiceTest {
         assertEquals(1, versions.size());
         assertEquals(1, versions.get(0).version(), "首个快照应为 v1，不出现空缺");
 
-        BizException ex = assertThrows(BizException.class,
-                () -> faqService.transition(1L, id, FaqDoc.Status.PENDING, "tester"));
+        BizException ex =
+                assertThrows(BizException.class, () -> faqService.transition(1L, id, FaqDoc.Status.PENDING, "tester"));
         assertEquals(ErrorCode.FAQ_STATUS_INVALID, ex.errorCode());
     }
 
@@ -147,14 +155,15 @@ class FaqServiceTest {
 
         List<FaqService.FieldDiff> diffs = faqService.diff(1L, id, 1, 2);
 
-        assertTrue(diffs.stream().anyMatch(diff -> "answer".equals(diff.field())
-                && "版本一".equals(diff.from()) && "版本二".equals(diff.to())));
+        assertTrue(diffs.stream()
+                .anyMatch(
+                        diff -> "answer".equals(diff.field()) && "版本一".equals(diff.from()) && "版本二".equals(diff.to())));
     }
 
     @Test
     void categoryMustExistAndCannotBeDeletedWhenInUse() {
-        BizException missing = assertThrows(BizException.class,
-                () -> faqService.create(1L, commandWithCategory("分类校验", 999L), null));
+        BizException missing =
+                assertThrows(BizException.class, () -> faqService.create(1L, commandWithCategory("分类校验", 999L), null));
         assertEquals(ErrorCode.PARAM_INVALID, missing.errorCode());
 
         Long categoryId = categoryService.create(1L, null, "账号", 0, null);
@@ -249,9 +258,11 @@ class FaqServiceTest {
         assertTrue(actions.contains("CATEGORY_CREATE"));
         assertTrue(actions.contains("CATEGORY_UPDATE"));
         assertTrue(actions.contains("CATEGORY_DELETE"));
-        assertTrue(events.stream().filter(FaqAuditEvent.class::isInstance)
+        assertTrue(events.stream()
+                .filter(FaqAuditEvent.class::isInstance)
                 .map(FaqAuditEvent.class::cast)
-                .allMatch(event -> "tester".equals(event.operator()) || !event.target().startsWith("category:")));
+                .allMatch(event ->
+                        "tester".equals(event.operator()) || !event.target().startsWith("category:")));
     }
 
     @Test
@@ -274,15 +285,13 @@ class FaqServiceTest {
         TenantGuard quota = tenantId -> new TenantGuard.TenantPolicy(tenantId, "ok", 10, 20);
         FaqImportExportService guarded = new FaqImportExportService(faqService, quota, events::add);
 
-        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
-                + "\"配额内问题\",\"答案\",TEXT,,,0,DRAFT\n";
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n" + "\"配额内问题\",\"答案\",TEXT,,,0,DRAFT\n";
 
         assertEquals(1, guarded.importCsv(1L, csv, false, null).created());
     }
 
     private FaqCommand command(String question, String answer, boolean publish) {
-        return new FaqCommand(question, answer, FaqDoc.AnswerType.TEXT, null,
-                List.of(), List.of(), 0, publish);
+        return new FaqCommand(question, answer, FaqDoc.AnswerType.TEXT, null, List.of(), List.of(), 0, publish);
     }
 
     @Test
@@ -316,15 +325,13 @@ class FaqServiceTest {
     void pageFiltersByCategoryAndStatus() {
         faqService.create(1L, command("问题甲", "答案甲", true), null);
 
-        assertEquals(0L, faqService.page(1L, null, null, 999_999L, 1, 20).total(),
-                "不存在的分类不该命中任何记录");
+        assertEquals(0L, faqService.page(1L, null, null, 999_999L, 1, 20).total(), "不存在的分类不该命中任何记录");
         assertEquals(1L, faqService.page(1L, "PUBLISHED", null, null, 1, 20).total());
         assertEquals(0L, faqService.page(1L, "DRAFT", null, null, 1, 20).total());
     }
 
     private FaqCommand commandWithCategory(String question, Long categoryId) {
-        return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, categoryId,
-                List.of(), List.of(), 0, true);
+        return new FaqCommand(question, "答案", FaqDoc.AnswerType.TEXT, categoryId, List.of(), List.of(), 0, true);
     }
 
     @Test
@@ -334,10 +341,8 @@ class FaqServiceTest {
         faqService.create(1L, tagCommand("标签在尾部", List.of("审计", "财务")), null);
         faqService.create(1L, tagCommand("无标签", List.of()), null);
 
-        assertEquals(3L, faqService.page(1L, null, null, null, "财务", 1, 20).total(),
-                "首/中/尾/唯一四种位置都要命中");
-        assertEquals(0L, faqService.page(1L, null, null, null, "财", 1, 20).total(),
-                "必须整标签匹配，不能命中「财务」的前缀");
+        assertEquals(3L, faqService.page(1L, null, null, null, "财务", 1, 20).total(), "首/中/尾/唯一四种位置都要命中");
+        assertEquals(0L, faqService.page(1L, null, null, null, "财", 1, 20).total(), "必须整标签匹配，不能命中「财务」的前缀");
         assertEquals(1L, faqService.page(1L, null, null, null, "退款", 1, 20).total());
     }
 
@@ -349,20 +354,19 @@ class FaqServiceTest {
 
         List<FaqService.TagCount> tags = faqService.tags(1L);
 
-        assertEquals(List.of(new FaqService.TagCount("财务", 2), new FaqService.TagCount("审计", 1)), tags,
-                "按次数倒序，且不串租户");
+        assertEquals(List.of(new FaqService.TagCount("财务", 2), new FaqService.TagCount("审计", 1)), tags, "按次数倒序，且不串租户");
     }
 
     @Test
     void updateTagsRejectsIllegalInput() {
         Long id = faqService.create(1L, command("标签校验", "答案", true), null);
 
-        BizException comma = assertThrows(BizException.class,
-                () -> faqService.updateTags(1L, id, List.of("a,b"), "tester"));
+        BizException comma =
+                assertThrows(BizException.class, () -> faqService.updateTags(1L, id, List.of("a,b"), "tester"));
         assertEquals(ErrorCode.PARAM_INVALID, comma.errorCode());
 
-        BizException tooLong = assertThrows(BizException.class,
-                () -> faqService.updateTags(1L, id, List.of("x".repeat(51)), "tester"));
+        BizException tooLong = assertThrows(
+                BizException.class, () -> faqService.updateTags(1L, id, List.of("x".repeat(51)), "tester"));
         assertEquals(ErrorCode.PARAM_INVALID, tooLong.errorCode());
 
         faqService.updateTags(1L, id, List.of(" 财务 ", "", "财务", "审计"), "tester");
@@ -419,7 +423,6 @@ class FaqServiceTest {
 
         faqService.rollback(1L, id, 1, "frank");
 
-        assertEquals("frank", faqService.statusActors(1L, id).publishedBy(),
-                "回滚也是一次发布，发布人必须被改写");
+        assertEquals("frank", faqService.statusActors(1L, id).publishedBy(), "回滚也是一次发布，发布人必须被改写");
     }
 }

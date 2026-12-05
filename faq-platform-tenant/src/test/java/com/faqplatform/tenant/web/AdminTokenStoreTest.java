@@ -1,15 +1,14 @@
 package com.faqplatform.tenant.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
-
-import java.time.Duration;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 令牌表化：种子写入、DB 为准、表不可用回落 yml、吊销不被配置复活。
@@ -32,13 +31,16 @@ class AdminTokenStoreTest {
 
     @BeforeEach
     void setUp() {
-        DriverManagerDataSource dataSource = new DriverManagerDataSource(
-                "jdbc:h2:mem:admin_token;DB_CLOSE_DELAY=-1", "sa", "");
+        DriverManagerDataSource dataSource =
+                new DriverManagerDataSource("jdbc:h2:mem:admin_token;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(dataSource);
         jdbc.execute("DROP TABLE IF EXISTS admin_token");
         jdbc.execute(DDL);
-        properties = new AdminProperties(true, "X-Admin-Token", List.of(
-                new AdminProperties.AdminToken("local-admin-token", 1L, "TENANT_ADMIN", "local-admin")), true);
+        properties = new AdminProperties(
+                true,
+                "X-Admin-Token",
+                List.of(new AdminProperties.AdminToken("local-admin-token", 1L, "TENANT_ADMIN", "local-admin")),
+                true);
         // TTL=0 让每次 find 都重新读库，断言不受缓存干扰
         store = new AdminTokenStore(jdbc, properties, Duration.ZERO);
     }
@@ -54,7 +56,8 @@ class AdminTokenStoreTest {
         assertThat(token.readonly()).isFalse();
 
         // 明文不落库：表里只有 64 位摘要
-        String hash = jdbc.queryForObject("SELECT token_hash FROM admin_token WHERE name = 'local-admin'", String.class);
+        String hash =
+                jdbc.queryForObject("SELECT token_hash FROM admin_token WHERE name = 'local-admin'", String.class);
         assertThat(hash).hasSize(64).isNotEqualTo("local-admin-token");
         assertThat(hash).isEqualTo(AdminTokenStore.sha256("local-admin-token"));
     }

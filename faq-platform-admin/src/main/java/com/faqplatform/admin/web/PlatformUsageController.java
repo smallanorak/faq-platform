@@ -28,9 +28,7 @@ public class PlatformUsageController {
         this.platformUsageQuery = platformUsageQuery;
     }
 
-    @Operation(summary = "跨租户用量",
-            description = "days 为窗口天数（含今天，默认 7，越界值由服务端裁剪）；"
-                    + "未产生调用的租户也会返回，计数为 0")
+    @Operation(summary = "跨租户用量", description = "days 为窗口天数（含今天，默认 7，越界值由服务端裁剪）；" + "未产生调用的租户也会返回，计数为 0")
     @GetMapping
     public ApiResponse<PlatformUsageQuery.Report> usage(@RequestParam(defaultValue = "7") int days) {
         return ApiResponse.ok(platformUsageQuery.report(days));

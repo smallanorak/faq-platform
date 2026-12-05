@@ -25,8 +25,12 @@ public class EsSearchAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public EsClient esClient(EsPluginProperties properties) {
-        return new EsClient(properties.uri(), properties.indexPrefix(),
-                properties.username(), properties.password(), properties.timeoutMs());
+        return new EsClient(
+                properties.uri(),
+                properties.indexPrefix(),
+                properties.username(),
+                properties.password(),
+                properties.timeoutMs());
     }
 
     @Bean

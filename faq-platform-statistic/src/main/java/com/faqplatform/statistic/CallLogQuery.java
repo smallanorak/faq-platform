@@ -1,11 +1,10 @@
 package com.faqplatform.statistic;
 
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 按 traceId 反查一条问答调用明细——排障入口。
@@ -32,12 +31,11 @@ public class CallLogQuery {
             + "FROM qa_call_log l LEFT JOIN faq_item f ON f.id = l.hit_faq_id AND f.tenant_id = l.tenant_id ";
 
     /** 租户侧：必须带 tenantId，跨租户查到别人的 trace 一律查不到。 */
-    private static final String SQL_BY_TENANT = COLUMNS
-            + "WHERE l.tenant_id = ? AND l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
+    private static final String SQL_BY_TENANT =
+            COLUMNS + "WHERE l.tenant_id = ? AND l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
 
     /** 平台侧：不限定租户——客户报障时给的就是一个 traceId，运营并不知道它属于谁。 */
-    private static final String SQL_ANY_TENANT = COLUMNS
-            + "WHERE l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
+    private static final String SQL_ANY_TENANT = COLUMNS + "WHERE l.trace_id = ? ORDER BY l.id DESC LIMIT 1";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -94,9 +92,18 @@ public class CallLogQuery {
      * @param remark        反馈备注
      */
     public record CallLogDetail(
-            String traceId, Long tenantId, String appId, String question, String source,
-            double topScore, Long hitFaqId, String hitFaqQuestion, int costMs,
-            Integer promptTokens, Integer completionTokens, Instant createdAt,
-            Boolean useful, String remark) {
-    }
+            String traceId,
+            Long tenantId,
+            String appId,
+            String question,
+            String source,
+            double topScore,
+            Long hitFaqId,
+            String hitFaqQuestion,
+            int costMs,
+            Integer promptTokens,
+            Integer completionTokens,
+            Instant createdAt,
+            Boolean useful,
+            String remark) {}
 }

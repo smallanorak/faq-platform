@@ -1,6 +1,5 @@
 package com.faqplatform.it;
 
-import javax.sql.DataSource;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -9,6 +8,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import javax.sql.DataSource;
 
 /**
  * 记录通过 {@link DataSource} 真正下发的 SQL。
@@ -24,8 +24,7 @@ public final class SqlCapture {
 
     private static final List<String> STATEMENTS = Collections.synchronizedList(new ArrayList<>());
 
-    private SqlCapture() {
-    }
+    private SqlCapture() {}
 
     public static void reset() {
         STATEMENTS.clear();
@@ -40,7 +39,7 @@ public final class SqlCapture {
     public static DataSource wrap(DataSource delegate) {
         return (DataSource) Proxy.newProxyInstance(
                 SqlCapture.class.getClassLoader(),
-                new Class<?>[]{DataSource.class, AutoCloseable.class},
+                new Class<?>[] {DataSource.class, AutoCloseable.class},
                 (proxy, method, args) -> {
                     if ("close".equals(method.getName()) && (args == null || args.length == 0)) {
                         ((AutoCloseable) delegate).close();
@@ -56,9 +55,10 @@ public final class SqlCapture {
 
     private static Connection wrapConnection(Connection delegate) {
         return (Connection) Proxy.newProxyInstance(
-                SqlCapture.class.getClassLoader(), new Class<?>[]{Connection.class},
-                (proxy, method, args) -> {
-                    if (args != null && args.length > 0 && args[0] instanceof String sql
+                SqlCapture.class.getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> {
+                    if (args != null
+                            && args.length > 0
+                            && args[0] instanceof String sql
                             && method.getName().startsWith("prepare")) {
                         record(sql);
                     }
@@ -72,8 +72,7 @@ public final class SqlCapture {
 
     private static Statement wrapStatement(Statement delegate) {
         return (Statement) Proxy.newProxyInstance(
-                SqlCapture.class.getClassLoader(), new Class<?>[]{Statement.class},
-                (proxy, method, args) -> {
+                SqlCapture.class.getClassLoader(), new Class<?>[] {Statement.class}, (proxy, method, args) -> {
                     if (args != null && args.length > 0 && args[0] instanceof String sql) {
                         String name = method.getName();
                         if (name.startsWith("execute") || "addBatch".equals(name)) {

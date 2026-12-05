@@ -2,7 +2,6 @@ package com.faqplatform.core.spi;
 
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.SearchRequest;
-
 import java.util.List;
 
 /**

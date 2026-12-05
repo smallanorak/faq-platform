@@ -39,8 +39,7 @@ public record PipelineProperties(
     public record Steps(
             @DefaultValue("true") boolean filter,
             @DefaultValue("false") boolean rerank,
-            @DefaultValue("false") boolean generate) {
-    }
+            @DefaultValue("false") boolean generate) {}
 
     /**
      * 命中与生成的取舍。
@@ -55,6 +54,8 @@ public record PipelineProperties(
      * </ul>
      */
     public enum AnswerStrategy {
-        FAQ_FIRST, HYBRID, LLM_FIRST
+        FAQ_FIRST,
+        HYBRID,
+        LLM_FIRST
     }
 }

@@ -4,7 +4,6 @@ package com.faqplatform.core.exception;
  * 全局错误码。按域编号：SYS / PARAM / TENANT / AUTH / RATE / FAQ / PLUGIN / IMPORT。
  */
 public enum ErrorCode {
-
     OK("OK", "success"),
 
     SYSTEM_ERROR("SYS500", "系统异常，请稍后重试"),

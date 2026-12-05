@@ -1,6 +1,5 @@
 package com.faqplatform.openapi.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
@@ -11,17 +10,17 @@ import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.TenantRateLimiter;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * 开放接口限流过滤器（order=15，晚于签名过滤器）。
@@ -40,14 +39,20 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** 可为 null：无数据源时只能按租户/默认配额限流。 */
     private final AppCredentialResolver credentialResolver;
 
-    public RateLimitFilter(OpenApiProperties properties, TenantRateLimiter rateLimiter,
-                           TenantGuard tenantGuard, ObjectMapper objectMapper) {
+    public RateLimitFilter(
+            OpenApiProperties properties,
+            TenantRateLimiter rateLimiter,
+            TenantGuard tenantGuard,
+            ObjectMapper objectMapper) {
         this(properties, rateLimiter, tenantGuard, objectMapper, null);
     }
 
-    public RateLimitFilter(OpenApiProperties properties, TenantRateLimiter rateLimiter,
-                           TenantGuard tenantGuard, ObjectMapper objectMapper,
-                           AppCredentialResolver credentialResolver) {
+    public RateLimitFilter(
+            OpenApiProperties properties,
+            TenantRateLimiter rateLimiter,
+            TenantGuard tenantGuard,
+            ObjectMapper objectMapper,
+            AppCredentialResolver credentialResolver) {
         this.properties = properties;
         this.rateLimiter = rateLimiter;
         this.tenantGuard = tenantGuard;
@@ -109,7 +114,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return 0;
         }
         try {
-            return credentialResolver.resolve(appId)
+            return credentialResolver
+                    .resolve(appId)
                     .map(OpenApiProperties.AppCredential::maxQps)
                     .orElse(0);
         } catch (RuntimeException ex) {

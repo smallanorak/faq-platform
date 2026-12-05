@@ -1,7 +1,6 @@
 package com.faqplatform.openapi.support;
 
 import com.faqplatform.openapi.config.OpenApiProperties;
-
 import java.util.Optional;
 
 /**

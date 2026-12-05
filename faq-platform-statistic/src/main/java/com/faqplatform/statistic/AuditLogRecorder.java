@@ -14,8 +14,8 @@ public class AuditLogRecorder {
 
     private static final Logger log = LoggerFactory.getLogger(AuditLogRecorder.class);
 
-    private static final String SQL_INSERT = "INSERT INTO audit_log "
-            + "(tenant_id, operator, action, target, detail) VALUES (?, ?, ?, ?, ?)";
+    private static final String SQL_INSERT =
+            "INSERT INTO audit_log " + "(tenant_id, operator, action, target, detail) VALUES (?, ?, ?, ?, ?)";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -26,8 +26,13 @@ public class AuditLogRecorder {
     @EventListener
     public void onAudit(FaqAuditEvent event) {
         try {
-            jdbcTemplate.update(SQL_INSERT, event.tenantId(), event.operator(),
-                    event.action(), event.target(), truncate(event.detail(), 2000));
+            jdbcTemplate.update(
+                    SQL_INSERT,
+                    event.tenantId(),
+                    event.operator(),
+                    event.action(),
+                    event.target(),
+                    truncate(event.detail(), 2000));
         } catch (RuntimeException ex) {
             log.warn("[tenant={}] 审计日志写入失败：{}", event.tenantId(), ex.getMessage());
         }

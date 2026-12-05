@@ -39,6 +39,6 @@ public record OpenAiLlmProperties(
      * 内置默认提示词。yml 里把 system-prompt 写成环境变量占位（默认空串）时，
      * 空值会覆盖 record 的默认值，所以插件侧还要再兜一次底。
      */
-    public static final String DEFAULT_SYSTEM_PROMPT = "你是企业知识库问答助手。只依据给定的参考资料回答；"
-            + "资料没有覆盖的内容，直接说明没有找到，不要编造。回答保持在 200 字以内。";
+    public static final String DEFAULT_SYSTEM_PROMPT =
+            "你是企业知识库问答助手。只依据给定的参考资料回答；" + "资料没有覆盖的内容，直接说明没有找到，不要编造。回答保持在 200 字以内。";
 }

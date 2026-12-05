@@ -1,11 +1,10 @@
 package com.faqplatform.openapi.config;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * 开放接口配置。接入应用与租户的绑定关系在此维护，生产环境应改为数据库 + 密钥加密存储。
@@ -55,6 +54,5 @@ public record OpenApiProperties(
      * @param tenantId  绑定的租户，租户身份只认这里，不认请求头
      * @param maxQps    应用级 QPS 上限，0 表示不覆盖（走租户配额与默认值）
      */
-    public record AppCredential(String appId, String appSecret, Long tenantId, int maxQps) {
-    }
+    public record AppCredential(String appId, String appSecret, Long tenantId, int maxQps) {}
 }

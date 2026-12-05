@@ -1,10 +1,9 @@
 package com.faqplatform.tenant.web;
 
-import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.bind.DefaultValue;
-
 import java.util.List;
 import java.util.Optional;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
  * 平台端鉴权配置（跨租户治理）。
@@ -16,8 +15,7 @@ import java.util.Optional;
  */
 @ConfigurationProperties(prefix = "faq.platform")
 public record PlatformProperties(
-        @DefaultValue("X-Platform-Token") String tokenHeader,
-        @DefaultValue List<PlatformToken> tokens) {
+        @DefaultValue("X-Platform-Token") String tokenHeader, @DefaultValue List<PlatformToken> tokens) {
 
     public Optional<PlatformToken> find(String rawToken) {
         if (rawToken == null) {

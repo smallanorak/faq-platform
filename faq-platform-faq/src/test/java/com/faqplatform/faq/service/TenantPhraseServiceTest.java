@@ -1,22 +1,21 @@
 package com.faqplatform.faq.service;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
+import java.sql.Connection;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import java.sql.Connection;
-import java.util.ArrayList;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 场景话术：租户隔离、同场景唯一启用、兜底话术读取与缓存失效。
@@ -56,8 +55,8 @@ class TenantPhraseServiceTest {
     @Test
     void secondEnabledPhraseInSameSceneIsRejected() {
         service.create(1L, cmd("FALLBACK", null, "第一条兜底", true), "tester");
-        BizException ex = assertThrows(BizException.class,
-                () -> service.create(1L, cmd("FALLBACK", null, "第二条兜底", true), "tester"));
+        BizException ex = assertThrows(
+                BizException.class, () -> service.create(1L, cmd("FALLBACK", null, "第二条兜底", true), "tester"));
         assertTrue(ex.getMessage().contains("已有启用中的话术"));
 
         // 停用后可以再启用一条
@@ -95,12 +94,10 @@ class TenantPhraseServiceTest {
 
     @Test
     void invalidSceneOrBlankContentIsRejected() {
-        assertThrows(BizException.class,
-                () -> service.create(1L, cmd("NOT_A_SCENE", null, "内容", true), "tester"));
-        assertThrows(BizException.class,
-                () -> service.create(1L, cmd("GREETING", null, "   ", true), "tester"));
-        assertThrows(BizException.class,
-                () -> service.create(1L, cmd("GREETING", null, "x".repeat(2001), true), "tester"));
+        assertThrows(BizException.class, () -> service.create(1L, cmd("NOT_A_SCENE", null, "内容", true), "tester"));
+        assertThrows(BizException.class, () -> service.create(1L, cmd("GREETING", null, "   ", true), "tester"));
+        assertThrows(
+                BizException.class, () -> service.create(1L, cmd("GREETING", null, "x".repeat(2001), true), "tester"));
     }
 
     @Test
@@ -133,8 +130,7 @@ class TenantPhraseServiceTest {
         List<TenantPhraseService.PhraseView> rows = service.list(1L);
         assertEquals(4, rows.size());
         assertTrue(rows.stream().allMatch(TenantPhraseService.PhraseView::enabled), "模板创建即启用");
-        assertEquals(TenantPhraseService.defaultTemplates().get(1).content(), service.resolveFallback(1L),
-                "套用后兜底立刻生效");
+        assertEquals(TenantPhraseService.defaultTemplates().get(1).content(), service.resolveFallback(1L), "套用后兜底立刻生效");
 
         // 幂等：再点一次不新增
         TenantPhraseService.ApplyResult again = service.applyTemplates(1L, "tester");

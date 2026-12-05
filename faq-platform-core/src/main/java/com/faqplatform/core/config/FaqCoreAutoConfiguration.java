@@ -3,11 +3,12 @@ package com.faqplatform.core.config;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.pipeline.PipelineProperties;
 import com.faqplatform.core.pipeline.PluginRegistry;
-import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
+import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.web.GlobalExceptionHandler;
+import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -15,8 +16,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-
-import java.util.List;
 
 /**
  * 内核自动装配：插件注册表、编排器、全局异常处理。
@@ -34,13 +33,19 @@ public class FaqCoreAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public AnswerPipeline answerPipeline(PluginRegistry pluginRegistry, PipelineProperties properties,
-                                         ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver,
-                                         ObjectProvider<SessionTurnStore> sessionTurnStore,
-                                         ObjectProvider<SystemPromptStore> systemPromptStore) {
+    public AnswerPipeline answerPipeline(
+            PluginRegistry pluginRegistry,
+            PipelineProperties properties,
+            ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver,
+            ObjectProvider<SessionTurnStore> sessionTurnStore,
+            ObjectProvider<SystemPromptStore> systemPromptStore) {
         // 没有业务模块提供实现时 getIfAvailable 返回 null：编排器回落全局兜底话术，按单轮处理
-        return new AnswerPipeline(pluginRegistry, properties, fallbackPhraseResolver.getIfAvailable(),
-                sessionTurnStore.getIfAvailable(), systemPromptStore.getIfAvailable());
+        return new AnswerPipeline(
+                pluginRegistry,
+                properties,
+                fallbackPhraseResolver.getIfAvailable(),
+                sessionTurnStore.getIfAvailable(),
+                systemPromptStore.getIfAvailable());
     }
 
     @Bean

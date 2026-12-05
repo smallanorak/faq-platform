@@ -1,16 +1,15 @@
 package com.faqplatform.core.spi;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.SearchRequest;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * SPI 默认实现的契约测试。
@@ -67,7 +66,7 @@ class PluginContractDefaultsTest {
             @Override
             public float[] embed(String text) {
                 seen.add(text);
-                return new float[]{text.length()};
+                return new float[] {text.length()};
             }
         };
 
@@ -96,7 +95,7 @@ class PluginContractDefaultsTest {
             @Override
             public float[] embed(String text) {
                 seen.add(text);
-                return new float[]{1f};
+                return new float[] {1f};
             }
         };
 

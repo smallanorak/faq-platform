@@ -3,15 +3,14 @@ package com.faqplatform.tenant.registry;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.tenant.TenantGuard;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 基于 tenant 表的租户注册表，带本地短缓存。
@@ -71,16 +70,22 @@ public class JdbcTenantRegistry implements TenantGuard {
     private Cached load(Long tenantId) {
         Instant loadedAt = Instant.now();
         try {
-            return jdbcTemplate.query(SQL_TENANT, rs -> {
-                if (!rs.next()) {
-                    return Cached.missing(loadedAt);
-                }
-                Timestamp expireAt = rs.getTimestamp("expire_at");
-                TenantPolicy policy = new TenantPolicy(tenantId, rs.getString("code"),
-                        rs.getInt("max_faq"), rs.getInt("max_qps"));
-                return new Cached(policy, rs.getString("status"),
-                        expireAt == null ? null : expireAt.toInstant(), loadedAt);
-            }, tenantId);
+            return jdbcTemplate.query(
+                    SQL_TENANT,
+                    rs -> {
+                        if (!rs.next()) {
+                            return Cached.missing(loadedAt);
+                        }
+                        Timestamp expireAt = rs.getTimestamp("expire_at");
+                        TenantPolicy policy = new TenantPolicy(
+                                tenantId, rs.getString("code"), rs.getInt("max_faq"), rs.getInt("max_qps"));
+                        return new Cached(
+                                policy,
+                                rs.getString("status"),
+                                expireAt == null ? null : expireAt.toInstant(),
+                                loadedAt);
+                    },
+                    tenantId);
         } catch (RuntimeException ex) {
             // 查库失败不缓存失败结果，直接拒绝，避免把不可用状态固化 60 秒
             log.error("[tenant={}] 读取租户信息失败，按租户不可用处理", tenantId, ex);

@@ -2,9 +2,13 @@ package com.faqplatform.tenant.web;
 
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.tenant.service.TenantAdminService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -12,12 +16,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.security.SecurityRequirement;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 平台端租户治理接口（{@code X-Platform-Token}）。
@@ -44,21 +43,21 @@ public class PlatformTenantController {
     @Operation(summary = "开通租户（ID 由雪花生成）")
     @PostMapping
     public ApiResponse<TenantAdminService.TenantRow> create(@Valid @RequestBody CreateRequest request) {
-        return ApiResponse.ok(tenantAdminService.create(request.code(), request.name(),
-                request.maxFaq(), request.maxQps()));
+        return ApiResponse.ok(
+                tenantAdminService.create(request.code(), request.name(), request.maxFaq(), request.maxQps()));
     }
 
     @Operation(summary = "调整配额并失效本地缓存")
     @PutMapping("/{id}/quota")
-    public ApiResponse<TenantAdminService.TenantRow> updateQuota(@PathVariable Long id,
-                                                                 @Valid @RequestBody QuotaRequest request) {
+    public ApiResponse<TenantAdminService.TenantRow> updateQuota(
+            @PathVariable Long id, @Valid @RequestBody QuotaRequest request) {
         return ApiResponse.ok(tenantAdminService.updateQuota(id, request.maxFaq(), request.maxQps()));
     }
 
     @Operation(summary = "启停租户")
     @PutMapping("/{id}/status")
-    public ApiResponse<TenantAdminService.TenantRow> updateStatus(@PathVariable Long id,
-                                                                  @RequestParam boolean enabled) {
+    public ApiResponse<TenantAdminService.TenantRow> updateStatus(
+            @PathVariable Long id, @RequestParam boolean enabled) {
         return ApiResponse.ok(tenantAdminService.updateStatus(id, enabled));
     }
 
@@ -76,14 +75,11 @@ public class PlatformTenantController {
      * @param maxFaq FAQ 条数上限
      * @param maxQps 每秒请求上限
      */
-    public record CreateRequest(@NotBlank String code, @NotBlank String name,
-                                @Min(1) int maxFaq, @Min(1) int maxQps) {
-    }
+    public record CreateRequest(@NotBlank String code, @NotBlank String name, @Min(1) int maxFaq, @Min(1) int maxQps) {}
 
     /**
      * @param maxFaq FAQ 条数上限
      * @param maxQps 每秒请求上限
      */
-    public record QuotaRequest(@Min(1) int maxFaq, @Min(1) int maxQps) {
-    }
+    public record QuotaRequest(@Min(1) int maxFaq, @Min(1) int maxQps) {}
 }

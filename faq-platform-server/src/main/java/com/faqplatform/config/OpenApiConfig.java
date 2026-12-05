@@ -23,10 +23,12 @@ public class OpenApiConfig {
     @Bean
     public OpenAPI faqPlatformOpenApi() {
         return new OpenAPI()
-                .info(new Info()
-                        .title("FAQ Platform API")
-                        .version("v1")
-                        .description("""
+                .info(
+                        new Info()
+                                .title("FAQ Platform API")
+                                .version("v1")
+                                .description(
+                                        """
                                 多租户 FAQ 智能问答中台。
 
                                 ## 怎么填令牌
@@ -42,24 +44,29 @@ public class OpenApiConfig {
                                 `/openapi/v1/qa/*` 需要四个头：`X-App-Id`、`X-Timestamp`（毫秒）、`X-Nonce`、`X-Signature`。
                                 其中 `X-Signature` 是 HMAC-SHA256，**在页面上手算不现实**，本机自测请用
                                 `scripts/qa-demo.ps1`（自动算签名），或参考 `docs/接入指南-外部系统.md` 里的三语言示例。
-                                """)
-                )
+                                """))
                 .components(new Components()
-                        .addSecuritySchemes("admin-token", new SecurityScheme()
-                                .type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.HEADER)
-                                .name("X-Admin-Token")
-                                .description("管理端令牌，租户由令牌绑定。本地默认 local-admin-token"))
-                        .addSecuritySchemes("platform-token", new SecurityScheme()
-                                .type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.HEADER)
-                                .name("X-Platform-Token")
-                                .description("平台端令牌，跨租户治理与接入凭据签发。本地默认 local-platform-token"))
-                        .addSecuritySchemes("app-signature", new SecurityScheme()
-                                .type(SecurityScheme.Type.APIKEY)
-                                .in(SecurityScheme.In.HEADER)
-                                .name("X-Signature")
-                                .description("开放接口 HMAC-SHA256 签名，配合 X-App-Id / X-Timestamp / X-Nonce")));
+                        .addSecuritySchemes(
+                                "admin-token",
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.APIKEY)
+                                        .in(SecurityScheme.In.HEADER)
+                                        .name("X-Admin-Token")
+                                        .description("管理端令牌，租户由令牌绑定。本地默认 local-admin-token"))
+                        .addSecuritySchemes(
+                                "platform-token",
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.APIKEY)
+                                        .in(SecurityScheme.In.HEADER)
+                                        .name("X-Platform-Token")
+                                        .description("平台端令牌，跨租户治理与接入凭据签发。本地默认 local-platform-token"))
+                        .addSecuritySchemes(
+                                "app-signature",
+                                new SecurityScheme()
+                                        .type(SecurityScheme.Type.APIKEY)
+                                        .in(SecurityScheme.In.HEADER)
+                                        .name("X-Signature")
+                                        .description("开放接口 HMAC-SHA256 签名，配合 X-App-Id / X-Timestamp / X-Nonce")));
     }
 
     /** 管理端：租户内的 FAQ、分类、审批、统计、审计。 */

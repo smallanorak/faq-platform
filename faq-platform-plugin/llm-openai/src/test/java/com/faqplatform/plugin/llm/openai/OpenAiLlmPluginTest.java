@@ -1,25 +1,23 @@
 package com.faqplatform.plugin.llm.openai;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
-
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 
 /**
  * 生成插件：SSE 增量解析、提示词构造、非 200 降级。
@@ -53,9 +51,13 @@ class OpenAiLlmPluginTest {
     @Test
     void payloadCarriesContextAndHistory() throws Exception {
         OpenAiLlmPlugin plugin = pluginWith("data: [DONE]\n\n");
-        LlmRequest request = new LlmRequest("系统提示", 1L, "那退款呢",
+        LlmRequest request = new LlmRequest(
+                "系统提示",
+                1L,
+                "那退款呢",
                 List.of(new FaqHit(7L, "如何退款", "在订单页申请退款", 0.6, "question")),
-                List.of(new LlmTurn("怎么退货", "在订单页提交退货申请")), 256);
+                List.of(new LlmTurn("怎么退货", "在订单页提交退货申请")),
+                256);
 
         JsonNode payload = plugin.buildPayload(request);
 
@@ -90,7 +92,8 @@ class OpenAiLlmPluginTest {
 
     @Test
     void usageAbsentWhenServerDoesNotReportIt() throws Exception {
-        OpenAiLlmPlugin plugin = pluginWith("data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: [DONE]\n\n");
+        OpenAiLlmPlugin plugin =
+                pluginWith("data: {\"choices\":[{\"delta\":{\"content\":\"好\"}}]}\n\ndata: [DONE]\n\n");
 
         LlmCompletion completion = plugin.complete(request(), null);
 
@@ -111,8 +114,7 @@ class OpenAiLlmPluginTest {
         server.start();
         OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(properties(baseUrl()));
 
-        IllegalStateException ex = assertThrows(IllegalStateException.class,
-                () -> plugin.generate(request()));
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
         assertTrue(ex.getMessage().contains("401"));
     }
 
@@ -136,8 +138,8 @@ class OpenAiLlmPluginTest {
     }
 
     private OpenAiLlmProperties properties(String baseUrl) {
-        return new OpenAiLlmProperties(true, baseUrl, "test-key", "test-model",
-                3000, 256, 0.2, "默认提示", 3, 600, 200, true);
+        return new OpenAiLlmProperties(
+                true, baseUrl, "test-key", "test-model", 3000, 256, 0.2, "默认提示", 3, 600, 200, true);
     }
 
     private LlmRequest request() {

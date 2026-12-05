@@ -13,6 +13,9 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.validation.annotation.Validated;
@@ -20,10 +23,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 
 /**
  * 未命中问题 → 最接近的 FAQ 候选。
@@ -55,22 +54,19 @@ public class SimilarFaqController {
         this.pluginRegistry = pluginRegistry;
     }
 
-    @Operation(summary = "为未命中问题找最接近的 FAQ",
-            description = "返回候选与相似度分数，不是答案。分数低于 0.3 基本不可用，需人工确认。")
+    @Operation(summary = "为未命中问题找最接近的 FAQ", description = "返回候选与相似度分数，不是答案。分数低于 0.3 基本不可用，需人工确认。")
     @GetMapping("/similar")
     public ApiResponse<List<SimilarFaq>> similar(
             @RequestParam @NotBlank @Size(max = 200) String question,
             @RequestParam(defaultValue = "5") @Min(1) @Max(20) int limit) {
         long tenantId = TenantContext.requireTenantId();
-        SearchRequest request = new SearchRequest(tenantId, question, limit, NO_FLOOR, null,
-                TenantContext.traceId());
+        SearchRequest request = new SearchRequest(tenantId, question, limit, NO_FLOOR, null, TenantContext.traceId());
         for (SearchPlugin plugin : pluginRegistry.searchCandidates(request)) {
             try {
                 List<FaqHit> hits = plugin.search(request);
                 if (hits != null && !hits.isEmpty()) {
-                    return ApiResponse.ok(dedupe(hits, limit).stream()
-                            .map(SimilarFaq::of)
-                            .toList());
+                    return ApiResponse.ok(
+                            dedupe(hits, limit).stream().map(SimilarFaq::of).toList());
                 }
             } catch (RuntimeException ex) {
                 // 单个插件故障不影响结论：按插件顺序继续尝试下一个，全部失败时返回空列表
@@ -102,14 +98,11 @@ public class SimilarFaqController {
      * @param matchedBy    命中方式：question / synonym / hybrid
      * @param answerPreview 答案前 80 字，便于人工确认是不是同一条
      */
-    public record SimilarFaq(Long faqId, String question, double score, String matchedBy,
-                             String answerPreview) {
+    public record SimilarFaq(Long faqId, String question, double score, String matchedBy, String answerPreview) {
 
         static SimilarFaq of(FaqHit hit) {
             String answer = hit.answer() == null ? "" : hit.answer();
-            String preview = answer.length() > ANSWER_PREVIEW
-                    ? answer.substring(0, ANSWER_PREVIEW) + "…"
-                    : answer;
+            String preview = answer.length() > ANSWER_PREVIEW ? answer.substring(0, ANSWER_PREVIEW) + "…" : answer;
             return new SimilarFaq(hit.faqId(), hit.question(), round(hit.score()), hit.matchedBy(), preview);
         }
 

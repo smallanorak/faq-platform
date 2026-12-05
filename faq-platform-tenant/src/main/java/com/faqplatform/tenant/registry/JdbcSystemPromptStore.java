@@ -3,14 +3,13 @@ package com.faqplatform.tenant.registry;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.spi.SystemPromptStore;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 租户级系统提示词，落 {@code tenant.llm_system_prompt}，带本地短缓存。
@@ -25,11 +24,9 @@ public class JdbcSystemPromptStore implements SystemPromptStore {
 
     private static final Logger log = LoggerFactory.getLogger(JdbcSystemPromptStore.class);
 
-    private static final String SQL_SELECT =
-            "SELECT llm_system_prompt FROM tenant WHERE id = ? AND deleted = 0";
+    private static final String SQL_SELECT = "SELECT llm_system_prompt FROM tenant WHERE id = ? AND deleted = 0";
 
-    private static final String SQL_UPDATE =
-            "UPDATE tenant SET llm_system_prompt = ? WHERE id = ? AND deleted = 0";
+    private static final String SQL_UPDATE = "UPDATE tenant SET llm_system_prompt = ? WHERE id = ? AND deleted = 0";
 
     private static final int MAX_LENGTH = 1000;
 

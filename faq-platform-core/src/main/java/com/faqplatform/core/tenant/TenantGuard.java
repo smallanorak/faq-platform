@@ -20,6 +20,5 @@ public interface TenantGuard {
      * @param maxFaq   FAQ 条数上限
      * @param maxQps   每秒请求上限
      */
-    record TenantPolicy(Long tenantId, String code, int maxFaq, int maxQps) {
-    }
+    record TenantPolicy(Long tenantId, String code, int maxFaq, int maxQps) {}
 }

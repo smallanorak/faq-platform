@@ -1,6 +1,5 @@
 package com.faqplatform.faq.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.config.FaqCoreAutoConfiguration;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
@@ -14,6 +13,8 @@ import com.faqplatform.faq.service.FaqImportExportService;
 import com.faqplatform.faq.service.FaqService;
 import com.faqplatform.faq.service.FaqVersionService;
 import com.faqplatform.faq.service.TenantPhraseService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -22,8 +23,6 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
-
-import javax.sql.DataSource;
 
 /**
  * FAQ 模块自动装配：仅在存在数据源时生效，便于 starter 场景按需引入。
@@ -57,21 +56,27 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
-    public FaqCategoryService faqCategoryService(JdbcTemplate jdbcTemplate,
-                                                ApplicationEventPublisher eventPublisher) {
+    public FaqCategoryService faqCategoryService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
         return new FaqCategoryService(jdbcTemplate, eventPublisher);
     }
 
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
-    public FaqService faqService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher,
-                                 ObjectProvider<TenantGuard> tenantGuard,
-                                 FaqVersionService faqVersionService,
-                                 FaqCategoryService faqCategoryService,
-                                 ObjectProvider<ObjectMapper> objectMapper) {
-        return new FaqService(jdbcTemplate, eventPublisher, tenantGuard.getIfAvailable(),
-                faqVersionService, faqCategoryService, objectMapper.getIfAvailable());
+    public FaqService faqService(
+            JdbcTemplate jdbcTemplate,
+            ApplicationEventPublisher eventPublisher,
+            ObjectProvider<TenantGuard> tenantGuard,
+            FaqVersionService faqVersionService,
+            FaqCategoryService faqCategoryService,
+            ObjectProvider<ObjectMapper> objectMapper) {
+        return new FaqService(
+                jdbcTemplate,
+                eventPublisher,
+                tenantGuard.getIfAvailable(),
+                faqVersionService,
+                faqCategoryService,
+                objectMapper.getIfAvailable());
     }
 
     @Bean
@@ -84,17 +89,16 @@ public class FaqAutoConfiguration {
     @Bean
     @ConditionalOnBean(FaqService.class)
     @ConditionalOnMissingBean
-    public FaqImportExportService faqImportExportService(FaqService faqService,
-                                                        ObjectProvider<TenantGuard> tenantGuard,
-                                                        ApplicationEventPublisher eventPublisher) {
+    public FaqImportExportService faqImportExportService(
+            FaqService faqService, ObjectProvider<TenantGuard> tenantGuard, ApplicationEventPublisher eventPublisher) {
         return new FaqImportExportService(faqService, tenantGuard.getIfAvailable(), eventPublisher);
     }
 
     @Bean
     @ConditionalOnBean(JdbcTemplate.class)
     @ConditionalOnMissingBean
-    public TenantPhraseService tenantPhraseService(JdbcTemplate jdbcTemplate,
-                                                   ApplicationEventPublisher eventPublisher) {
+    public TenantPhraseService tenantPhraseService(
+            JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
         return new TenantPhraseService(jdbcTemplate, eventPublisher);
     }
 

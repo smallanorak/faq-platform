@@ -1,9 +1,8 @@
 package com.faqplatform.filter.sensitive;
 
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-
-import java.util.List;
 
 /**
  * 敏感词过滤配置。
@@ -18,7 +17,4 @@ import java.util.List;
  */
 @ConfigurationProperties(prefix = "faq.filter.sensitive")
 public record SensitiveWordProperties(
-        @DefaultValue("true") boolean enabled,
-        @DefaultValue("") String wordsFile,
-        @DefaultValue List<String> words) {
-}
+        @DefaultValue("true") boolean enabled, @DefaultValue("") String wordsFile, @DefaultValue List<String> words) {}

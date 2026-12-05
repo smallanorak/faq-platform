@@ -1,10 +1,9 @@
 package com.faqplatform.statistic;
 
+import java.time.LocalDate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
-
-import java.time.LocalDate;
 
 /**
  * 统计聚合定时任务。
@@ -30,7 +29,8 @@ public class QaStatAggregationJob {
         this.backfillDays = Math.max(0, backfillDays);
     }
 
-    @Scheduled(fixedDelayString = "${faq.stat.aggregation.today-interval:PT5M}",
+    @Scheduled(
+            fixedDelayString = "${faq.stat.aggregation.today-interval:PT5M}",
             initialDelayString = "${faq.stat.aggregation.initial-delay:PT1M}")
     public void aggregateRecent() {
         LocalDate today = LocalDate.now();

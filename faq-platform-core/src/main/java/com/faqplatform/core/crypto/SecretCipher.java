@@ -1,13 +1,13 @@
 package com.faqplatform.core.crypto;
 
-import javax.crypto.Cipher;
-import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Optional;
+import javax.crypto.Cipher;
+import javax.crypto.spec.GCMParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
 
 /**
  * 敏感字段的对称加解密（AES-256-GCM），接入凭据与 WebHook 签名密钥共用。
@@ -62,8 +62,7 @@ public final class SecretCipher {
         }
         String normalized = hex.trim();
         if (normalized.length() != KEY_BYTES * 2 || !normalized.matches("[0-9a-fA-F]+")) {
-            throw new IllegalArgumentException("主密钥必须是 64 位十六进制字符（32 字节），"
-                    + "生成方式：openssl rand -hex 32");
+            throw new IllegalArgumentException("主密钥必须是 64 位十六进制字符（32 字节），" + "生成方式：openssl rand -hex 32");
         }
         byte[] raw = new byte[KEY_BYTES];
         for (int i = 0; i < KEY_BYTES; i++) {

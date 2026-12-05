@@ -1,6 +1,5 @@
 package com.faqplatform.tenant.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.BizException;
@@ -9,20 +8,20 @@ import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Locale;
 
 /**
  * 管理端鉴权过滤器。
@@ -43,13 +42,20 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     private final ObjectMapper objectMapper;
 
     /** 只用配置文件里的令牌（没有数据源时的形态，也为已有测试保留）。 */
-    public AdminAuthFilter(AdminProperties adminProperties, TenantProperties tenantProperties,
-                           TenantGuard tenantGuard, ObjectMapper objectMapper) {
+    public AdminAuthFilter(
+            AdminProperties adminProperties,
+            TenantProperties tenantProperties,
+            TenantGuard tenantGuard,
+            ObjectMapper objectMapper) {
         this(adminProperties, adminProperties::find, tenantProperties, tenantGuard, objectMapper);
     }
 
-    public AdminAuthFilter(AdminProperties adminProperties, AdminTokenResolver tokenResolver,
-                           TenantProperties tenantProperties, TenantGuard tenantGuard, ObjectMapper objectMapper) {
+    public AdminAuthFilter(
+            AdminProperties adminProperties,
+            AdminTokenResolver tokenResolver,
+            TenantProperties tenantProperties,
+            TenantGuard tenantGuard,
+            ObjectMapper objectMapper) {
         this.adminProperties = adminProperties;
         this.tokenResolver = tokenResolver;
         this.tenantProperties = tenantProperties;
@@ -78,7 +84,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
         MDC.put(TRACE_KEY, traceId);
         TenantContext.set(new TenantInfo(null, null, traceId, resolveLocale(request)));
         try {
-            AdminProperties.AdminToken token = tokenResolver.find(request.getHeader(adminProperties.tokenHeader()))
+            AdminProperties.AdminToken token = tokenResolver
+                    .find(request.getHeader(adminProperties.tokenHeader()))
                     .orElse(null);
             if (token == null) {
                 writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少或无效的管理端令牌");
@@ -90,7 +97,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
                 return;
             }
             String headerTenant = request.getHeader(tenantProperties.tenantHeader());
-            if (adminProperties.rejectTenantHeader() && StringUtils.hasText(headerTenant)
+            if (adminProperties.rejectTenantHeader()
+                    && StringUtils.hasText(headerTenant)
                     && !headerTenant.trim().equals(String.valueOf(token.tenantId()))) {
                 log.warn("[tenant={}] 请求头租户与令牌绑定租户不一致，已拒绝", token.tenantId());
                 writeError(response, ErrorCode.TENANT_DISABLED, "请求头租户与令牌不一致");
@@ -100,13 +108,15 @@ public class AdminAuthFilter extends OncePerRequestFilter {
                 tenantGuard.requireActive(token.tenantId());
             }
             if (token.readonly() && !isReadMethod(request.getMethod())) {
-                log.warn("[tenant={}] 只读令牌尝试写操作，已拒绝：{} {}", token.tenantId(),
-                        request.getMethod(), request.getRequestURI());
+                log.warn(
+                        "[tenant={}] 只读令牌尝试写操作，已拒绝：{} {}",
+                        token.tenantId(),
+                        request.getMethod(),
+                        request.getRequestURI());
                 writeError(response, ErrorCode.ACCESS_DENIED, "只读令牌不允许执行写操作");
                 return;
             }
-            TenantContext.set(new TenantInfo(token.tenantId(), token.displayName(),
-                    traceId, resolveLocale(request)));
+            TenantContext.set(new TenantInfo(token.tenantId(), token.displayName(), traceId, resolveLocale(request)));
             chain.doFilter(request, response);
         } catch (BizException ex) {
             writeError(response, ex.errorCode(), ex.getMessage());

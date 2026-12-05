@@ -11,10 +11,4 @@ package com.faqplatform.core.model;
  * @param traceId  链路 ID
  */
 public record AskCommand(
-        Long tenantId,
-        String appId,
-        String question,
-        Integer topK,
-        String sessionId,
-        String traceId) {
-}
+        Long tenantId, String appId, String question, Integer topK, String sessionId, String traceId) {}

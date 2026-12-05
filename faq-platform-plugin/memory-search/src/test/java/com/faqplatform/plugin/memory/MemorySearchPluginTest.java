@@ -1,22 +1,21 @@
 package com.faqplatform.plugin.memory;
 
-import com.faqplatform.core.event.FaqChangedEvent;
-import com.faqplatform.core.model.FaqDoc;
-import com.faqplatform.core.model.FaqHit;
-import com.faqplatform.core.model.SearchRequest;
-import com.faqplatform.core.repository.FaqStore;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
-import java.util.List;
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import com.faqplatform.core.event.FaqChangedEvent;
+import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.model.FaqHit;
+import com.faqplatform.core.model.SearchRequest;
+import com.faqplatform.core.repository.FaqStore;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * 内存召回插件：排序、截断、阈值、分类过滤、同义命中，以及三种失效粒度。
@@ -37,9 +36,10 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("标准问题完全一致得 1.0 并排在首位")
     void exactQuestionScoresHighest() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "点忘记密码", null, List.of(), 0),
-                doc(12L, "如何修改手机号", "在设置里改", null, List.of(), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(List.of(
+                        doc(11L, "如何重置密码", "点忘记密码", null, List.of(), 0),
+                        doc(12L, "如何修改手机号", "在设置里改", null, List.of(), 0)));
 
         List<FaqHit> hits = plugin.search(request("如何重置密码", 5, null));
 
@@ -53,8 +53,7 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("低于 minScore 的结果被丢弃，不返回空壳")
     void dropsResultsBelowMinScore() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "点忘记密码", null, List.of(), 0)));
+        when(store.listPublished(TENANT)).thenReturn(List.of(doc(11L, "如何重置密码", "点忘记密码", null, List.of(), 0)));
 
         assertThat(plugin.search(request("发票抬头怎么开", 5, null))).isEmpty();
     }
@@ -62,10 +61,11 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("返回条数受 topK 限制")
     void respectsTopK() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "a", null, List.of(), 0),
-                doc(12L, "如何重置密码啊", "b", null, List.of(), 0),
-                doc(13L, "如何重置密码呢", "c", null, List.of(), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(List.of(
+                        doc(11L, "如何重置密码", "a", null, List.of(), 0),
+                        doc(12L, "如何重置密码啊", "b", null, List.of(), 0),
+                        doc(13L, "如何重置密码呢", "c", null, List.of(), 0)));
 
         assertThat(plugin.search(request("如何重置密码", 2, null))).hasSize(2);
     }
@@ -73,9 +73,9 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("指定 categoryId 时只在该分类内召回")
     void filtersByCategory() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "a", 1L, List.of(), 0),
-                doc(12L, "如何重置密码", "b", 2L, List.of(), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(
+                        List.of(doc(11L, "如何重置密码", "a", 1L, List.of(), 0), doc(12L, "如何重置密码", "b", 2L, List.of(), 0)));
 
         List<FaqHit> hits = plugin.search(request("如何重置密码", 5, 2L));
 
@@ -86,8 +86,8 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("命中同义问法：0.98，matchedBy=synonym")
     void matchesSynonym() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "点忘记密码", null, List.of("密码忘记了怎么办"), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(List.of(doc(11L, "如何重置密码", "点忘记密码", null, List.of("密码忘记了怎么办"), 0)));
 
         List<FaqHit> hits = plugin.search(request("密码忘记了怎么办", 5, null));
 
@@ -100,8 +100,7 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("租户级失效：下次查询重新拉库")
     void tenantInvalidationReloadsOnNextSearch() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "a", null, List.of(), 0)));
+        when(store.listPublished(TENANT)).thenReturn(List.of(doc(11L, "如何重置密码", "a", null, List.of(), 0)));
 
         plugin.search(request("如何重置密码", 5, null));
         plugin.invalidate(TENANT);
@@ -113,13 +112,13 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("单条失效只替换该条，不重建整个租户索引")
     void singleInvalidationDoesNotReloadWholeIndex() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "旧答案", null, List.of(), 0),
-                doc(12L, "如何修改手机号", "手机号答案", null, List.of(), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(List.of(
+                        doc(11L, "如何重置密码", "旧答案", null, List.of(), 0),
+                        doc(12L, "如何修改手机号", "手机号答案", null, List.of(), 0)));
         plugin.search(request("如何重置密码", 5, null));
 
-        when(store.findById(TENANT, 11L)).thenReturn(Optional.of(
-                doc(11L, "如何重置密码", "新答案", null, List.of(), 0)));
+        when(store.findById(TENANT, 11L)).thenReturn(Optional.of(doc(11L, "如何重置密码", "新答案", null, List.of(), 0)));
         plugin.onFaqChanged(new FaqChangedEvent(TENANT, 11L, FaqChangedEvent.ChangeType.UPDATED));
 
         List<FaqHit> hits = plugin.search(request("如何重置密码", 5, null));
@@ -132,9 +131,9 @@ class MemorySearchPluginTest {
     @Test
     @DisplayName("单条失效：库里已删则从索引移除")
     void singleInvalidationRemovesDeletedDoc() {
-        when(store.listPublished(TENANT)).thenReturn(List.of(
-                doc(11L, "如何重置密码", "a", null, List.of(), 0),
-                doc(12L, "如何修改手机号", "b", null, List.of(), 0)));
+        when(store.listPublished(TENANT))
+                .thenReturn(List.of(
+                        doc(11L, "如何重置密码", "a", null, List.of(), 0), doc(12L, "如何修改手机号", "b", null, List.of(), 0)));
         plugin.search(request("如何重置密码", 5, null));
 
         when(store.findById(TENANT, 11L)).thenReturn(Optional.empty());
@@ -174,9 +173,17 @@ class MemorySearchPluginTest {
         return new SearchRequest(TENANT, question, topK, 0.3, categoryId, "trace-test");
     }
 
-    private FaqDoc doc(Long id, String question, String answer, Long categoryId,
-                       List<String> synonyms, int weight) {
-        return new FaqDoc(id, TENANT, question, answer, FaqDoc.AnswerType.TEXT, categoryId,
-                List.of(), synonyms, weight, FaqDoc.Status.PUBLISHED);
+    private FaqDoc doc(Long id, String question, String answer, Long categoryId, List<String> synonyms, int weight) {
+        return new FaqDoc(
+                id,
+                TENANT,
+                question,
+                answer,
+                FaqDoc.AnswerType.TEXT,
+                categoryId,
+                List.of(),
+                synonyms,
+                weight,
+                FaqDoc.Status.PUBLISHED);
     }
 }

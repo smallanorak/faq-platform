@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,8 +18,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.List;
 
 /**
  * 租户管理员场景话术接口：开场白、兜底、转人工提示、结束语。
@@ -55,8 +54,7 @@ public class TenantPhraseController {
         return ApiResponse.ok(TenantPhraseService.defaultTemplates());
     }
 
-    @Operation(summary = "一键套用通用模板",
-            description = "只补本租户还没有记录的场景，已有记录（含停用）一律跳过，重复调用幂等")
+    @Operation(summary = "一键套用通用模板", description = "只补本租户还没有记录的场景，已有记录（含停用）一律跳过，重复调用幂等")
     @PostMapping("/templates/apply")
     public ApiResponse<TenantPhraseService.ApplyResult> applyTemplates() {
         return ApiResponse.ok(phraseService.applyTemplates(TenantContext.requireTenantId(), operator()));
@@ -84,8 +82,13 @@ public class TenantPhraseController {
     }
 
     private TenantPhraseService.PhraseCommand command(PhraseRequest request) {
-        return new TenantPhraseService.PhraseCommand(request.scene(), request.title(), request.content(),
-                request.sortNo(), request.enabled(), request.remark());
+        return new TenantPhraseService.PhraseCommand(
+                request.scene(),
+                request.title(),
+                request.content(),
+                request.sortNo(),
+                request.enabled(),
+                request.remark());
     }
 
     /** 操作人取自令牌名（AdminAuthFilter 写入 appId），缺省回落 admin。 */

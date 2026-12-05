@@ -2,7 +2,6 @@ package com.faqplatform.admin.web;
 
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.faq.service.FaqService;
-
 import java.time.Instant;
 import java.util.List;
 
@@ -35,8 +34,16 @@ public record FaqDetail(
 
     static FaqDetail of(FaqDoc doc, FaqService.StatusActors actors) {
         return new FaqDetail(
-                doc.id(), doc.tenantId(), doc.question(), doc.answer(), doc.answerType(),
-                doc.categoryId(), doc.tags(), doc.synonyms(), doc.weight(), doc.status(),
+                doc.id(),
+                doc.tenantId(),
+                doc.question(),
+                doc.answer(),
+                doc.answerType(),
+                doc.categoryId(),
+                doc.tags(),
+                doc.synonyms(),
+                doc.weight(),
+                doc.status(),
                 actors == null ? null : actors.submittedBy(),
                 actors == null ? null : actors.submittedAt(),
                 actors == null ? null : actors.publishedBy(),

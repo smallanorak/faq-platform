@@ -1,19 +1,18 @@
 package com.faqplatform.statistic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import java.sql.Connection;
-import java.sql.Timestamp;
-import java.time.LocalDate;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 趋势与 Top 榜：日期连续性、聚合优先 / 缺聚合回退明细、今天走明细、命中率与 Top 排序。
@@ -54,8 +53,12 @@ class QaStatTrendTest {
     @Test
     void aggregatedRowWinsOverDetail() {
         log(1L, "FAQ", "如何申请账号", 10, yesterday.atTime(9, 0), 100L);
-        jdbcTemplate.update("INSERT INTO qa_stat_daily (tenant_id, stat_date, total, faq_hits) VALUES (?, ?, ?, ?)",
-                1L, java.sql.Date.valueOf(yesterday), 99L, 98L);
+        jdbcTemplate.update(
+                "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, faq_hits) VALUES (?, ?, ?, ?)",
+                1L,
+                java.sql.Date.valueOf(yesterday),
+                99L,
+                98L);
 
         QaStatTrend.DailyPoint point = trend.trend(1L, 2).get(0);
 
@@ -65,8 +68,12 @@ class QaStatTrendTest {
 
     @Test
     void todayAlwaysReadsDetailEvenIfAggregated() {
-        jdbcTemplate.update("INSERT INTO qa_stat_daily (tenant_id, stat_date, total, faq_hits) VALUES (?, ?, ?, ?)",
-                1L, java.sql.Date.valueOf(today), 5L, 5L);
+        jdbcTemplate.update(
+                "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, faq_hits) VALUES (?, ?, ?, ?)",
+                1L,
+                java.sql.Date.valueOf(today),
+                5L,
+                5L);
         log(1L, "FAQ", "今天的问题", 20, today.atTime(8, 0), 10L);
         log(1L, "FALLBACK", "今天没命中", 30, today.atTime(9, 0), 20L);
 
@@ -92,10 +99,18 @@ class QaStatTrendTest {
 
     @Test
     void negativeFeedbackCountedPerDay() {
-        jdbcTemplate.update("INSERT INTO faq_feedback (tenant_id, trace_id, useful, created_at) VALUES (?, ?, ?, ?)",
-                1L, "t1", 0, Timestamp.valueOf(today.atTime(10, 0)));
-        jdbcTemplate.update("INSERT INTO faq_feedback (tenant_id, trace_id, useful, created_at) VALUES (?, ?, ?, ?)",
-                2L, "t2", 0, Timestamp.valueOf(today.atTime(10, 0)));
+        jdbcTemplate.update(
+                "INSERT INTO faq_feedback (tenant_id, trace_id, useful, created_at) VALUES (?, ?, ?, ?)",
+                1L,
+                "t1",
+                0,
+                Timestamp.valueOf(today.atTime(10, 0)));
+        jdbcTemplate.update(
+                "INSERT INTO faq_feedback (tenant_id, trace_id, useful, created_at) VALUES (?, ?, ?, ?)",
+                2L,
+                "t2",
+                0,
+                Timestamp.valueOf(today.atTime(10, 0)));
 
         assertEquals(1L, trend.trend(1L, 1).get(0).negative(), "负反馈按租户隔离");
         assertEquals(0L, trend.trend(3L, 1).get(0).negative());
@@ -119,8 +134,13 @@ class QaStatTrendTest {
 
     @Test
     void topFaqsJoinQuestionText() {
-        jdbcTemplate.update("INSERT INTO faq_item (id, tenant_id, question, question_hash, answer) VALUES (?, ?, ?, ?, ?)",
-                7L, 1L, "报销流程是什么样", "hash7", "答案");
+        jdbcTemplate.update(
+                "INSERT INTO faq_item (id, tenant_id, question, question_hash, answer) VALUES (?, ?, ?, ?, ?)",
+                7L,
+                1L,
+                "报销流程是什么样",
+                "hash7",
+                "答案");
         log(1L, "FAQ", "报销流程是什么样", 10, today.atTime(1, 0), 7L);
         log(1L, "FAQ", "报销流程是什么样", 10, today.atTime(2, 0), 7L);
 
@@ -137,11 +157,17 @@ class QaStatTrendTest {
         assertTrue(trend.trend(1L, 10_000).size() <= 90, "超过 90 天的窗口应被收敛");
     }
 
-    private void log(Long tenantId, String source, String question, int costMs, java.time.LocalDateTime at,
-                     Long hitFaqId) {
-        jdbcTemplate.update("INSERT INTO qa_call_log (tenant_id, trace_id, question, source, cost_ms, hit_faq_id, "
+    private void log(
+            Long tenantId, String source, String question, int costMs, java.time.LocalDateTime at, Long hitFaqId) {
+        jdbcTemplate.update(
+                "INSERT INTO qa_call_log (tenant_id, trace_id, question, source, cost_ms, hit_faq_id, "
                         + "created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                tenantId, "trace-" + System.nanoTime(), question, source, costMs, hitFaqId,
+                tenantId,
+                "trace-" + System.nanoTime(),
+                question,
+                source,
+                costMs,
+                hitFaqId,
                 Timestamp.valueOf(at));
     }
 }

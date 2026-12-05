@@ -2,11 +2,10 @@ package com.faqplatform.faq.repository;
 
 import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.spi.SessionTurnStore;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 基于 JdbcTemplate 的会话轮次存储。
@@ -25,8 +24,8 @@ public class JdbcSessionTurnStore implements SessionTurnStore {
     private static final String SQL_RECENT = "SELECT question, answer FROM qa_session_turn"
             + " WHERE tenant_id = ? AND session_id = ? ORDER BY id DESC LIMIT ?";
 
-    private static final String SQL_MAX_TURN = "SELECT COALESCE(MAX(turn_no), 0) FROM qa_session_turn"
-            + " WHERE tenant_id = ? AND session_id = ?";
+    private static final String SQL_MAX_TURN =
+            "SELECT COALESCE(MAX(turn_no), 0) FROM qa_session_turn" + " WHERE tenant_id = ? AND session_id = ?";
 
     private static final String SQL_INSERT = "INSERT INTO qa_session_turn"
             + " (tenant_id, session_id, turn_no, question, answer, source, trace_id)"
@@ -43,10 +42,13 @@ public class JdbcSessionTurnStore implements SessionTurnStore {
         if (tenantId == null || sessionId == null || sessionId.isBlank() || limit <= 0) {
             return List.of();
         }
-        List<LlmTurn> turns = jdbcTemplate.query(SQL_RECENT,
-                (rs, rowNum) -> new LlmTurn(rs.getString("question"),
-                        truncate(rs.getString("answer"), HISTORY_ANSWER_CHARS)),
-                tenantId, sessionId, limit);
+        List<LlmTurn> turns = jdbcTemplate.query(
+                SQL_RECENT,
+                (rs, rowNum) ->
+                        new LlmTurn(rs.getString("question"), truncate(rs.getString("answer"), HISTORY_ANSWER_CHARS)),
+                tenantId,
+                sessionId,
+                limit);
         if (turns.isEmpty()) {
             return List.of();
         }
@@ -58,14 +60,20 @@ public class JdbcSessionTurnStore implements SessionTurnStore {
 
     @Override
     public void append(Long tenantId, String sessionId, String question, String answer, String source) {
-        if (tenantId == null || sessionId == null || sessionId.isBlank()
-                || question == null || answer == null) {
+        if (tenantId == null || sessionId == null || sessionId.isBlank() || question == null || answer == null) {
             return;
         }
         Integer maxTurn = jdbcTemplate.queryForObject(SQL_MAX_TURN, Integer.class, tenantId, sessionId);
         int turnNo = (maxTurn == null ? 0 : maxTurn) + 1;
-        jdbcTemplate.update(SQL_INSERT, tenantId, sessionId, turnNo,
-                truncate(question, 500), truncate(answer, STORED_ANSWER_CHARS), source, null);
+        jdbcTemplate.update(
+                SQL_INSERT,
+                tenantId,
+                sessionId,
+                turnNo,
+                truncate(question, 500),
+                truncate(answer, STORED_ANSWER_CHARS),
+                source,
+                null);
     }
 
     private static String truncate(String text, int max) {

@@ -1,19 +1,17 @@
 package com.faqplatform.statistic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.sql.Connection;
+import java.sql.Timestamp;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.Timestamp;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
  * 日聚合：写入口径、幂等性，以及概览在「已聚合」与「未聚合」两种数据状态下结果一致。
@@ -46,8 +44,10 @@ class QaStatAggregatorTest {
         log(1L, "FALLBACK", 30, "食堂几点开门", yesterday.atTime(11, 0));
         log(2L, "FAQ", 5, "另一租户", yesterday.atTime(12, 0));
 
-        jdbcTemplate.update("INSERT INTO faq_feedback (tenant_id, trace_id, faq_id, useful, remark, created_at) "
-                + "VALUES (1, 't-1', 1, 0, '没用', ?)", Timestamp.valueOf(yesterday.atTime(13, 0)));
+        jdbcTemplate.update(
+                "INSERT INTO faq_feedback (tenant_id, trace_id, faq_id, useful, remark, created_at) "
+                        + "VALUES (1, 't-1', 1, 0, '没用', ?)",
+                Timestamp.valueOf(yesterday.atTime(13, 0)));
 
         int tenants = aggregator.aggregate(yesterday);
 
@@ -68,8 +68,9 @@ class QaStatAggregatorTest {
         aggregator.aggregate(yesterday);
         aggregator.aggregate(yesterday);
 
-        assertEquals(1, jdbcTemplate.queryForObject(
-                "SELECT COUNT(1) FROM qa_stat_daily WHERE tenant_id = 1", Integer.class));
+        assertEquals(
+                1,
+                jdbcTemplate.queryForObject("SELECT COUNT(1) FROM qa_stat_daily WHERE tenant_id = 1", Integer.class));
         assertEquals(1L, countOf(1L, "total"), "重复聚合不得累加");
     }
 
@@ -88,8 +89,7 @@ class QaStatAggregatorTest {
         assertEquals(after.summary().total(), before.summary().total(), "聚合前后总数必须一致");
         assertEquals(after.summary().faqHits(), before.summary().faqHits());
         assertEquals(after.summary().rejected(), before.summary().rejected());
-        assertEquals(after.hitRate(), before.hitRate(),
-                "命中率分子分母都来自同一口径，聚合不应改变结果");
+        assertEquals(after.hitRate(), before.hitRate(), "命中率分子分母都来自同一口径，聚合不应改变结果");
     }
 
     @Test
@@ -163,10 +163,16 @@ class QaStatAggregatorTest {
     }
 
     private void log(long tenantId, String source, int costMs, String question, LocalDateTime at) {
-        jdbcTemplate.update("INSERT INTO qa_call_log "
+        jdbcTemplate.update(
+                "INSERT INTO qa_call_log "
                         + "(tenant_id, app_id, trace_id, question, source, top_score, cost_ms, created_at) "
                         + "VALUES (?, 'demo-app', ?, ?, ?, 0, ?, ?)",
-                tenantId, "trace-" + System.nanoTime(), question, source, costMs, Timestamp.valueOf(at));
+                tenantId,
+                "trace-" + System.nanoTime(),
+                question,
+                source,
+                costMs,
+                Timestamp.valueOf(at));
     }
 
     private long countOf(long tenantId, String column) {

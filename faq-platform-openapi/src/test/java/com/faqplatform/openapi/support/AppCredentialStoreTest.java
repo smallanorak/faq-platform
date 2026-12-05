@@ -1,19 +1,5 @@
 package com.faqplatform.openapi.support;
 
-import com.faqplatform.core.crypto.SecretCipher;
-import com.faqplatform.openapi.config.OpenApiProperties;
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-
-import java.sql.Timestamp;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -22,6 +8,19 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import com.faqplatform.core.crypto.SecretCipher;
+import com.faqplatform.openapi.config.OpenApiProperties;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 凭据解析：表优先、配置兜底、停用不回退、缓存与失效。
@@ -36,8 +35,14 @@ class AppCredentialStoreTest {
 
     private final OpenApiProperties properties = new OpenApiProperties(
             List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L, 0)),
-            300, Duration.ofMinutes(5), 20, "memory",
-            "X-App-Id", "X-Timestamp", "X-Nonce", "X-Signature");
+            300,
+            Duration.ofMinutes(5),
+            20,
+            "memory",
+            "X-App-Id",
+            "X-Timestamp",
+            "X-Nonce",
+            "X-Signature");
 
     @Test
     void databaseCredentialWins() {
@@ -58,8 +63,7 @@ class AppCredentialStoreTest {
         when(jdbc.queryForList(anyString(), eq("config-app"))).thenReturn(List.of(disabled));
         AppCredentialStore store = store(cipher);
 
-        assertTrue(store.resolve("config-app").isEmpty(),
-                "表里明确停用后，不能被配置文件里的同名 appId 复活");
+        assertTrue(store.resolve("config-app").isEmpty(), "表里明确停用后，不能被配置文件里的同名 appId 复活");
     }
 
     @Test
@@ -146,12 +150,12 @@ class AppCredentialStoreTest {
         row.put("expires_at", LocalDateTime.now().minusMinutes(1));
         when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
 
-        assertTrue(store(cipher).resolve("db-app").isEmpty(),
-                "真实 MySQL 驱动返回 LocalDateTime 时也必须判定过期");
+        assertTrue(store(cipher).resolve("db-app").isEmpty(), "真实 MySQL 驱动返回 LocalDateTime 时也必须判定过期");
     }
 
     private AppCredentialStore store(SecretCipher cipherOrNull) {
-        return new AppCredentialStore(jdbc, properties, cipherOrNull, Duration.ofMinutes(1).toMillis());
+        return new AppCredentialStore(
+                jdbc, properties, cipherOrNull, Duration.ofMinutes(1).toMillis());
     }
 
     private Map<String, Object> row(Long tenantId, String plainSecret, String cipherText, String status) {

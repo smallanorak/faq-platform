@@ -1,9 +1,8 @@
 package com.faqplatform.openapi.support;
 
+import java.util.List;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
-
-import java.util.List;
 
 /**
  * 基于 Redis 的固定窗口限流：key 带秒级窗口，INCR + 首次 PEXPIRE 原子完成。
@@ -34,8 +33,7 @@ public class RedisTenantRateLimiter implements TenantRateLimiter {
             return true;
         }
         String windowKey = KEY_PREFIX + key + ":" + (System.currentTimeMillis() / 1000);
-        Long count = redisTemplate.execute(INCR_SCRIPT, List.of(windowKey),
-                String.valueOf(WINDOW_MILLIS));
+        Long count = redisTemplate.execute(INCR_SCRIPT, List.of(windowKey), String.valueOf(WINDOW_MILLIS));
         if (count == null) {
             // 脚本执行异常（连接断开等）：限流失效时按拒绝处理，避免打穿后端
             return false;

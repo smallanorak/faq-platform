@@ -9,12 +9,11 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.util.Locale;
 import org.slf4j.MDC;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import java.io.IOException;
-import java.util.Locale;
 
 /**
  * 通用租户上下文过滤器（order=0）。
@@ -52,8 +51,8 @@ public class TenantContextFilter extends OncePerRequestFilter {
                     String appId = trimToNull(request.getHeader(properties.appHeader()));
                     String traceId = resolveTraceId(request.getHeader(properties.traceHeader()));
                     Locale locale = request.getLocale();
-                    TenantContext.set(new TenantInfo(tenantId, appId, traceId,
-                            locale == null ? "zh-CN" : locale.toLanguageTag()));
+                    TenantContext.set(new TenantInfo(
+                            tenantId, appId, traceId, locale == null ? "zh-CN" : locale.toLanguageTag()));
                     MDC.put(TRACE_KEY, traceId);
                     created = true;
                 }

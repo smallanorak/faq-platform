@@ -1,13 +1,12 @@
 package com.faqplatform.statistic;
 
 import com.faqplatform.core.web.Limits;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 问答概览统计。
@@ -52,8 +51,8 @@ public class QaStatOverview {
             + "WHERE tenant_id = ? AND created_at >= ? AND source = 'FALLBACK' AND question IS NOT NULL "
             + "GROUP BY question ORDER BY cnt DESC LIMIT ?";
 
-    private static final String SQL_NEGATIVE = "SELECT COUNT(1) FROM faq_feedback "
-            + "WHERE tenant_id = ? AND created_at >= ? AND useful = 0";
+    private static final String SQL_NEGATIVE =
+            "SELECT COUNT(1) FROM faq_feedback " + "WHERE tenant_id = ? AND created_at >= ? AND useful = 0";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -77,59 +76,73 @@ public class QaStatOverview {
                     : fromDetail(tenantId, start.atStartOfDay(), today.atStartOfDay());
         }
         // 今天永远走明细：聚合最多滞后一个调度周期
-        totals = totals.plus(fromDetail(tenantId, today.atStartOfDay(), today.plusDays(1).atStartOfDay()));
+        totals = totals.plus(
+                fromDetail(tenantId, today.atStartOfDay(), today.plusDays(1).atStartOfDay()));
 
-        List<MissedQuestion> missed = jdbcTemplate.query(SQL_MISSED,
+        List<MissedQuestion> missed = jdbcTemplate.query(
+                SQL_MISSED,
                 (rs, rowNum) -> new MissedQuestion(rs.getString("question"), rs.getLong("cnt")),
-                tenantId, windowStart, 10);
+                tenantId,
+                windowStart,
+                10);
 
         Long negative = jdbcTemplate.queryForObject(SQL_NEGATIVE, Long.class, tenantId, windowStart);
 
         long effective = Math.max(totals.total - totals.rejected, 0);
         double hitRate = effective == 0 ? 0D : round(totals.faqHits * 1D / effective);
-        Summary summary = new Summary(totals.total, totals.faqHits, totals.fallbacks,
-                totals.generated, totals.rejected, totals.avgCost());
+        Summary summary = new Summary(
+                totals.total, totals.faqHits, totals.fallbacks, totals.generated, totals.rejected, totals.avgCost());
         return new Overview(safeDays, summary, hitRate, missed, negative == null ? 0 : negative);
     }
 
     private long missingDays(Long tenantId, LocalDate start, LocalDate end) {
         Timestamp from = Timestamp.valueOf(start.atStartOfDay());
         Timestamp to = Timestamp.valueOf(end.plusDays(1).atStartOfDay());
-        Long missing = jdbcTemplate.queryForObject(SQL_DAILY_MISSING, Long.class,
-                tenantId, from, to, tenantId, from, to, tenantId);
+        Long missing = jdbcTemplate.queryForObject(
+                SQL_DAILY_MISSING, Long.class, tenantId, from, to, tenantId, from, to, tenantId);
         return missing == null ? 0 : missing;
     }
 
     private Totals fromDaily(Long tenantId, LocalDate start, LocalDate end) {
-        return jdbcTemplate.query(SQL_DAILY_SUM, rs -> {
-            Totals totals = new Totals();
-            if (!rs.next()) {
-                return totals;
-            }
-            totals.total = rs.getLong("total");
-            totals.faqHits = rs.getLong("faq_hits");
-            totals.fallbacks = rs.getLong("fallbacks");
-            totals.generated = rs.getLong("generated_count");
-            totals.rejected = rs.getLong("rejected");
-            totals.costSum = rs.getLong("cost_sum");
-            return totals;
-        }, tenantId, Date.valueOf(start), Date.valueOf(end));
+        return jdbcTemplate.query(
+                SQL_DAILY_SUM,
+                rs -> {
+                    Totals totals = new Totals();
+                    if (!rs.next()) {
+                        return totals;
+                    }
+                    totals.total = rs.getLong("total");
+                    totals.faqHits = rs.getLong("faq_hits");
+                    totals.fallbacks = rs.getLong("fallbacks");
+                    totals.generated = rs.getLong("generated_count");
+                    totals.rejected = rs.getLong("rejected");
+                    totals.costSum = rs.getLong("cost_sum");
+                    return totals;
+                },
+                tenantId,
+                Date.valueOf(start),
+                Date.valueOf(end));
     }
 
     private Totals fromDetail(Long tenantId, LocalDateTime from, LocalDateTime to) {
-        return jdbcTemplate.query(SQL_SUMMARY, rs -> {
-            Totals totals = new Totals();
-            if (!rs.next()) {
-                return totals;
-            }
-            totals.total = rs.getLong("total");
-            totals.faqHits = rs.getLong("faq_hits");
-            totals.fallbacks = rs.getLong("fallbacks");
-            totals.generated = rs.getLong("generated_count");
-            totals.rejected = rs.getLong("rejected");
-            totals.costSum = rs.getLong("cost_sum");
-            return totals;
-        }, tenantId, Timestamp.valueOf(from), Timestamp.valueOf(to));
+        return jdbcTemplate.query(
+                SQL_SUMMARY,
+                rs -> {
+                    Totals totals = new Totals();
+                    if (!rs.next()) {
+                        return totals;
+                    }
+                    totals.total = rs.getLong("total");
+                    totals.faqHits = rs.getLong("faq_hits");
+                    totals.fallbacks = rs.getLong("fallbacks");
+                    totals.generated = rs.getLong("generated_count");
+                    totals.rejected = rs.getLong("rejected");
+                    totals.costSum = rs.getLong("cost_sum");
+                    return totals;
+                },
+                tenantId,
+                Timestamp.valueOf(from),
+                Timestamp.valueOf(to));
     }
 
     private double round(double value) {
@@ -168,12 +181,10 @@ public class QaStatOverview {
     }
 
     /** 窗口内的总量明细，avgCostMs 由 costSum/total 得出。 */
-    public record Summary(long total, long faqHits, long fallbacks, long generated, long rejected, double avgCostMs) {
-    }
+    public record Summary(long total, long faqHits, long fallbacks, long generated, long rejected, double avgCostMs) {}
 
     /** 未命中问题及出现次数。 */
-    public record MissedQuestion(String question, long count) {
-    }
+    public record MissedQuestion(String question, long count) {}
 
     /**
      * @param days          统计窗口天数
@@ -182,7 +193,6 @@ public class QaStatOverview {
      * @param topMissed     未命中最多的问题
      * @param negativeCount 负反馈数
      */
-    public record Overview(int days, Summary summary, double hitRate,
-                           List<MissedQuestion> topMissed, long negativeCount) {
-    }
+    public record Overview(
+            int days, Summary summary, double hitRate, List<MissedQuestion> topMissed, long negativeCount) {}
 }

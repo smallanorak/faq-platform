@@ -19,8 +19,7 @@ public class AdminUiConfig {
     @Bean
     public FilterRegistrationBean<AdminUiGateFilter> adminUiGateFilter(
             @Value("${faq.admin-ui.enabled:true}") boolean enabled) {
-        FilterRegistrationBean<AdminUiGateFilter> bean =
-                new FilterRegistrationBean<>(new AdminUiGateFilter(enabled));
+        FilterRegistrationBean<AdminUiGateFilter> bean = new FilterRegistrationBean<>(new AdminUiGateFilter(enabled));
         bean.addUrlPatterns("/admin.html");
         bean.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return bean;

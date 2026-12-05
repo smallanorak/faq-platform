@@ -2,15 +2,14 @@ package com.faqplatform.openapi.support;
 
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.openapi.config.OpenApiProperties;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 应用凭据解析：表优先、配置文件兜底，带进程内 TTL 缓存。
@@ -27,8 +26,9 @@ public class AppCredentialStore implements AppCredentialResolver {
 
     private static final Logger log = LoggerFactory.getLogger(AppCredentialStore.class);
 
-    private static final String SQL_FIND = "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at "
-            + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
+    private static final String SQL_FIND =
+            "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at "
+                    + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
 
     private final JdbcTemplate jdbc;
 
@@ -44,8 +44,8 @@ public class AppCredentialStore implements AppCredentialResolver {
     /** 明文密钥只告警一次，避免每次请求刷日志。 */
     private final Set<String> plaintextWarned = ConcurrentHashMap.newKeySet();
 
-    public AppCredentialStore(JdbcTemplate jdbc, OpenApiProperties properties,
-                              SecretCipher cipher, long cacheTtlMillis) {
+    public AppCredentialStore(
+            JdbcTemplate jdbc, OpenApiProperties properties, SecretCipher cipher, long cacheTtlMillis) {
         this.jdbc = jdbc;
         this.properties = properties;
         this.cipher = cipher;
@@ -67,8 +67,9 @@ public class AppCredentialStore implements AppCredentialResolver {
         DbResult result = loadFromDb(key);
         switch (result.status()) {
             case OK -> {
-                cache.put(key, new CacheEntry(Optional.of(result.credential()),
-                        cacheExpireAt(now, result.expiresAtMillis())));
+                cache.put(
+                        key,
+                        new CacheEntry(Optional.of(result.credential()), cacheExpireAt(now, result.expiresAtMillis())));
                 return Optional.of(result.credential());
             }
             case DISABLED -> {
@@ -129,8 +130,10 @@ public class AppCredentialStore implements AppCredentialResolver {
             log.info("tenant_app.app_id={} 的凭据已过期，视为不可用", appId);
             return DbResult.disabled();
         }
-        return DbResult.ok(new OpenApiProperties.AppCredential(appId, secret, tenantIdNumber.longValue(),
-                toInt(row.get("max_qps"))), expiresAtMillis);
+        return DbResult.ok(
+                new OpenApiProperties.AppCredential(
+                        appId, secret, tenantIdNumber.longValue(), toInt(row.get("max_qps"))),
+                expiresAtMillis);
     }
 
     /**
@@ -148,7 +151,10 @@ public class AppCredentialStore implements AppCredentialResolver {
             return timestamp.toInstant().toEpochMilli();
         }
         if (value instanceof java.time.LocalDateTime localDateTime) {
-            return localDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+            return localDateTime
+                    .atZone(java.time.ZoneId.systemDefault())
+                    .toInstant()
+                    .toEpochMilli();
         }
         if (value instanceof java.util.Date date) {
             return date.toInstant().toEpochMilli();
@@ -170,8 +176,7 @@ public class AppCredentialStore implements AppCredentialResolver {
         String storedCipher = cipherValue == null ? null : cipherValue.toString();
         if (SecretCipher.isCipher(storedCipher)) {
             if (cipher == null) {
-                log.error("tenant_app.app_id={} 存的是密文，但未配置 FAQ_APP_SECRET_KEY，无法解密；"
-                        + "该应用在补齐主密钥前不可用", appId);
+                log.error("tenant_app.app_id={} 存的是密文，但未配置 FAQ_APP_SECRET_KEY，无法解密；" + "该应用在补齐主密钥前不可用", appId);
                 return null;
             }
             try {
@@ -188,14 +193,15 @@ public class AppCredentialStore implements AppCredentialResolver {
             return null;
         }
         if (plaintextWarned.add(appId)) {
-            log.warn("tenant_app.app_id={} 仍在使用明文密钥，请通过平台端 PUT /api/v1/platform/app/{} 轮换一次以转成密文",
-                    appId, appId);
+            log.warn("tenant_app.app_id={} 仍在使用明文密钥，请通过平台端 PUT /api/v1/platform/app/{} 轮换一次以转成密文", appId, appId);
         }
         return plain;
     }
 
     private enum Status {
-        OK, DISABLED, MISS
+        OK,
+        DISABLED,
+        MISS
     }
 
     /**
@@ -222,6 +228,5 @@ public class AppCredentialStore implements AppCredentialResolver {
      * @param credential 命中时为凭据，停用/不可用时为 empty
      * @param expireAt   过期时间戳（毫秒）
      */
-    private record CacheEntry(Optional<OpenApiProperties.AppCredential> credential, long expireAt) {
-    }
+    private record CacheEntry(Optional<OpenApiProperties.AppCredential> credential, long expireAt) {}
 }

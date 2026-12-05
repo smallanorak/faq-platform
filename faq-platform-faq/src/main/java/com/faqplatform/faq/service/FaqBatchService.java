@@ -5,13 +5,12 @@ import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
-
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * FAQ 批量操作：批量状态流转与批量打标签。
@@ -59,8 +58,11 @@ public class FaqBatchService {
                 errors.add(new ItemError(id, "内部错误：" + ex.getClass().getSimpleName()));
             }
         }
-        audit(tenantId, AuditAction.FAQ_BATCH_STATUS, "target=" + target + ",requested=" + targets.size()
-                + ",ok=" + ok + ",failed=" + errors.size(), operator);
+        audit(
+                tenantId,
+                AuditAction.FAQ_BATCH_STATUS,
+                "target=" + target + ",requested=" + targets.size() + ",ok=" + ok + ",failed=" + errors.size(),
+                operator);
         return new BatchResult(targets.size(), ok, errors);
     }
 
@@ -93,8 +95,12 @@ public class FaqBatchService {
                 errors.add(new ItemError(id, "内部错误：" + ex.getClass().getSimpleName()));
             }
         }
-        audit(tenantId, AuditAction.FAQ_BATCH_TAG, "mode=" + mode + ",tags=" + String.join(",", diff)
-                + ",requested=" + targets.size() + ",ok=" + ok + ",failed=" + errors.size(), operator);
+        audit(
+                tenantId,
+                AuditAction.FAQ_BATCH_TAG,
+                "mode=" + mode + ",tags=" + String.join(",", diff) + ",requested=" + targets.size() + ",ok=" + ok
+                        + ",failed=" + errors.size(),
+                operator);
         return new BatchResult(targets.size(), ok, errors);
     }
 
@@ -132,8 +138,8 @@ public class FaqBatchService {
     }
 
     private void audit(Long tenantId, AuditAction action, String detail, String operator) {
-        eventPublisher.publishEvent(new FaqAuditEvent(tenantId, action.name(), "faq:batch", detail,
-                operator == null ? "admin" : operator));
+        eventPublisher.publishEvent(
+                new FaqAuditEvent(tenantId, action.name(), "faq:batch", detail, operator == null ? "admin" : operator));
     }
 
     /** 打标签模式。 */
@@ -151,13 +157,11 @@ public class FaqBatchService {
      * @param succeeded 成功条数
      * @param failed    失败明细；为空表示全部成功
      */
-    public record BatchResult(int total, int succeeded, List<ItemError> failed) {
-    }
+    public record BatchResult(int total, int succeeded, List<ItemError> failed) {}
 
     /**
      * @param id      FAQ 主键
      * @param message 失败原因（可直接展示给运营）
      */
-    public record ItemError(Long id, String message) {
-    }
+    public record ItemError(Long id, String message) {}
 }

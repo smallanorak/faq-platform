@@ -6,14 +6,13 @@ import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.repository.FaqStore;
 import com.faqplatform.core.spi.SearchIndexInvalidator;
 import com.faqplatform.core.spi.SearchPlugin;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Lite 模式内存召回插件。
@@ -52,8 +51,12 @@ public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator 
                 .filter(item -> item.score() >= minScore)
                 .sorted((left, right) -> Double.compare(right.score(), left.score()))
                 .limit(request.topK())
-                .map(item -> new FaqHit(item.entry().faqId(), item.entry().question(), item.entry().answer(),
-                        round(item.score()), item.entry().synonym() ? "synonym" : "question"))
+                .map(item -> new FaqHit(
+                        item.entry().faqId(),
+                        item.entry().question(),
+                        item.entry().answer(),
+                        round(item.score()),
+                        item.entry().synonym() ? "synonym" : "question"))
                 .toList();
     }
 
@@ -64,8 +67,7 @@ public class MemorySearchPlugin implements SearchPlugin, SearchIndexInvalidator 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
     public void onFaqChanged(FaqChangedEvent event) {
         invalidate(event.tenantId(), event.faqId());
-        log.debug("[tenant={}] FAQ 变更，内存索引已更新：faqId={} type={}",
-                event.tenantId(), event.faqId(), event.type());
+        log.debug("[tenant={}] FAQ 变更，内存索引已更新：faqId={} type={}", event.tenantId(), event.faqId(), event.type());
     }
 
     @Override

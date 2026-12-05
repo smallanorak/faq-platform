@@ -3,14 +3,13 @@ package com.faqplatform.statistic;
 import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.web.Limits;
 import com.faqplatform.core.web.PageResult;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
 /**
  * 审计日志查询。
@@ -86,14 +85,15 @@ public class AuditLogQuery {
             params.add(Timestamp.valueOf(actual.to().plusDays(1).atStartOfDay()));
         }
 
-        Long total = jdbcTemplate.queryForObject("SELECT COUNT(1) FROM audit_log" + where,
-                Long.class, params.toArray());
+        Long total =
+                jdbcTemplate.queryForObject("SELECT COUNT(1) FROM audit_log" + where, Long.class, params.toArray());
         List<Object> pageParams = new ArrayList<>(params);
         pageParams.add(safeSize);
         pageParams.add((safePage - 1) * safeSize);
         List<AuditEntry> records = jdbcTemplate.query(
                 "SELECT " + COLUMNS + " FROM audit_log" + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
-                ROW_MAPPER, pageParams.toArray());
+                ROW_MAPPER,
+                pageParams.toArray());
         return PageResult.of(total == null ? 0 : total, safePage, safeSize, records);
     }
 
@@ -106,8 +106,13 @@ public class AuditLogQuery {
         Timestamp createdAt = rs.getTimestamp("created_at");
         long tenantId = rs.getLong("tenant_id");
         Long tenant = rs.wasNull() ? null : tenantId;
-        return new AuditEntry(rs.getLong("id"), tenant, rs.getString("action"), rs.getString("target"),
-                rs.getString("detail"), rs.getString("operator"),
+        return new AuditEntry(
+                rs.getLong("id"),
+                tenant,
+                rs.getString("action"),
+                rs.getString("target"),
+                rs.getString("detail"),
+                rs.getString("operator"),
                 createdAt == null ? null : createdAt.toInstant());
     };
 
@@ -120,20 +125,18 @@ public class AuditLogQuery {
      * @param from     起始日期（含）
      * @param to       结束日期（含）
      */
-    public record AuditFilter(Long tenantId, String action, String operator, LocalDate from, LocalDate to) {
-    }
+    public record AuditFilter(Long tenantId, String action, String operator, LocalDate from, LocalDate to) {}
 
     /**
      * 一条审计记录，action 取值见 AuditAction。
      *
      * @param tenantId 租户；平台级操作为 null
      */
-    public record AuditEntry(Long id, Long tenantId, String action, String target, String detail,
-                             String operator, Instant createdAt) {
+    public record AuditEntry(
+            Long id, Long tenantId, String action, String target, String detail, String operator, Instant createdAt) {
 
         /** 兼容旧调用（不关心租户号的场景）。 */
-        public AuditEntry(Long id, String action, String target, String detail, String operator,
-                          Instant createdAt) {
+        public AuditEntry(Long id, String action, String target, String detail, String operator, Instant createdAt) {
             this(id, null, action, target, detail, operator, createdAt);
         }
     }

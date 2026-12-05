@@ -10,10 +10,4 @@ package com.faqplatform.core.event;
  * @param detail   详情（已脱敏的摘要）
  * @param operator 操作人标识，当前管理端为令牌角色或租户编码
  */
-public record FaqAuditEvent(
-        Long tenantId,
-        String action,
-        String target,
-        String detail,
-        String operator) {
-}
+public record FaqAuditEvent(Long tenantId, String action, String target, String detail, String operator) {}

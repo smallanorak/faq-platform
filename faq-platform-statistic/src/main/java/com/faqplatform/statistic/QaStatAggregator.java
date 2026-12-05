@@ -1,10 +1,5 @@
 package com.faqplatform.statistic;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
-import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.sql.Date;
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -12,6 +7,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 问答统计日聚合。
@@ -69,23 +68,39 @@ public class QaStatAggregator {
         Timestamp from = Timestamp.valueOf(date.atStartOfDay());
         Timestamp to = Timestamp.valueOf(date.plusDays(1).atStartOfDay());
         boolean singleTenant = tenantId != null;
-        Object[] args = singleTenant ? new Object[]{from, to, tenantId} : new Object[]{from, to};
+        Object[] args = singleTenant ? new Object[] {from, to, tenantId} : new Object[] {from, to};
         String callSql = String.format(SQL_CALL_STAT, singleTenant ? TENANT_FILTER : "");
         String feedbackSql = String.format(SQL_FEEDBACK_STAT, singleTenant ? TENANT_FILTER : "");
 
         Map<Long, Row> rows = new HashMap<>();
-        jdbcTemplate.query(callSql, rs -> {
-            long rowTenantId = rs.getLong("tenant_id");
-            rows.put(rowTenantId, new Row(rowTenantId,
-                    rs.getLong("total"), rs.getLong("faq_hits"), rs.getLong("fallbacks"),
-                    rs.getLong("generated_count"), rs.getLong("rejected"), rs.getLong("cost_sum"), 0));
-        }, args);
-        jdbcTemplate.query(feedbackSql, rs -> {
-            long rowTenantId = rs.getLong("tenant_id");
-            long negative = rs.getLong("negative_count");
-            rows.merge(rowTenantId, new Row(rowTenantId, 0, 0, 0, 0, 0, 0, negative),
-                    (left, right) -> left.withNegative(right.negative()));
-        }, args);
+        jdbcTemplate.query(
+                callSql,
+                rs -> {
+                    long rowTenantId = rs.getLong("tenant_id");
+                    rows.put(
+                            rowTenantId,
+                            new Row(
+                                    rowTenantId,
+                                    rs.getLong("total"),
+                                    rs.getLong("faq_hits"),
+                                    rs.getLong("fallbacks"),
+                                    rs.getLong("generated_count"),
+                                    rs.getLong("rejected"),
+                                    rs.getLong("cost_sum"),
+                                    0));
+                },
+                args);
+        jdbcTemplate.query(
+                feedbackSql,
+                rs -> {
+                    long rowTenantId = rs.getLong("tenant_id");
+                    long negative = rs.getLong("negative_count");
+                    rows.merge(
+                            rowTenantId,
+                            new Row(rowTenantId, 0, 0, 0, 0, 0, 0, negative),
+                            (left, right) -> left.withNegative(right.negative()));
+                },
+                args);
         if (rows.isEmpty()) {
             return 0;
         }
@@ -102,21 +117,47 @@ public class QaStatAggregator {
     }
 
     private boolean upsert(Row row, Date statDate) {
-        int updated = jdbcTemplate.update(SQL_UPDATE, row.total(), row.faqHits(), row.fallbacks(),
-                row.generated(), row.rejected(), row.costSum(), row.negative(),
-                row.tenantId(), statDate);
+        int updated = jdbcTemplate.update(
+                SQL_UPDATE,
+                row.total(),
+                row.faqHits(),
+                row.fallbacks(),
+                row.generated(),
+                row.rejected(),
+                row.costSum(),
+                row.negative(),
+                row.tenantId(),
+                statDate);
         if (updated > 0) {
             return true;
         }
         try {
-            jdbcTemplate.update(SQL_INSERT, row.tenantId(), statDate, row.total(), row.faqHits(),
-                    row.fallbacks(), row.generated(), row.rejected(), row.costSum(), row.negative());
+            jdbcTemplate.update(
+                    SQL_INSERT,
+                    row.tenantId(),
+                    statDate,
+                    row.total(),
+                    row.faqHits(),
+                    row.fallbacks(),
+                    row.generated(),
+                    row.rejected(),
+                    row.costSum(),
+                    row.negative());
             return true;
         } catch (DuplicateKeyException ex) {
             // 并发下两个实例同时 INSERT：后到的回退为 UPDATE
-            return jdbcTemplate.update(SQL_UPDATE, row.total(), row.faqHits(), row.fallbacks(),
-                    row.generated(), row.rejected(), row.costSum(), row.negative(),
-                    row.tenantId(), statDate) > 0;
+            return jdbcTemplate.update(
+                            SQL_UPDATE,
+                            row.total(),
+                            row.faqHits(),
+                            row.fallbacks(),
+                            row.generated(),
+                            row.rejected(),
+                            row.costSum(),
+                            row.negative(),
+                            row.tenantId(),
+                            statDate)
+                    > 0;
         }
     }
 
@@ -130,8 +171,15 @@ public class QaStatAggregator {
      * @param costSum   耗时合计
      * @param negative  负反馈数
      */
-    private record Row(long tenantId, long total, long faqHits, long fallbacks, long generated,
-                       long rejected, long costSum, long negative) {
+    private record Row(
+            long tenantId,
+            long total,
+            long faqHits,
+            long fallbacks,
+            long generated,
+            long rejected,
+            long costSum,
+            long negative) {
 
         Row withNegative(long value) {
             return new Row(tenantId, total, faqHits, fallbacks, generated, rejected, costSum, value);

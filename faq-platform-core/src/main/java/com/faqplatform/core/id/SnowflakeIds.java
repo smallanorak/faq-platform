@@ -16,8 +16,7 @@ public final class SnowflakeIds {
     private static final SnowflakeIdGenerator GENERATOR =
             new SnowflakeIdGenerator(SnowflakeIdGenerator.nodeIdOf(INSTANCE_ID));
 
-    private SnowflakeIds() {
-    }
+    private SnowflakeIds() {}
 
     public static long next() {
         return GENERATOR.nextId();

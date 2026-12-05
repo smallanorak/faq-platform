@@ -40,8 +40,7 @@ public class LlmSettingsController {
         this.storeProvider = storeProvider;
     }
 
-    @Operation(summary = "查询当前租户的系统提示词",
-            description = "systemPrompt 为 null 表示未配置，生成时使用插件默认提示词")
+    @Operation(summary = "查询当前租户的系统提示词", description = "systemPrompt 为 null 表示未配置，生成时使用插件默认提示词")
     @GetMapping
     public ApiResponse<LlmSettings> get() {
         SystemPromptStore store = storeProvider.getIfAvailable();
@@ -49,8 +48,7 @@ public class LlmSettingsController {
         return ApiResponse.ok(new LlmSettings(prompt, MAX_PROMPT_LENGTH, store != null));
     }
 
-    @Operation(summary = "设置当前租户的系统提示词",
-            description = "传空串或 null 表示清除，回落插件默认值；本机立即生效，多实例最迟一个缓存周期")
+    @Operation(summary = "设置当前租户的系统提示词", description = "传空串或 null 表示清除，回落插件默认值；本机立即生效，多实例最迟一个缓存周期")
     @PutMapping
     public ApiResponse<LlmSettings> update(@Valid @RequestBody UpdateRequest request) {
         SystemPromptStore store = storeProvider.getIfAvailable();
@@ -67,13 +65,10 @@ public class LlmSettingsController {
      * @param maxLength    允许的最大长度
      * @param available    当前部署是否具备存储（Lite 形态为 false）
      */
-    public record LlmSettings(String systemPrompt, int maxLength, boolean available) {
-    }
+    public record LlmSettings(String systemPrompt, int maxLength, boolean available) {}
 
     /**
      * @param systemPrompt 新的提示词，空白表示清除
      */
-    public record UpdateRequest(@Size(max = MAX_PROMPT_LENGTH, message = "系统提示词不能超过 1000 字")
-                                String systemPrompt) {
-    }
+    public record UpdateRequest(@Size(max = MAX_PROMPT_LENGTH, message = "系统提示词不能超过 1000 字") String systemPrompt) {}
 }

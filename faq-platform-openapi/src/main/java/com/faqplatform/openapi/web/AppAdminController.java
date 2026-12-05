@@ -11,6 +11,8 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
+import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,9 +21,6 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.time.Instant;
-import java.util.List;
 
 /**
  * 平台端接入应用治理（{@code X-Platform-Token}）：签发、轮换、启停、删除外部系统的调用凭据。
@@ -48,26 +47,37 @@ public class AppAdminController {
         return ApiResponse.ok(appCredentialService.list());
     }
 
-    @Operation(summary = "签发接入凭据",
-            description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间")
+    @Operation(summary = "签发接入凭据", description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间")
     @PostMapping
     public ApiResponse<AppCredentialService.AppView> create(@Valid @RequestBody CreateRequest request) {
-        return ApiResponse.ok(appCredentialService.create(new AppCredentialService.CreateCommand(
-                        request.appId(), request.tenantId(), request.name(), request.secret(),
+        return ApiResponse.ok(appCredentialService.create(
+                new AppCredentialService.CreateCommand(
+                        request.appId(),
+                        request.tenantId(),
+                        request.name(),
+                        request.secret(),
                         request.enabled() == null || request.enabled(),
-                        request.maxQps(), request.expiresAt()),
+                        request.maxQps(),
+                        request.expiresAt()),
                 operator()));
     }
 
-    @Operation(summary = "修改应用或轮换密钥",
+    @Operation(
+            summary = "修改应用或轮换密钥",
             description = "appSecret 非空即轮换；appId 不可改；maxQps 传 0 取消应用级覆盖；clearExpiresAt=true 清空过期时间")
     @PutMapping("/{appId}")
-    public ApiResponse<AppCredentialService.AppView> update(@PathVariable String appId,
-                                                            @Valid @RequestBody UpdateRequest request) {
-        return ApiResponse.ok(appCredentialService.update(appId,
-                new AppCredentialService.UpdateCommand(request.tenantId(), request.name(),
-                        request.enabled(), request.secret(),
-                        request.maxQps(), request.expiresAt(), request.clearExpiresAt()),
+    public ApiResponse<AppCredentialService.AppView> update(
+            @PathVariable String appId, @Valid @RequestBody UpdateRequest request) {
+        return ApiResponse.ok(appCredentialService.update(
+                appId,
+                new AppCredentialService.UpdateCommand(
+                        request.tenantId(),
+                        request.name(),
+                        request.enabled(),
+                        request.secret(),
+                        request.maxQps(),
+                        request.expiresAt(),
+                        request.clearExpiresAt()),
                 operator()));
     }
 
@@ -101,9 +111,14 @@ public class AppAdminController {
      * @param maxQps    应用级 QPS 上限，0 或不传表示跟随租户配额
      * @param expiresAt 凭据过期时间（ISO-8601），不传表示永不过期
      */
-    public record CreateRequest(@NotBlank String appId, @NotNull Long tenantId, String name,
-                                @NotBlank @Size(min = 16) String secret, Boolean enabled,
-                                Integer maxQps, Instant expiresAt) {
+    public record CreateRequest(
+            @NotBlank String appId,
+            @NotNull Long tenantId,
+            String name,
+            @NotBlank @Size(min = 16) String secret,
+            Boolean enabled,
+            Integer maxQps,
+            Instant expiresAt) {
 
         /** 不带配额与过期时间的简写。 */
         public CreateRequest(String appId, Long tenantId, String name, String secret, Boolean enabled) {
@@ -120,8 +135,14 @@ public class AppAdminController {
      * @param expiresAt      新过期时间，null 不改
      * @param clearExpiresAt true 表示清成永不过期
      */
-    public record UpdateRequest(Long tenantId, String name, Boolean enabled, String secret,
-                                Integer maxQps, Instant expiresAt, Boolean clearExpiresAt) {
+    public record UpdateRequest(
+            Long tenantId,
+            String name,
+            Boolean enabled,
+            String secret,
+            Integer maxQps,
+            Instant expiresAt,
+            Boolean clearExpiresAt) {
 
         /** 只改元信息或轮换密钥的简写。 */
         public UpdateRequest(Long tenantId, String name, Boolean enabled, String secret) {

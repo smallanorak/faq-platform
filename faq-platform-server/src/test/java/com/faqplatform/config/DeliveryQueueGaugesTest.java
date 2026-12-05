@@ -1,18 +1,17 @@
 package com.faqplatform.config;
 
-import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-
-import java.util.List;
-import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * 投递队列水位：两个状态共用一次查询，冲突或抖动时不影响 scrape。
@@ -32,9 +31,8 @@ class DeliveryQueueGaugesTest {
 
     @Test
     void twoGaugesShareOneQueryPerScrape() {
-        when(jdbc.queryForList(anyString())).thenReturn(List.of(
-                Map.of("status", "PENDING", "cnt", 7L),
-                Map.of("status", "FAILED", "cnt", 2L)));
+        when(jdbc.queryForList(anyString()))
+                .thenReturn(List.of(Map.of("status", "PENDING", "cnt", 7L), Map.of("status", "FAILED", "cnt", 2L)));
         gauges = new DeliveryQueueGauges(jdbc);
         gauges.bindTo(registry);
 
@@ -45,8 +43,7 @@ class DeliveryQueueGaugesTest {
 
     @Test
     void reusesSnapshotWithinCacheWindow() {
-        when(jdbc.queryForList(anyString())).thenReturn(List.of(
-                Map.of("status", "PENDING", "cnt", 3L)));
+        when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of("status", "PENDING", "cnt", 3L)));
         gauges = new DeliveryQueueGauges(jdbc);
         gauges.bindTo(registry);
 
@@ -69,8 +66,7 @@ class DeliveryQueueGaugesTest {
 
     @Test
     void missingStatusReportsZero() {
-        when(jdbc.queryForList(anyString())).thenReturn(List.of(
-                Map.of("status", "PENDING", "cnt", 5L)));
+        when(jdbc.queryForList(anyString())).thenReturn(List.of(Map.of("status", "PENDING", "cnt", 5L)));
         gauges = new DeliveryQueueGauges(jdbc);
         gauges.bindTo(registry);
 
@@ -79,10 +75,16 @@ class DeliveryQueueGaugesTest {
     }
 
     private double pending() {
-        return registry.get("faq.webhook.delivery").tag("status", "PENDING").gauge().value();
+        return registry.get("faq.webhook.delivery")
+                .tag("status", "PENDING")
+                .gauge()
+                .value();
     }
 
     private double failed() {
-        return registry.get("faq.webhook.delivery").tag("status", "FAILED").gauge().value();
+        return registry.get("faq.webhook.delivery")
+                .tag("status", "FAILED")
+                .gauge()
+                .value();
     }
 }

@@ -1,5 +1,13 @@
 package com.faqplatform.statistic;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.sql.Connection;
+import java.sql.Timestamp;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -7,16 +15,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
-
-import javax.sql.DataSource;
-import java.sql.Connection;
-import java.sql.Timestamp;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CallLogQueryTest {
 
@@ -112,8 +110,7 @@ class CallLogQueryTest {
 
         CallLogQuery.CallLogDetail detail = query.findByTraceId(1L, "T-4").orElseThrow();
 
-        assertEquals("已下线的老问题", detail.hitFaqQuestion(),
-                "排障要看的是当时命中哪条，FAQ 后来被删不该让这条记录变成孤儿");
+        assertEquals("已下线的老问题", detail.hitFaqQuestion(), "排障要看的是当时命中哪条，FAQ 后来被删不该让这条记录变成孤儿");
     }
 
     @Test
@@ -138,29 +135,59 @@ class CallLogQueryTest {
     }
 
     private void insertFaq(Long tenantId, Long id, String question) {
-        jdbc.update("INSERT INTO faq_item (id, tenant_id, question, question_hash, answer, answer_type, weight, status, deleted) "
-                + "VALUES (?, ?, ?, ?, '答案', 'TEXT', 0, 'PUBLISHED', 0)", id, tenantId, question, "h" + id);
+        jdbc.update(
+                "INSERT INTO faq_item (id, tenant_id, question, question_hash, answer, answer_type, weight, status, deleted) "
+                        + "VALUES (?, ?, ?, ?, '答案', 'TEXT', 0, 'PUBLISHED', 0)",
+                id,
+                tenantId,
+                question,
+                "h" + id);
     }
 
-    private void insertLog(Long tenantId, String traceId, String question, String source,
-                           double score, Long hitFaqId, long costMs) {
-        jdbc.update("INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, hit_faq_id, cost_ms, created_at) "
+    private void insertLog(
+            Long tenantId, String traceId, String question, String source, double score, Long hitFaqId, long costMs) {
+        jdbc.update(
+                "INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, hit_faq_id, cost_ms, created_at) "
                         + "VALUES (?, 'demo-app', ?, ?, ?, ?, ?, ?, ?)",
-                tenantId, traceId, question, source, score, hitFaqId, (int) costMs,
+                tenantId,
+                traceId,
+                question,
+                source,
+                score,
+                hitFaqId,
+                (int) costMs,
                 new Timestamp(System.currentTimeMillis()));
     }
 
-    private void insertLogWithTokens(Long tenantId, String traceId, String question, String source,
-                                     double score, Integer promptTokens, Integer completionTokens) {
-        jdbc.update("INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, "
+    private void insertLogWithTokens(
+            Long tenantId,
+            String traceId,
+            String question,
+            String source,
+            double score,
+            Integer promptTokens,
+            Integer completionTokens) {
+        jdbc.update(
+                "INSERT INTO qa_call_log (tenant_id, app_id, trace_id, question, source, top_score, "
                         + "hit_faq_id, cost_ms, prompt_tokens, completion_tokens, created_at) "
                         + "VALUES (?, 'demo-app', ?, ?, ?, ?, NULL, 9, ?, ?, ?)",
-                tenantId, traceId, question, source, score, promptTokens, completionTokens,
+                tenantId,
+                traceId,
+                question,
+                source,
+                score,
+                promptTokens,
+                completionTokens,
                 new Timestamp(System.currentTimeMillis()));
     }
 
     private void insertFeedback(Long tenantId, String traceId, int useful, String remark) {
-        jdbc.update("INSERT INTO faq_feedback (tenant_id, trace_id, useful, remark, created_at) VALUES (?, ?, ?, ?, ?)",
-                tenantId, traceId, useful, remark, new Timestamp(System.currentTimeMillis()));
+        jdbc.update(
+                "INSERT INTO faq_feedback (tenant_id, trace_id, useful, remark, created_at) VALUES (?, ?, ?, ?, ?)",
+                tenantId,
+                traceId,
+                useful,
+                remark,
+                new Timestamp(System.currentTimeMillis()));
     }
 }

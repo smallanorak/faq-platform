@@ -1,11 +1,11 @@
 package com.faqplatform.core.web;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+
 import com.faqplatform.core.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * 错误码到 HTTP 状态的映射必须逐个显式覆盖，避免字符串前缀/后缀匹配带来的错位。

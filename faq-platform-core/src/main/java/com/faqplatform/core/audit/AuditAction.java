@@ -7,7 +7,6 @@ import com.faqplatform.core.web.EnumParams;
  * <p>新增动作时先加这里，再在业务里引用 {@code AuditAction.XXX.name()}。</p>
  */
 public enum AuditAction {
-
     FAQ_CREATE,
     FAQ_CREATE_PUBLISHED,
     FAQ_UPDATE,

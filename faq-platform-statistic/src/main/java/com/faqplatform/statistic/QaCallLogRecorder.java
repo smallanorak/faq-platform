@@ -25,8 +25,8 @@ public class QaCallLogRecorder {
             + "prompt_tokens, completion_tokens) "
             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
-    private static final String SQL_FEEDBACK = "INSERT INTO faq_feedback "
-            + "(tenant_id, trace_id, faq_id, useful, remark) VALUES (?, ?, ?, ?, ?)";
+    private static final String SQL_FEEDBACK =
+            "INSERT INTO faq_feedback " + "(tenant_id, trace_id, faq_id, useful, remark) VALUES (?, ?, ?, ?, ?)";
 
     /** 被拦截提问的落库占位，不带原文。 */
     static final String REJECTED_MARK = "[已拦截]";
@@ -44,7 +44,8 @@ public class QaCallLogRecorder {
         FaqHit top = result.hits().isEmpty() ? null : result.hits().get(0);
         LlmUsage usage = result.usage();
         try {
-            jdbcTemplate.update(SQL_CALL_LOG,
+            jdbcTemplate.update(
+                    SQL_CALL_LOG,
                     event.tenantId(),
                     event.appId(),
                     result.traceId(),
@@ -56,8 +57,7 @@ public class QaCallLogRecorder {
                     usage == null ? null : usage.promptTokens(),
                     usage == null ? null : usage.completionTokens());
         } catch (RuntimeException ex) {
-            log.warn("[tenant={}][trace={}] 问答埋点写入失败：{}",
-                    event.tenantId(), result.traceId(), ex.getMessage());
+            log.warn("[tenant={}][trace={}] 问答埋点写入失败：{}", event.tenantId(), result.traceId(), ex.getMessage());
         }
     }
 
@@ -65,8 +65,13 @@ public class QaCallLogRecorder {
     @EventListener
     public void onFeedback(FeedbackEvent event) {
         try {
-            jdbcTemplate.update(SQL_FEEDBACK, event.tenantId(), event.traceId(), event.faqId(),
-                    event.useful() ? 1 : 0, truncate(event.remark(), 500));
+            jdbcTemplate.update(
+                    SQL_FEEDBACK,
+                    event.tenantId(),
+                    event.traceId(),
+                    event.faqId(),
+                    event.useful() ? 1 : 0,
+                    truncate(event.remark(), 500));
         } catch (RuntimeException ex) {
             log.warn("[tenant={}][trace={}] 反馈写入失败：{}", event.tenantId(), event.traceId(), ex.getMessage());
         }

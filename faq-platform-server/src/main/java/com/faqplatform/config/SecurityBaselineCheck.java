@@ -3,17 +3,16 @@ package com.faqplatform.config;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.PlatformProperties;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.Set;
 
 /**
  * 启动期安全基线：生产 profile 下拒绝使用仓库里公开的默认凭据。
@@ -27,19 +26,19 @@ public class SecurityBaselineCheck implements InitializingBean {
     private static final Logger log = LoggerFactory.getLogger(SecurityBaselineCheck.class);
 
     /** 仓库里出现过的默认值，全部视为弱凭据。 */
-    private static final Set<String> KNOWN_DEFAULTS = Set.of(
-            "local-admin-token",
-            "local-platform-token",
-            "demo-secret-please-change");
+    private static final Set<String> KNOWN_DEFAULTS =
+            Set.of("local-admin-token", "local-platform-token", "demo-secret-please-change");
 
     private final Environment environment;
     private final AdminProperties adminProperties;
     private final PlatformProperties platformProperties;
     private final OpenApiProperties openApiProperties;
 
-    public SecurityBaselineCheck(Environment environment, AdminProperties adminProperties,
-                                 PlatformProperties platformProperties,
-                                 OpenApiProperties openApiProperties) {
+    public SecurityBaselineCheck(
+            Environment environment,
+            AdminProperties adminProperties,
+            PlatformProperties platformProperties,
+            OpenApiProperties openApiProperties) {
         this.environment = environment;
         this.adminProperties = adminProperties;
         this.platformProperties = platformProperties;

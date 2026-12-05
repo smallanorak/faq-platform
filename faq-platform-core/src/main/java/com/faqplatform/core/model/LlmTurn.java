@@ -9,5 +9,4 @@ package com.faqplatform.core.model;
  * @param question 用户当轮问题（已归一化）
  * @param answer   当轮返回给用户的答案
  */
-public record LlmTurn(String question, String answer) {
-}
+public record LlmTurn(String question, String answer) {}

@@ -1,5 +1,11 @@
 package com.faqplatform.plugin.es;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.exception.PluginException;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.model.FaqHit;
@@ -7,11 +13,6 @@ import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.repository.FaqStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -19,12 +20,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 
 /**
  * 用 JDK 自带的 {@link HttpServer} 冒充 ES，验证「请求长什么样」而不依赖真实 ES 实例。
@@ -118,21 +117,30 @@ class EsSearchPluginTest {
     }
 
     private FaqDoc doc(long id, String question, String answer) {
-        return new FaqDoc(id, 1L, question, answer, FaqDoc.AnswerType.TEXT, null,
-                List.of(), List.of("重置密码"), 10, FaqDoc.Status.PUBLISHED);
+        return new FaqDoc(
+                id,
+                1L,
+                question,
+                answer,
+                FaqDoc.AnswerType.TEXT,
+                null,
+                List.of(),
+                List.of("重置密码"),
+                10,
+                FaqDoc.Status.PUBLISHED);
     }
 
     @Test
     @DisplayName("检索结果按 BM25 分数归一化，低于阈值的候选被丢弃")
     void searchNormalizesScoreAndDropsLowHits() {
-        searchResponse = """
+        searchResponse =
+                """
                 {"hits":{"hits":[
                   {"_score":3.0,"_source":{"faqId":7,"question":"怎么重置密码","answer":"请走自助重置"}},
                   {"_score":0.1,"_source":{"faqId":8,"question":"无关问题","answer":"无关答案"}}
                 ]}}""";
 
-        List<FaqHit> hits = new EsSearchPlugin(client(), store(List.of()), 0.2D, 500)
-                .search(request("怎么重置密码"));
+        List<FaqHit> hits = new EsSearchPlugin(client(), store(List.of()), 0.2D, 500).search(request("怎么重置密码"));
 
         assertEquals(1, hits.size());
         assertEquals(7L, hits.get(0).faqId());
@@ -150,7 +158,8 @@ class EsSearchPluginTest {
         plugin.search(request("怎么重置密码"));
         plugin.search(request("怎么重置密码"));
 
-        long bulkCalls = requests.stream().filter(r -> r.startsWith("POST /_bulk")).count();
+        long bulkCalls =
+                requests.stream().filter(r -> r.startsWith("POST /_bulk")).count();
         long countCalls = requests.stream().filter(r -> r.contains("/_count")).count();
         assertEquals(1, bulkCalls, "全量导入不应重复");
         assertEquals(1, countCalls, "就绪后不应每次查询都数条数");
@@ -162,10 +171,8 @@ class EsSearchPluginTest {
         new EsSearchPlugin(client(), store(List.of()), 0.2D, 500)
                 .search(new SearchRequest(9L, "问题", 5, 0.2D, null, "t"));
 
-        assertTrue(requests.stream().anyMatch(r -> r.contains("/faq-t9/")),
-                "请求应指向 faq-t9，实际：" + requests);
-        assertFalse(requests.stream().anyMatch(r -> r.contains("/faq-t1/")),
-                "不应出现其它租户的索引");
+        assertTrue(requests.stream().anyMatch(r -> r.contains("/faq-t9/")), "请求应指向 faq-t9，实际：" + requests);
+        assertFalse(requests.stream().anyMatch(r -> r.contains("/faq-t1/")), "不应出现其它租户的索引");
     }
 
     @Test
@@ -195,7 +202,10 @@ class EsSearchPluginTest {
         int indexed = client.bulk(1L, List.of(first, second), 500);
 
         assertEquals(2, indexed);
-        String bulk = requests.stream().filter(r -> r.startsWith("POST /_bulk")).findFirst().orElseThrow();
+        String bulk = requests.stream()
+                .filter(r -> r.startsWith("POST /_bulk"))
+                .findFirst()
+                .orElseThrow();
         String ndjson = bulk.substring("POST /_bulk ".length());
         String[] lines = ndjson.split("\n");
         assertEquals(4, lines.length, "两条文档应是 4 行 NDJSON");

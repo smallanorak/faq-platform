@@ -1,17 +1,16 @@
 package com.faqplatform.core.pipeline;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.FilterDecision;
 import com.faqplatform.core.model.SearchRequest;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.FilterPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
-import org.junit.jupiter.api.Test;
-
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 /**
  * 插件注册表：按能力分类、同类按 order 择一、跳过停用与不支持的插件。
@@ -22,8 +21,8 @@ class PluginRegistryTest {
 
     @Test
     void classifiesPluginsByCapability() {
-        PluginRegistry registry = new PluginRegistry(List.of(new FakeSearch("memory", 10, true, true),
-                new FakeFilter("sensitive", 20, true)));
+        PluginRegistry registry = new PluginRegistry(
+                List.of(new FakeSearch("memory", 10, true, true), new FakeFilter("sensitive", 20, true)));
 
         assertEquals(2, registry.all().size());
         assertTrue(registry.searchByName("memory").isPresent());
@@ -34,16 +33,16 @@ class PluginRegistryTest {
 
     @Test
     void picksLowerOrderSearchPlugin() {
-        PluginRegistry registry = new PluginRegistry(List.of(new FakeSearch("slow", 50, true, true),
-                new FakeSearch("fast", 10, true, true)));
+        PluginRegistry registry = new PluginRegistry(
+                List.of(new FakeSearch("slow", 50, true, true), new FakeSearch("fast", 10, true, true)));
 
         assertEquals("fast", registry.pickSearch(REQUEST).orElseThrow().name());
     }
 
     @Test
     void skipsDisabledPlugin() {
-        PluginRegistry registry = new PluginRegistry(List.of(new FakeSearch("off", 10, false, true),
-                new FakeSearch("on", 50, true, true)));
+        PluginRegistry registry = new PluginRegistry(
+                List.of(new FakeSearch("off", 10, false, true), new FakeSearch("on", 50, true, true)));
 
         assertEquals("on", registry.pickSearch(REQUEST).orElseThrow().name());
         assertTrue(registry.filters().isEmpty());
@@ -51,18 +50,19 @@ class PluginRegistryTest {
 
     @Test
     void skipsPluginThatDoesNotSupportRequest() {
-        PluginRegistry registry = new PluginRegistry(List.of(new FakeSearch("special", 10, true, false),
-                new FakeSearch("general", 50, true, true)));
+        PluginRegistry registry = new PluginRegistry(
+                List.of(new FakeSearch("special", 10, true, false), new FakeSearch("general", 50, true, true)));
 
         assertEquals("general", registry.pickSearch(REQUEST).orElseThrow().name());
     }
 
     @Test
     void disabledFilterIsNotReturned() {
-        PluginRegistry registry = new PluginRegistry(List.of(new FakeFilter("a", 10, false),
-                new FakeFilter("b", 20, true)));
+        PluginRegistry registry =
+                new PluginRegistry(List.of(new FakeFilter("a", 10, false), new FakeFilter("b", 20, true)));
 
-        assertEquals(List.of("b"), registry.filters().stream().map(FaqPlugin::name).toList());
+        assertEquals(
+                List.of("b"), registry.filters().stream().map(FaqPlugin::name).toList());
     }
 
     private static final class FakeSearch implements SearchPlugin {

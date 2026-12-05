@@ -7,17 +7,15 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.PageResult;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.context.ApplicationEventPublisher;
-
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 
 /**
  * FAQ 批量导入导出（CSV）。
@@ -41,8 +39,8 @@ public class FaqImportExportService {
     private final TenantGuard tenantGuard;
     private final ApplicationEventPublisher eventPublisher;
 
-    public FaqImportExportService(FaqService faqService, TenantGuard tenantGuard,
-                                  ApplicationEventPublisher eventPublisher) {
+    public FaqImportExportService(
+            FaqService faqService, TenantGuard tenantGuard, ApplicationEventPublisher eventPublisher) {
         this.faqService = faqService;
         this.tenantGuard = tenantGuard;
         this.eventPublisher = eventPublisher;
@@ -57,13 +55,20 @@ public class FaqImportExportService {
             PageResult<FaqDoc> result = faqService.page(tenantId, null, page, size);
             for (FaqDoc doc : result.records()) {
                 List<String> synonyms = faqService.synonymsOf(tenantId, doc.id());
-                builder.append(csv(doc.question())).append(',')
-                        .append(csv(doc.answer())).append(',')
-                        .append(doc.answerType().name()).append(',')
-                        .append(csv(String.join("|", doc.tags()))).append(',')
-                        .append(csv(String.join("|", synonyms))).append(',')
-                        .append(doc.weight()).append(',')
-                        .append(doc.status().name()).append('\n');
+                builder.append(csv(doc.question()))
+                        .append(',')
+                        .append(csv(doc.answer()))
+                        .append(',')
+                        .append(doc.answerType().name())
+                        .append(',')
+                        .append(csv(String.join("|", doc.tags())))
+                        .append(',')
+                        .append(csv(String.join("|", synonyms)))
+                        .append(',')
+                        .append(doc.weight())
+                        .append(',')
+                        .append(doc.status().name())
+                        .append('\n');
             }
             if ((long) page * size >= result.total()) {
                 break;
@@ -133,7 +138,8 @@ public class FaqImportExportService {
                 List<String> synonyms = splitMulti(cell(cells, 4));
                 int weight = parseWeight(cell(cells, 5));
                 boolean publish = parsePublish(cell(cells, 6));
-                FaqCommand command = new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
+                FaqCommand command =
+                        new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
 
                 Long existingId = known.get(question);
                 if (existingId != null) {
@@ -154,18 +160,20 @@ public class FaqImportExportService {
                 errors.add(new RowError(lineNo, question, ex.getMessage()));
             } catch (RuntimeException ex) {
                 log.warn("[tenant={}] 导入第 {} 行失败", tenantId, lineNo, ex);
-                errors.add(new RowError(lineNo, question, "处理失败：" + ex.getClass().getSimpleName()));
+                errors.add(
+                        new RowError(lineNo, question, "处理失败：" + ex.getClass().getSimpleName()));
             }
         }
 
         if (!dryRun && created > 0) {
-            log.info("[tenant={}] 导入完成：新增 {}，更新 {}，跳过 {}，错误 {}",
-                    tenantId, created, updated, skipped, errors.size());
+            log.info("[tenant={}] 导入完成：新增 {}，更新 {}，跳过 {}，错误 {}", tenantId, created, updated, skipped, errors.size());
         }
         if (!dryRun) {
-            eventPublisher.publishEvent(new FaqAuditEvent(tenantId, AuditAction.FAQ_IMPORT.name(), "import",
-                    "total=" + rows.size() + ",created=" + created + ",updated=" + updated
-                            + ",errors=" + errors.size(),
+            eventPublisher.publishEvent(new FaqAuditEvent(
+                    tenantId,
+                    AuditAction.FAQ_IMPORT.name(),
+                    "import",
+                    "total=" + rows.size() + ",created=" + created + ",updated=" + updated + ",errors=" + errors.size(),
                     operator == null ? "admin" : operator));
         }
         return new ImportReport(rows.size(), created, updated, skipped, dryRun, errors);
@@ -232,9 +240,9 @@ public class FaqImportExportService {
         }
         long current = faqService.countByTenant(tenantId);
         if (current + willCreate > policy.maxFaq()) {
-            throw new BizException(ErrorCode.TENANT_QUOTA_EXCEEDED,
-                    "本次将新增 " + willCreate + " 条，现有 " + current + " 条，超出租户上限 "
-                            + policy.maxFaq() + "；已取消导入，未写入任何数据");
+            throw new BizException(
+                    ErrorCode.TENANT_QUOTA_EXCEEDED,
+                    "本次将新增 " + willCreate + " 条，现有 " + current + " 条，超出租户上限 " + policy.maxFaq() + "；已取消导入，未写入任何数据");
         }
     }
 
@@ -244,9 +252,9 @@ public class FaqImportExportService {
         if (normalized.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "问题不能为空");
         }
-        return faqService.create(tenantId,
-                new FaqCommand(normalized, "（待补充答案）", FaqDoc.AnswerType.TEXT, null,
-                        List.of(), List.of(), 0, false),
+        return faqService.create(
+                tenantId,
+                new FaqCommand(normalized, "（待补充答案）", FaqDoc.AnswerType.TEXT, null, List.of(), List.of(), 0, false),
                 operator);
     }
 
@@ -364,15 +372,13 @@ public class FaqImportExportService {
      * @param dryRun  是否预览模式
      * @param errors  逐行错误
      */
-    public record ImportReport(int total, int created, int updated, int skipped,
-                               boolean dryRun, List<RowError> errors) {
-    }
+    public record ImportReport(
+            int total, int created, int updated, int skipped, boolean dryRun, List<RowError> errors) {}
 
     /**
      * @param line     行号（从 2 开始，1 为表头）
      * @param question 该行问题，解析失败时为空
      * @param message  错误原因
      */
-    public record RowError(int line, String question, String message) {
-    }
+    public record RowError(int line, String question, String message) {}
 }

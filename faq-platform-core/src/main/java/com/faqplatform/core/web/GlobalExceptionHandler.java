@@ -36,8 +36,7 @@ public class GlobalExceptionHandler {
         } else {
             log.info("业务异常：{} {}", code.code(), ex.getMessage());
         }
-        return ResponseEntity.status(ErrorCodeStatus.of(code))
-                .body(ApiResponse.fail(code, ex.getMessage()));
+        return ResponseEntity.status(ErrorCodeStatus.of(code)).body(ApiResponse.fail(code, ex.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -72,15 +71,13 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiResponse<Void>> handleUnreadable(HttpMessageNotReadableException ex) {
         log.info("请求体无法解析：{}", ex.getMostSpecificCause().getMessage());
-        return ResponseEntity.badRequest()
-                .body(ApiResponse.fail(ErrorCode.PARAM_INVALID, "请求体格式非法"));
+        return ResponseEntity.badRequest().body(ApiResponse.fail(ErrorCode.PARAM_INVALID, "请求体格式非法"));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<ApiResponse<Void>> handleTypeMismatch(MethodArgumentTypeMismatchException ex) {
         log.info("参数类型不匹配：{}={}", ex.getName(), ex.getValue());
-        return ResponseEntity.badRequest()
-                .body(ApiResponse.fail(ErrorCode.PARAM_INVALID, ex.getName() + " 取值非法"));
+        return ResponseEntity.badRequest().body(ApiResponse.fail(ErrorCode.PARAM_INVALID, ex.getName() + " 取值非法"));
     }
 
     /**
@@ -89,17 +86,23 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(ErrorResponseException.class)
     public ResponseEntity<ApiResponse<Void>> handleFramework(ErrorResponseException ex) {
-        return clientError(ex.getStatusCode().value(), ex.getHeaders(), ex.getBody() == null
-                ? null
-                : ex.getBody().getDetail());
+        return clientError(
+                ex.getStatusCode().value(),
+                ex.getHeaders(),
+                ex.getBody() == null ? null : ex.getBody().getDetail());
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnknown(Exception ex) {
         // ServletException 系的绑定异常（如缺失必填参数）同样实现了 ErrorResponse，按 4xx 返回
-        if (ex instanceof ErrorResponse errorResponse && errorResponse.getStatusCode().is4xxClientError()) {
-            return clientError(errorResponse.getStatusCode().value(), errorResponse.getHeaders(),
-                    errorResponse.getBody() == null ? null : errorResponse.getBody().getDetail());
+        if (ex instanceof ErrorResponse errorResponse
+                && errorResponse.getStatusCode().is4xxClientError()) {
+            return clientError(
+                    errorResponse.getStatusCode().value(),
+                    errorResponse.getHeaders(),
+                    errorResponse.getBody() == null
+                            ? null
+                            : errorResponse.getBody().getDetail());
         }
         log.error("未预期异常", ex);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -111,11 +114,12 @@ public class GlobalExceptionHandler {
         if (status == null || !status.is4xxClientError()) {
             status = HttpStatus.BAD_REQUEST;
         }
-        ErrorCode code = switch (status) {
-            case NOT_FOUND -> ErrorCode.NOT_FOUND;
-            case METHOD_NOT_ALLOWED -> ErrorCode.METHOD_NOT_ALLOWED;
-            default -> ErrorCode.PARAM_INVALID;
-        };
+        ErrorCode code =
+                switch (status) {
+                    case NOT_FOUND -> ErrorCode.NOT_FOUND;
+                    case METHOD_NOT_ALLOWED -> ErrorCode.METHOD_NOT_ALLOWED;
+                    default -> ErrorCode.PARAM_INVALID;
+                };
         log.info("请求被拒绝：{} {}", status.value(), detail);
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
         if (headers != null && headers.containsKey(HttpHeaders.ALLOW)) {

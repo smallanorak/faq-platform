@@ -35,11 +35,16 @@ public record FaqDoc(
 
     /** 答案承载形态。 */
     public enum AnswerType {
-        TEXT, MARKDOWN, LINK
+        TEXT,
+        MARKDOWN,
+        LINK
     }
 
     /** FAQ 生命周期四态：草稿 -> 待审 -> 已发布 -> 已下线。 */
     public enum Status {
-        DRAFT, PENDING, PUBLISHED, OFFLINE
+        DRAFT,
+        PENDING,
+        PUBLISHED,
+        OFFLINE
     }
 }

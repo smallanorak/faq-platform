@@ -1,5 +1,8 @@
 package com.faqplatform.openapi.config;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
 import com.faqplatform.openapi.support.IdempotencyStore;
 import com.faqplatform.openapi.support.InMemoryIdempotencyStore;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
@@ -11,17 +14,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-
 /**
  * store 取值容错：拼错/大小写不符应回退 memory 而不是启动失败；
  * 明确写 redis 但容器里没有 StringRedisTemplate 时必须失败。
  */
 class OpenApiAutoConfigurationTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
-            .withUserConfiguration(OpenApiAutoConfiguration.class);
+    private final ApplicationContextRunner runner =
+            new ApplicationContextRunner().withUserConfiguration(OpenApiAutoConfiguration.class);
 
     @Test
     void defaultStoreIsMemory() {
@@ -54,9 +54,7 @@ class OpenApiAutoConfigurationTest {
     void redisStoreWithoutTemplateFailsFast() {
         runner.withPropertyValues("faq.openapi.store=redis").run(context -> {
             assertThat(context).hasFailed();
-            assertThat(context.getStartupFailure())
-                    .rootCause()
-                    .hasMessageContaining("StringRedisTemplate");
+            assertThat(context.getStartupFailure()).rootCause().hasMessageContaining("StringRedisTemplate");
         });
     }
 

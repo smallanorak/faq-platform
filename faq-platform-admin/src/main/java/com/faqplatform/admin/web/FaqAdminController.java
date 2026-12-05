@@ -19,11 +19,14 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-import org.springframework.validation.annotation.Validated;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.List;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -33,10 +36,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
-import java.util.List;
 
 /**
  * 租户管理员 FAQ 维护接口。租户来自管理端令牌绑定的身份，不接受客户端传入的租户号。
@@ -54,25 +53,27 @@ public class FaqAdminController {
     private final FaqImportExportService importExportService;
     private final FaqBatchService batchService;
 
-    public FaqAdminController(FaqService faqService, FaqImportExportService importExportService,
-                             FaqBatchService batchService) {
+    public FaqAdminController(
+            FaqService faqService, FaqImportExportService importExportService, FaqBatchService batchService) {
         this.faqService = faqService;
         this.importExportService = importExportService;
         this.batchService = batchService;
     }
 
-    @Operation(summary = "分页查询 FAQ",
-            description = "status / keyword / categoryId / tag 均为可选，可组合；keyword 同时匹配问题与答案；"
-                    + "tag 按逗号分隔标签的边界匹配；非法枚举返回 400")
+    @Operation(
+            summary = "分页查询 FAQ",
+            description =
+                    "status / keyword / categoryId / tag 均为可选，可组合；keyword 同时匹配问题与答案；" + "tag 按逗号分隔标签的边界匹配；非法枚举返回 400")
     @GetMapping
-    public ApiResponse<PageResult<FaqDoc>> page(@RequestParam(defaultValue = "1") @Min(1) int page,
-                                                @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
-                                                @RequestParam(required = false) String status,
-                                                @RequestParam(required = false) String keyword,
-                                                @RequestParam(required = false) Long categoryId,
-                                                @RequestParam(required = false) String tag) {
-        return ApiResponse.ok(faqService.page(TenantContext.requireTenantId(), status, keyword,
-                categoryId, tag, page, size));
+    public ApiResponse<PageResult<FaqDoc>> page(
+            @RequestParam(defaultValue = "1") @Min(1) int page,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(200) int size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) Long categoryId,
+            @RequestParam(required = false) String tag) {
+        return ApiResponse.ok(
+                faqService.page(TenantContext.requireTenantId(), status, keyword, categoryId, tag, page, size));
     }
 
     @Operation(summary = "标签云", description = "本租户全部标签及使用条数，按使用次数倒序")
@@ -81,19 +82,22 @@ public class FaqAdminController {
         return ApiResponse.ok(faqService.tags(TenantContext.requireTenantId()));
     }
 
-    @Operation(summary = "批量状态流转",
-            description = "逐条走同一状态机，部分失败不回滚已成功条目；返回成功数与失败明细")
+    @Operation(summary = "批量状态流转", description = "逐条走同一状态机，部分失败不回滚已成功条目；返回成功数与失败明细")
     @PostMapping("/batch/status")
     public ApiResponse<FaqBatchService.BatchResult> batchStatus(@Valid @RequestBody BatchStatusRequest request) {
-        return ApiResponse.ok(batchService.changeStatus(TenantContext.requireTenantId(), request.ids(),
-                parseStatus(request.status()), operator()));
+        return ApiResponse.ok(batchService.changeStatus(
+                TenantContext.requireTenantId(), request.ids(), parseStatus(request.status()), operator()));
     }
 
     @Operation(summary = "批量打标签", description = "mode=ADD/REMOVE/REPLACE，默认 ADD；内容未变化的条目不写库")
     @PostMapping("/batch/tags")
     public ApiResponse<FaqBatchService.BatchResult> batchTags(@Valid @RequestBody BatchTagRequest request) {
-        return ApiResponse.ok(batchService.tag(TenantContext.requireTenantId(), request.ids(), request.tags(),
-                parseTagMode(request.mode()), operator()));
+        return ApiResponse.ok(batchService.tag(
+                TenantContext.requireTenantId(),
+                request.ids(),
+                request.tags(),
+                parseTagMode(request.mode()),
+                operator()));
     }
 
     @Operation(summary = "查询单条 FAQ（含同义词与最近提交/发布人）")
@@ -102,8 +106,7 @@ public class FaqAdminController {
         Long tenantId = TenantContext.requireTenantId();
         FaqDoc doc = faqService.require(tenantId, id);
         return ApiResponse.ok(FaqDetail.of(
-                doc.withSynonyms(faqService.synonymsOf(tenantId, id)),
-                faqService.statusActors(tenantId, id)));
+                doc.withSynonyms(faqService.synonymsOf(tenantId, id)), faqService.statusActors(tenantId, id)));
     }
 
     @Operation(summary = "新增 FAQ", description = "publish=true 时直接发布并生成首个版本快照")
@@ -163,8 +166,8 @@ public class FaqAdminController {
 
     @Operation(summary = "版本列表")
     @GetMapping("/{id}/versions")
-    public ApiResponse<List<FaqVersionService.VersionView>> versions(@PathVariable Long id,
-                                                                    @RequestParam(defaultValue = "20") int limit) {
+    public ApiResponse<List<FaqVersionService.VersionView>> versions(
+            @PathVariable Long id, @RequestParam(defaultValue = "20") int limit) {
         return ApiResponse.ok(faqService.versions(TenantContext.requireTenantId(), id, limit));
     }
 
@@ -176,9 +179,8 @@ public class FaqAdminController {
 
     @Operation(summary = "版本差异", description = "仅比较内容字段，状态与版本号不参与")
     @GetMapping("/{id}/diff")
-    public ApiResponse<List<FaqService.FieldDiff>> diff(@PathVariable Long id,
-                                                        @RequestParam int from,
-                                                        @RequestParam int to) {
+    public ApiResponse<List<FaqService.FieldDiff>> diff(
+            @PathVariable Long id, @RequestParam int from, @RequestParam int to) {
         return ApiResponse.ok(faqService.diff(TenantContext.requireTenantId(), id, from, to));
     }
 
@@ -197,7 +199,8 @@ public class FaqAdminController {
         String filename = "faq-" + tenantId + "-" + LocalDate.now() + ".csv";
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
-        headers.setContentDisposition(ContentDisposition.attachment().filename(filename).build());
+        headers.setContentDisposition(
+                ContentDisposition.attachment().filename(filename).build());
         return ResponseEntity.ok().headers(headers).body(csv.getBytes(StandardCharsets.UTF_8));
     }
 
@@ -205,8 +208,7 @@ public class FaqAdminController {
     @PostMapping(value = "/import", consumes = MediaType.TEXT_PLAIN_VALUE)
     public ApiResponse<FaqImportExportService.ImportReport> importCsv(
             @RequestBody String csv, @RequestParam(defaultValue = "true") boolean dryRun) {
-        return ApiResponse.ok(importExportService.importCsv(
-                TenantContext.requireTenantId(), csv, dryRun, operator()));
+        return ApiResponse.ok(importExportService.importCsv(TenantContext.requireTenantId(), csv, dryRun, operator()));
     }
 
     private String operator() {
@@ -215,8 +217,15 @@ public class FaqAdminController {
     }
 
     private FaqCommand toCommand(FaqRequest request) {
-        return new FaqCommand(request.question(), request.answer(), parseAnswerType(request.answerType()),
-                request.categoryId(), request.tags(), request.synonyms(), request.weight(), request.publish());
+        return new FaqCommand(
+                request.question(),
+                request.answer(),
+                parseAnswerType(request.answerType()),
+                request.categoryId(),
+                request.tags(),
+                request.synonyms(),
+                request.weight(),
+                request.publish());
     }
 
     private FaqDoc.AnswerType parseAnswerType(String value) {

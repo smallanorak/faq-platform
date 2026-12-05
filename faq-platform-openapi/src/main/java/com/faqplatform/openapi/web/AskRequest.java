@@ -11,9 +11,6 @@ import jakarta.validation.constraints.Size;
  * @param sessionId 会话标识，便于上层业务串联多轮
  */
 public record AskRequest(
-        @NotBlank(message = "不能为空")
-        @Size(max = 500, message = "长度不能超过 500")
-        String question,
+        @NotBlank(message = "不能为空") @Size(max = 500, message = "长度不能超过 500") String question,
         Integer topK,
-        String sessionId) {
-}
+        String sessionId) {}

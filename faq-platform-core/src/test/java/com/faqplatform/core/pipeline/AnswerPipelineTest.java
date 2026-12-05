@@ -1,5 +1,11 @@
 package com.faqplatform.core.pipeline;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
@@ -17,16 +23,9 @@ import com.faqplatform.core.spi.RerankPlugin;
 import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
-import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
 
 /**
  * Pipeline 编排规则测试：阈值裁决、过滤短路、参数校验、重排降级与候选池截断。
@@ -34,9 +33,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AnswerPipelineTest {
 
     private static final PipelineProperties PROPERTIES = new PipelineProperties(
-            5, 3, 0.55, 3000, 500, "兜底话术",
+            5,
+            3,
+            0.55,
+            3000,
+            500,
+            "兜底话术",
             new PipelineProperties.Steps(true, false, false),
-            PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512);
+            PipelineProperties.AnswerStrategy.FAQ_FIRST,
+            3,
+            512);
 
     @Test
     void hitAboveThresholdReturnsFaqAnswer() {
@@ -58,8 +64,8 @@ class AnswerPipelineTest {
     @Test
     void fallbackPrefersTenantPhrase() {
         RecordingSearch search = new RecordingSearch(0.3, 1);
-        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
-                tenantId -> tenantId == 1L ? "租户 1 专属兜底" : null);
+        AnswerPipeline pipeline = new AnswerPipeline(
+                new PluginRegistry(List.of(search)), PROPERTIES, tenantId -> tenantId == 1L ? "租户 1 专属兜底" : null);
         AnswerResult result = pipeline.answer(command("如何申请账号"));
         assertEquals(AnswerResult.Source.FALLBACK, result.source());
         assertEquals("租户 1 专属兜底", result.answer());
@@ -68,18 +74,16 @@ class AnswerPipelineTest {
     @Test
     void fallbackFallsBackToGlobalWhenTenantHasNone() {
         RecordingSearch search = new RecordingSearch(0.3, 1);
-        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
-                tenantId -> null);
+        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES, tenantId -> null);
         assertEquals("兜底话术", pipeline.answer(command("如何申请账号")).answer());
     }
 
     @Test
     void fallbackSurvivesResolverFailure() {
         RecordingSearch search = new RecordingSearch(0.3, 1);
-        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES,
-                tenantId -> {
-                    throw new IllegalStateException("库挂了");
-                });
+        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(List.of(search)), PROPERTIES, tenantId -> {
+            throw new IllegalStateException("库挂了");
+        });
         // 读话术失败不能让整次问答失败
         assertEquals("兜底话术", pipeline.answer(command("如何申请账号")).answer());
     }
@@ -104,10 +108,19 @@ class AnswerPipelineTest {
         RecordingSearch search = new RecordingSearch(0.9, 1);
         plugins.add(search);
         plugins.add(new ThrowingRerank());
-        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(plugins),
-                new PipelineProperties(5, 3, 0.55, 3000, 500, "兜底话术",
+        AnswerPipeline pipeline = new AnswerPipeline(
+                new PluginRegistry(plugins),
+                new PipelineProperties(
+                        5,
+                        3,
+                        0.55,
+                        3000,
+                        500,
+                        "兜底话术",
                         new PipelineProperties.Steps(true, true, false),
-                        PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512));
+                        PipelineProperties.AnswerStrategy.FAQ_FIRST,
+                        3,
+                        512));
 
         AnswerResult result = pipeline.answer(command("如何申请账号"));
 
@@ -119,10 +132,19 @@ class AnswerPipelineTest {
     void rerankEnabledWidensRecallPoolThenTruncates() {
         RecordingSearch search = new RecordingSearch(0.9, 10);
         List<FaqPlugin> plugins = List.of(search, new IdentityRerank());
-        AnswerPipeline pipeline = new AnswerPipeline(new PluginRegistry(plugins),
-                new PipelineProperties(3, 3, 0.55, 3000, 500, "兜底话术",
+        AnswerPipeline pipeline = new AnswerPipeline(
+                new PluginRegistry(plugins),
+                new PipelineProperties(
+                        3,
+                        3,
+                        0.55,
+                        3000,
+                        500,
+                        "兜底话术",
                         new PipelineProperties.Steps(true, true, false),
-                        PipelineProperties.AnswerStrategy.FAQ_FIRST, 3, 512));
+                        PipelineProperties.AnswerStrategy.FAQ_FIRST,
+                        3,
+                        512));
 
         AnswerResult result = pipeline.answer(new AskCommand(1L, "demo-app", "如何申请账号", 3, null, "trace-1"));
 
@@ -137,8 +159,7 @@ class AnswerPipelineTest {
 
         AnswerResult result = pipeline.answer(command("知识库里没有的问题"));
 
-        assertEquals(AnswerResult.Source.FALLBACK, result.source(),
-                "零候选时不生成：没有参考资料的生成等于让模型自由发挥");
+        assertEquals(AnswerResult.Source.FALLBACK, result.source(), "零候选时不生成：没有参考资料的生成等于让模型自由发挥");
         assertEquals(0, llm.calls, "FAQ_FIRST 下零候选不应调用模型");
     }
 
@@ -159,7 +180,8 @@ class AnswerPipelineTest {
         StubLlm llm = new StubLlm();
         AnswerPipeline pipeline = pipeline(0, 0, PipelineProperties.AnswerStrategy.HYBRID, true, llm, null);
 
-        assertEquals(AnswerResult.Source.GENERATED, pipeline.answer(command("任何问题")).source());
+        assertEquals(
+                AnswerResult.Source.GENERATED, pipeline.answer(command("任何问题")).source());
         assertEquals(0, llm.last.context().size());
     }
 
@@ -270,8 +292,8 @@ class AnswerPipelineTest {
     @Test
     void blankTenantPromptFallsBackToPluginDefault() {
         StubLlm llm = new StubLlm();
-        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null,
-                new StubPromptStore());
+        AnswerPipeline pipeline =
+                pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, new StubPromptStore());
 
         pipeline.answer(command("如何申请账号"));
 
@@ -283,7 +305,8 @@ class AnswerPipelineTest {
         StubLlm llm = new StubLlm();
         StubPromptStore broken = new StubPromptStore();
         broken.fail = true;
-        AnswerPipeline pipeline = pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, broken);
+        AnswerPipeline pipeline =
+                pipeline(0.3, 1, PipelineProperties.AnswerStrategy.FAQ_FIRST, true, llm, null, broken);
 
         AnswerResult result = pipeline.answer(command("如何申请账号"));
 
@@ -344,22 +367,32 @@ class AnswerPipelineTest {
     }
 
     /** 组装一份带策略、可选模型与会话存储的编排器。 */
-    private AnswerPipeline pipeline(double score, int hits, PipelineProperties.AnswerStrategy strategy,
-                                    boolean generate, LlmPlugin llm, SessionTurnStore store) {
+    private AnswerPipeline pipeline(
+            double score,
+            int hits,
+            PipelineProperties.AnswerStrategy strategy,
+            boolean generate,
+            LlmPlugin llm,
+            SessionTurnStore store) {
         return pipeline(score, hits, strategy, generate, llm, store, null);
     }
 
     /** 组装一份带租户提示词存储的编排器。 */
-    private AnswerPipeline pipeline(double score, int hits, PipelineProperties.AnswerStrategy strategy,
-                                    boolean generate, LlmPlugin llm, SessionTurnStore store,
-                                    SystemPromptStore promptStore) {
+    private AnswerPipeline pipeline(
+            double score,
+            int hits,
+            PipelineProperties.AnswerStrategy strategy,
+            boolean generate,
+            LlmPlugin llm,
+            SessionTurnStore store,
+            SystemPromptStore promptStore) {
         List<FaqPlugin> plugins = new ArrayList<>();
         plugins.add(new RecordingSearch(score, hits));
         if (llm != null) {
             plugins.add(llm);
         }
-        PipelineProperties properties = new PipelineProperties(5, 3, 0.55, 3000, 500, "兜底话术",
-                new PipelineProperties.Steps(true, false, generate), strategy, 3, 512);
+        PipelineProperties properties = new PipelineProperties(
+                5, 3, 0.55, 3000, 500, "兜底话术", new PipelineProperties.Steps(true, false, generate), strategy, 3, 512);
         return new AnswerPipeline(new PluginRegistry(plugins), properties, null, store, promptStore);
     }
 
@@ -431,9 +464,7 @@ class AnswerPipelineTest {
 
     private AnswerPipeline pipelineWith(double score, FilterDecision decision) {
         SearchPlugin search = new RecordingSearch(score, 1);
-        List<FaqPlugin> plugins = decision == null
-                ? List.of(search)
-                : List.of(search, new StubFilter(decision));
+        List<FaqPlugin> plugins = decision == null ? List.of(search) : List.of(search, new StubFilter(decision));
         return new AnswerPipeline(new PluginRegistry(plugins), PROPERTIES);
     }
 
@@ -464,8 +495,8 @@ class AnswerPipelineTest {
             int size = Math.min(fixedSize, request.topK());
             List<FaqHit> hits = new ArrayList<>(size);
             for (int i = 0; i < size; i++) {
-                hits.add(new FaqHit((long) (i + 1), "问题" + (i + 1), "答案" + (i + 1),
-                        Math.max(0.01, score - i * 0.01), "question"));
+                hits.add(new FaqHit(
+                        (long) (i + 1), "问题" + (i + 1), "答案" + (i + 1), Math.max(0.01, score - i * 0.01), "question"));
             }
             return hits;
         }

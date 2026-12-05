@@ -9,8 +9,7 @@ import org.springframework.http.HttpStatus;
  */
 public final class ErrorCodeStatus {
 
-    private ErrorCodeStatus() {
-    }
+    private ErrorCodeStatus() {}
 
     public static HttpStatus of(ErrorCode code) {
         return switch (code) {

@@ -2,7 +2,6 @@ package com.faqplatform.core.spi;
 
 import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
-
 import java.util.function.Consumer;
 
 /**

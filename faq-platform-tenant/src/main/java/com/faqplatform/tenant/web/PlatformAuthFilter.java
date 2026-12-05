@@ -1,25 +1,24 @@
 package com.faqplatform.tenant.web;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.MediaType;
 import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
-
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 
 /**
  * 平台端鉴权过滤器：/api/v1/platform/** 专用。
@@ -51,8 +50,9 @@ public class PlatformAuthFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        PlatformProperties.PlatformToken token =
-                platformProperties.find(request.getHeader(platformProperties.tokenHeader())).orElse(null);
+        PlatformProperties.PlatformToken token = platformProperties
+                .find(request.getHeader(platformProperties.tokenHeader()))
+                .orElse(null);
         if (token == null) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "缺少或无效的平台端令牌");
             return;
@@ -65,8 +65,7 @@ public class PlatformAuthFilter extends OncePerRequestFilter {
         // appId 复用为「调用方标识」，平台接口的审计与日志都靠它区分是谁在治理
         TenantContext.set(new TenantInfo(null, token.displayName(), traceId, "zh-CN"));
         try {
-            log.debug("平台接口调用：{} {} by {}", request.getMethod(), request.getRequestURI(),
-                    token.displayName());
+            log.debug("平台接口调用：{} {} by {}", request.getMethod(), request.getRequestURI(), token.displayName());
             chain.doFilter(request, response);
         } finally {
             if (previous == null) {

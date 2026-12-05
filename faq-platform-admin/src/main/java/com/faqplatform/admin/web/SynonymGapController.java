@@ -19,6 +19,14 @@ import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.validation.annotation.Validated;
@@ -29,15 +37,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * 同义问法补全：找出「答案有、说法不够」的 FAQ，并用真实未命中问题做候选。
@@ -91,16 +90,15 @@ public class SynonymGapController {
     private final PluginRegistry pluginRegistry;
     private final FeedbackTodoQuery todoQuery;
 
-    public SynonymGapController(FaqService faqService, PluginRegistry pluginRegistry,
-                                FeedbackTodoQuery todoQuery) {
+    public SynonymGapController(FaqService faqService, PluginRegistry pluginRegistry, FeedbackTodoQuery todoQuery) {
         this.faqService = faqService;
         this.pluginRegistry = pluginRegistry;
         this.todoQuery = todoQuery;
     }
 
-    @Operation(summary = "同义问法缺口与候选",
-            description = "返回已发布但同义问法少于 maxSynonyms 条的 FAQ，每个条目附带来自真实未命中问题的候选说法；"
-                    + "候选需人工确认后通过 POST /{id}/synonyms 采纳")
+    @Operation(
+            summary = "同义问法缺口与候选",
+            description = "返回已发布但同义问法少于 maxSynonyms 条的 FAQ，每个条目附带来自真实未命中问题的候选说法；" + "候选需人工确认后通过 POST /{id}/synonyms 采纳")
     @GetMapping("/synonym-gaps")
     public ApiResponse<List<GapView>> gaps(
             @RequestParam(defaultValue = "3") @Min(1) @Max(20) int maxSynonyms,
@@ -113,17 +111,17 @@ public class SynonymGapController {
                 ? Map.of()
                 : faqService.synonymGapsByIds(tenantId, candidates.keySet(), maxSynonyms);
         // 已登记过的说法不再当候选：否则点「采纳」只会得到「本来就已存在」，白跑一趟
-        Map<Long, List<String>> known = confirmed.isEmpty()
-                ? Map.of()
-                : faqService.synonymsOfMany(tenantId, confirmed.keySet());
+        Map<Long, List<String>> known =
+                confirmed.isEmpty() ? Map.of() : faqService.synonymsOfMany(tenantId, confirmed.keySet());
         List<GapView> views = new ArrayList<>(confirmed.size());
         for (FaqService.SynonymGap gap : confirmed.values()) {
-            List<Suggestion> list = withoutKnown(gap, candidates.getOrDefault(gap.faqId(), List.of()),
-                    known.get(gap.faqId()));
+            List<Suggestion> list =
+                    withoutKnown(gap, candidates.getOrDefault(gap.faqId(), List.of()), known.get(gap.faqId()));
             views.add(new GapView(gap.faqId(), gap.question(), gap.synonymCount(), list));
         }
         // 有候选的排前面：没有候选的条目说明近期没人这么问，优先处理更值得处理的
-        views.sort(Comparator.comparingInt((GapView view) -> view.suggestions().size()).reversed()
+        views.sort(Comparator.comparingInt((GapView view) -> view.suggestions().size())
+                .reversed()
                 .thenComparingInt(GapView::synonymCount)
                 .thenComparing(GapView::faqId));
         // 候选不够填满一页时，用没人这么问过的缺口补齐
@@ -141,11 +139,9 @@ public class SynonymGapController {
         return ApiResponse.ok(views.size() > limit ? List.copyOf(views.subList(0, limit)) : views);
     }
 
-    @Operation(summary = "追加同义问法",
-            description = "只追加不覆盖，按归一化文本去重；单条 FAQ 上限 20 条，返回实际新增条数")
+    @Operation(summary = "追加同义问法", description = "只追加不覆盖，按归一化文本去重；单条 FAQ 上限 20 条，返回实际新增条数")
     @PostMapping("/{id}/synonyms")
-    public ApiResponse<AppendResult> append(@PathVariable Long id,
-                                            @Valid @RequestBody SynonymRequest request) {
+    public ApiResponse<AppendResult> append(@PathVariable Long id, @Valid @RequestBody SynonymRequest request) {
         Long tenantId = TenantContext.requireTenantId();
         int added = faqService.appendSynonyms(tenantId, id, request.synonyms(), operator());
         int total = faqService.synonymsOf(tenantId, id).size();
@@ -168,8 +164,8 @@ public class SynonymGapController {
             if (item.question() == null || item.question().isBlank()) {
                 continue;
             }
-            SearchRequest request = new SearchRequest(tenantId, item.question(), SEARCH_TOP_K, 0D, null,
-                    TenantContext.traceId());
+            SearchRequest request =
+                    new SearchRequest(tenantId, item.question(), SEARCH_TOP_K, 0D, null, TenantContext.traceId());
             for (SearchPlugin plugin : pluginRegistry.searchCandidates(request)) {
                 try {
                     List<FaqHit> hits = plugin.search(request);
@@ -195,7 +191,9 @@ public class SynonymGapController {
             // 同一句话被问过多次就是多条调用记录，按归一化文本去重，只留分数最高的那次
             Map<String, Suggestion> deduped = new LinkedHashMap<>();
             for (Suggestion suggestion : entry.getValue()) {
-                deduped.merge(dedupeKey(suggestion.question()), suggestion,
+                deduped.merge(
+                        dedupeKey(suggestion.question()),
+                        suggestion,
                         (old, candidate) -> candidate.score() > old.score() ? candidate : old);
             }
             List<Suggestion> list = new ArrayList<>();
@@ -205,7 +203,8 @@ public class SynonymGapController {
                     list.add(suggestion);
                 }
             }
-            list.sort(Comparator.comparingDouble(Suggestion::score).reversed()
+            list.sort(Comparator.comparingDouble(Suggestion::score)
+                    .reversed()
                     .thenComparing(Comparator.comparingLong(Suggestion::asks).reversed()));
             result.put(entry.getKey(), List.copyOf(list.subList(0, Math.min(MAX_SUGGESTIONS, list.size()))));
         }
@@ -222,8 +221,8 @@ public class SynonymGapController {
      * <p>未命中日志是历史数据，阈值调整或补齐之后，同一句话可能已经能命中；不筛掉这些，
      * 运营点「采纳」只会看到「本来就已存在」，会以为这个入口坏了。</p>
      */
-    private static List<Suggestion> withoutKnown(FaqService.SynonymGap gap, List<Suggestion> list,
-                                                 List<String> synonyms) {
+    private static List<Suggestion> withoutKnown(
+            FaqService.SynonymGap gap, List<Suggestion> list, List<String> synonyms) {
         Set<String> known = new HashSet<>();
         known.add(dedupeKey(gap.question()));
         if (synonyms != null) {
@@ -264,25 +263,20 @@ public class SynonymGapController {
      * @param synonymCount 当前同义问法条数
      * @param suggestions  来自真实未命中问题的候选说法，按相似度倒序
      */
-    public record GapView(Long faqId, String question, int synonymCount, List<Suggestion> suggestions) {
-    }
+    public record GapView(Long faqId, String question, int synonymCount, List<Suggestion> suggestions) {}
 
     /**
      * @param question 用户真实问过的说法
      * @param score    与该 FAQ 的相似度，取值 [0,1]
      * @param asks     该说法在统计窗口内出现的次数
      */
-    public record Suggestion(String question, double score, long asks) {
-    }
+    public record Suggestion(String question, double score, long asks) {}
 
-    public record SynonymRequest(
-            @NotEmpty @Size(max = 20) List<@NotBlank @Size(max = 200) String> synonyms) {
-    }
+    public record SynonymRequest(@NotEmpty @Size(max = 20) List<@NotBlank @Size(max = 200) String> synonyms) {}
 
     /**
      * @param added 本次新增条数（去重后）
      * @param total 该 FAQ 当前同义问法总数
      */
-    public record AppendResult(int added, int total) {
-    }
+    public record AppendResult(int added, int total) {}
 }
