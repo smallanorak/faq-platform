@@ -80,7 +80,7 @@ jobs:
       # 只有 main 的镜像进 GHCR：develop 与特性分支的构建产物不该出现在公共 registry 里
       - name: Log in to GHCR
         if: github.ref == 'refs/heads/main'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
