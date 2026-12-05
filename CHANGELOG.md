@@ -5,8 +5,14 @@
 
 ## [Unreleased]
 
+暂无。
+
+## [0.3.0] - 2026-12-05
+
 ### Added
 
+- 生成计量：`LlmPlugin.complete` 返回文本与 `LlmUsage`，`llm-openai` 解析流末尾的 `usage`（请求带 `stream_options.include_usage`，可用 `FAQ_LLM_REPORT_USAGE=false` 关闭）；`qa_call_log` 新增 `prompt_tokens` / `completion_tokens`（迁移 V17），非生成请求两列为 NULL，调用明细接口一并返回。
+- 租户级系统提示词：`tenant.llm_system_prompt`（迁移 V17）与 `GET/PUT /api/v1/tenant/llm-settings`，管线每次生成前取一次，取值失败回落插件默认值；保存后本机立即生效，多实例最迟一个缓存周期。
 - 生成插件 `faq-platform-llm-openai`：OpenAI 兼容协议（`POST {base-url}/chat/completions`），JDK HttpClient 实现，不引厂商 SDK；支持 SSE 增量输出，超时、失败、空结果统一降级为兜底答案。默认关闭，配置 `FAQ_LLM_ENABLED=true` 与 `--faq.pipeline.steps.generate=true` 后生效。
 - 回答策略 `faq.pipeline.answer-strategy`：`faq-first`（默认，高分直出、有候选才生成）、`hybrid`（零候选也生成）、`llm-first`（一律生成，FAQ 仅作参考）。
 - 多轮问答：新增 `SessionTurnStore` SPI 与 JDBC 实现（`qa_session_turn`，迁移 V16），按 `sessionId` 注入最近 N 轮历史，默认 3 轮；历史读写失败自动退化为单轮。
@@ -19,6 +25,8 @@
 
 ### Changed
 
+- 版本号 `0.2.1` → `0.3.0`：生成、多轮、流式属于功能变更，按语义化版本升 minor。
+- 全局系统提示词留空时回落插件内置默认值：yml 用环境变量占位后，空串不再把提示词整体覆盖掉。
 - 召回打分重写：字符二元组 Jaccard → 「单字 IDF 加权余弦（0.55）+ 字符二元组 Dice（0.45）」，比较前统一做全角转半角、去标点空白、剔除「怎么办 / 如何 / 什么 / 可以 / 吗」等问句骨架词；归一化后完全相同的问句直接判为命中（标准问题 1.0、同义问法 0.98）。
 - 默认阈值 `0.55` → `0.35`（`FAQ_PIPELINE_THRESHOLD`）。依据是跨类目负样本校准：0.35 时同主题改写召回 58.1%、跨主题误命中 0.3%，而 0.55 时召回仅 24.7%。
 - 未命中问题的候选采集改按「最近被问」排序，只被问过一次的新说法不再被高频老问题挤出扫描窗口；同一问法的多次调用按归一化文本去重，只保留最高分，已经能答上的说法不再进入候选。
@@ -31,7 +39,7 @@
 ### Docs
 
 - README 新增「生成、多轮与流式」章节，说明策略取舍、`sessionId` 语义与 SSE 事件格式；能力矩阵补充 `generate` / `streaming` 行的真实状态。
-- README「测试与质量」按当前构建校准（415 例，行 80.6% / 分支 65.0%），新增 `llm-openai` 模块覆盖率。
+- README「测试与质量」按当前构建校准（433 例，行 80.4% / 分支 64.8%），新增 `llm-openai` 模块覆盖率。
 - 接入指南补充流式问答与多轮 `sessionId` 语义，`GENERATED` 的展示建议改为「标注 AI 生成并保留来源」。
 - README 新增「适合谁」与「三种角色的第一小时」，补充在线演示入口与快速启动包下载链接。
 - README 新增「测试与质量」章节，用例数与覆盖率按当前构建校准；「已知限制」与「Roadmap」改为陈述式表述。
@@ -172,7 +180,8 @@
 - WebHook 投递扫描没有原子占用，多副本部署可能重复投递，当前固定单副本
 - 集群模式（Redis 共享 nonce / 限流 / 缓存）需要显式开启，Lite 模式下仅适用单实例
 
-[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/smallanorak/faq-platform/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/smallanorak/faq-platform/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/smallanorak/faq-platform/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/smallanorak/faq-platform/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/smallanorak/faq-platform/releases/tag/v0.1.0
