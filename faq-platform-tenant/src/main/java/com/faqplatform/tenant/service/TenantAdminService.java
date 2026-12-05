@@ -25,16 +25,19 @@ public class TenantAdminService {
     private static final Logger log = LoggerFactory.getLogger(TenantAdminService.class);
 
     private static final String SQL_LIST =
-            "SELECT id, code, name, status, max_faq, max_qps, expire_at " + "FROM tenant WHERE deleted = 0 ORDER BY id";
+            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at "
+                    + "FROM tenant WHERE deleted = 0 ORDER BY id";
 
     private static final String SQL_FIND =
-            "SELECT id, code, name, status, max_faq, max_qps, expire_at " + "FROM tenant WHERE id = ? AND deleted = 0";
+            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at "
+                    + "FROM tenant WHERE id = ? AND deleted = 0";
 
     private static final String SQL_INSERT = "INSERT INTO tenant "
-            + "(id, code, name, isolation, status, max_faq, max_qps) VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?)";
+            + "(id, code, name, isolation, status, max_faq, max_qps, daily_token_limit) "
+            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?)";
 
     private static final String SQL_UPDATE_QUOTA =
-            "UPDATE tenant SET max_faq = ?, max_qps = ? " + "WHERE id = ? AND deleted = 0";
+            "UPDATE tenant SET max_faq = ?, max_qps = ?, daily_token_limit = ? " + "WHERE id = ? AND deleted = 0";
 
     private static final String SQL_UPDATE_STATUS = "UPDATE tenant SET status = ? WHERE id = ? AND deleted = 0";
 
@@ -47,6 +50,7 @@ public class TenantAdminService {
                 rs.getString("status"),
                 rs.getInt("max_faq"),
                 rs.getInt("max_qps"),
+                rs.getLong("daily_token_limit"),
                 expireAt == null ? null : expireAt.toInstant());
     };
 
@@ -64,8 +68,9 @@ public class TenantAdminService {
 
     /**
      * 开通租户。配额必须为正数；扣减到 0 会让租户一条 FAQ 都建不了。
+     * 每日 token 额度传 0 表示不限，非 0 时按每日生成 token 合计限额。
      */
-    public TenantRow create(String code, String name, int maxFaq, int maxQps) {
+    public TenantRow create(String code, String name, int maxFaq, int maxQps, long dailyTokenLimit) {
         if (code == null || code.isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "code 不能为空");
         }
@@ -75,9 +80,12 @@ public class TenantAdminService {
         if (maxFaq <= 0 || maxQps <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "maxFaq / maxQps 必须大于 0");
         }
+        if (dailyTokenLimit < 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "dailyTokenLimit 不能为负数");
+        }
         long id = SnowflakeIds.next();
         try {
-            jdbcTemplate.update(SQL_INSERT, id, code.trim(), name.trim(), maxFaq, maxQps);
+            jdbcTemplate.update(SQL_INSERT, id, code.trim(), name.trim(), maxFaq, maxQps, dailyTokenLimit);
         } catch (DuplicateKeyException ex) {
             throw new BizException(ErrorCode.PARAM_INVALID, "租户编码已存在：" + code.trim());
         }
@@ -85,11 +93,14 @@ public class TenantAdminService {
         return find(id);
     }
 
-    public TenantRow updateQuota(Long id, int maxFaq, int maxQps) {
+    public TenantRow updateQuota(Long id, int maxFaq, int maxQps, long dailyTokenLimit) {
         if (maxFaq <= 0 || maxQps <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "maxFaq / maxQps 必须大于 0");
         }
-        int updated = jdbcTemplate.update(SQL_UPDATE_QUOTA, maxFaq, maxQps, id);
+        if (dailyTokenLimit < 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "dailyTokenLimit 不能为负数");
+        }
+        int updated = jdbcTemplate.update(SQL_UPDATE_QUOTA, maxFaq, maxQps, dailyTokenLimit, id);
         if (updated == 0) {
             throw new BizException(ErrorCode.TENANT_MISSING, "租户不存在：" + id);
         }
@@ -127,15 +138,16 @@ public class TenantAdminService {
     }
 
     /**
-     * @param id       租户 ID。JSON 里序列化为字符串：新租户 ID 是雪花（19 位），
-     *                 超出 JavaScript {@code Number.MAX_SAFE_INTEGER}，按数字下发会被前端
-     *                 静默舍入成另一个 ID，后续 PUT/DELETE 全部打到不存在的租户上
-     * @param code     租户编码
-     * @param name     租户名称
-     * @param status   ENABLED / DISABLED
-     * @param maxFaq   FAQ 条数上限
-     * @param maxQps   每秒请求上限
-     * @param expireAt 到期时间，空表示长期有效
+     * @param id        租户 ID。JSON 里序列化为字符串：新租户 ID 是雪花（19 位），
+     *                  超出 JavaScript {@code Number.MAX_SAFE_INTEGER}，按数字下发会被前端
+     *                  静默舍入成另一个 ID，后续 PUT/DELETE 全部打到不存在的租户上
+     * @param code      租户编码
+     * @param name      租户名称
+     * @param status    ENABLED / DISABLED
+     * @param maxFaq    FAQ 条数上限
+     * @param maxQps    每秒请求上限
+     * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
+     * @param expireAt  到期时间，空表示长期有效
      */
     public record TenantRow(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
@@ -144,5 +156,6 @@ public class TenantAdminService {
             String status,
             int maxFaq,
             int maxQps,
+            long dailyTokenLimit,
             Instant expireAt) {}
 }

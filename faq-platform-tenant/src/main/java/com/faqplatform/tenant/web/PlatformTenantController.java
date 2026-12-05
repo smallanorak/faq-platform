@@ -43,15 +43,16 @@ public class PlatformTenantController {
     @Operation(summary = "开通租户（ID 由雪花生成）")
     @PostMapping
     public ApiResponse<TenantAdminService.TenantRow> create(@Valid @RequestBody CreateRequest request) {
-        return ApiResponse.ok(
-                tenantAdminService.create(request.code(), request.name(), request.maxFaq(), request.maxQps()));
+        return ApiResponse.ok(tenantAdminService.create(
+                request.code(), request.name(), request.maxFaq(), request.maxQps(), request.dailyTokenLimit()));
     }
 
     @Operation(summary = "调整配额并失效本地缓存")
     @PutMapping("/{id}/quota")
     public ApiResponse<TenantAdminService.TenantRow> updateQuota(
             @PathVariable Long id, @Valid @RequestBody QuotaRequest request) {
-        return ApiResponse.ok(tenantAdminService.updateQuota(id, request.maxFaq(), request.maxQps()));
+        return ApiResponse.ok(
+                tenantAdminService.updateQuota(id, request.maxFaq(), request.maxQps(), request.dailyTokenLimit()));
     }
 
     @Operation(summary = "启停租户")
@@ -70,16 +71,23 @@ public class PlatformTenantController {
     }
 
     /**
-     * @param code   租户编码，全局唯一，创建后不可改
-     * @param name   租户名称
-     * @param maxFaq FAQ 条数上限
-     * @param maxQps 每秒请求上限
+     * @param code           租户编码，全局唯一，创建后不可改
+     * @param name           租户名称
+     * @param maxFaq         FAQ 条数上限
+     * @param maxQps         每秒请求上限
+     * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
      */
-    public record CreateRequest(@NotBlank String code, @NotBlank String name, @Min(1) int maxFaq, @Min(1) int maxQps) {}
+    public record CreateRequest(
+            @NotBlank String code,
+            @NotBlank String name,
+            @Min(1) int maxFaq,
+            @Min(1) int maxQps,
+            @Min(0) long dailyTokenLimit) {}
 
     /**
-     * @param maxFaq FAQ 条数上限
-     * @param maxQps 每秒请求上限
+     * @param maxFaq         FAQ 条数上限
+     * @param maxQps         每秒请求上限
+     * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
      */
-    public record QuotaRequest(@Min(1) int maxFaq, @Min(1) int maxQps) {}
+    public record QuotaRequest(@Min(1) int maxFaq, @Min(1) int maxQps, @Min(0) long dailyTokenLimit) {}
 }

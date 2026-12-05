@@ -7,6 +7,7 @@ import com.faqplatform.core.spi.FallbackPhraseResolver;
 import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
+import com.faqplatform.core.spi.TokenQuotaGuard;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
@@ -38,14 +39,16 @@ public class FaqCoreAutoConfiguration {
             PipelineProperties properties,
             ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver,
             ObjectProvider<SessionTurnStore> sessionTurnStore,
-            ObjectProvider<SystemPromptStore> systemPromptStore) {
+            ObjectProvider<SystemPromptStore> systemPromptStore,
+            ObjectProvider<TokenQuotaGuard> tokenQuotaGuard) {
         // 没有业务模块提供实现时 getIfAvailable 返回 null：编排器回落全局兜底话术，按单轮处理
         return new AnswerPipeline(
                 pluginRegistry,
                 properties,
                 fallbackPhraseResolver.getIfAvailable(),
                 sessionTurnStore.getIfAvailable(),
-                systemPromptStore.getIfAvailable());
+                systemPromptStore.getIfAvailable(),
+                tokenQuotaGuard.getIfAvailable());
     }
 
     @Bean
