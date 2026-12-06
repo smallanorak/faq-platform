@@ -139,4 +139,33 @@ class SensitiveWordFilterPluginTest {
 
         assertFalse(plugin.check(1L, "代开").allowed());
     }
+
+    @Test
+    void storeEntriesDecideBlockMaskAndWarn() {
+        SensitiveWordStore store = tenantId -> List.of(
+                new SensitiveWordEntry("坏词", "ILLEGAL", "BLOCK"),
+                new SensitiveWordEntry("广告", "AD", "MASK"),
+                new SensitiveWordEntry("提示词", "ABUSE", "WARN"));
+        SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(List.of(), null, store);
+
+        assertTrue(plugin.enabled(), "库内词表存在时应启用，即便内联词为空");
+        assertFalse(plugin.check(1L, "这是坏词").allowed());
+
+        FilterDecision masked = plugin.check(1L, "加我广告看详情");
+        assertTrue(masked.allowed());
+        assertEquals("加我***看详情", masked.text());
+
+        assertTrue(plugin.check(1L, "只是提示词").allowed());
+    }
+
+    @Test
+    void storeFailureFallsBackToInlineWords() {
+        SensitiveWordStore broken = tenantId -> {
+            throw new IllegalStateException("db down");
+        };
+        SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(List.of("代开"), null, broken);
+
+        assertFalse(plugin.check(1L, "代开一张发票").allowed());
+        assertTrue(plugin.check(1L, "普通问题").allowed());
+    }
 }

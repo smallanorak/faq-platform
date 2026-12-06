@@ -6,6 +6,7 @@ import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
 import com.faqplatform.core.model.LlmUsage;
 import com.faqplatform.core.spi.LlmPlugin;
+import com.faqplatform.core.spi.TenantLlmConfigStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -21,6 +22,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 
 /**
  * OpenAI 兼容协议的生成插件。
@@ -39,9 +41,16 @@ public class OpenAiLlmPlugin implements LlmPlugin {
     private final OpenAiLlmProperties properties;
     private final HttpClient httpClient;
     private final URI endpoint;
+    /** 租户自有模型；为空表示所有租户都走平台默认配置。用 Provider 延迟解析，避免装配顺序敏感。 */
+    private final ObjectProvider<TenantLlmConfigStore> overrideStore;
 
     public OpenAiLlmPlugin(OpenAiLlmProperties properties) {
+        this(properties, null);
+    }
+
+    public OpenAiLlmPlugin(OpenAiLlmProperties properties, ObjectProvider<TenantLlmConfigStore> overrideStore) {
         this.properties = properties;
+        this.overrideStore = overrideStore;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.min(5000, properties.timeoutMs())))
                 .build();
@@ -94,12 +103,20 @@ public class OpenAiLlmPlugin implements LlmPlugin {
      */
     @Override
     public LlmCompletion complete(LlmRequest request, java.util.function.Consumer<String> onDelta) {
-        String payload = buildPayload(request).toString();
-        HttpRequest httpRequest = HttpRequest.newBuilder(endpoint)
+        TenantLlmConfigStore.LlmOverride override = overrideFor(request.tenantId());
+        String payload = buildPayload(request, override == null ? properties.model() : override.model())
+                .toString();
+        String apiKey = override == null
+                        || override.apiKey() == null
+                        || override.apiKey().isBlank()
+                ? properties.apiKey()
+                : override.apiKey();
+        URI target = override == null ? endpoint : URI.create(resolveEndpoint(override.baseUrl()));
+        HttpRequest httpRequest = HttpRequest.newBuilder(target)
                 .timeout(Duration.ofMillis(properties.timeoutMs()))
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
-                .header("Authorization", "Bearer " + properties.apiKey())
+                .header("Authorization", "Bearer " + apiKey)
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
         HttpResponse<InputStream> response;
@@ -173,13 +190,30 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         }
     }
 
+    /** 取租户覆盖；租户模块未装配或读库失败时回落到平台默认，不因配置查询把生成打挂。 */
+    private TenantLlmConfigStore.LlmOverride overrideFor(Long tenantId) {
+        if (overrideStore == null || tenantId == null) {
+            return null;
+        }
+        try {
+            TenantLlmConfigStore store = overrideStore.getIfAvailable();
+            return store == null ? null : store.findOverride(tenantId).orElse(null);
+        } catch (RuntimeException ex) {
+            return null;
+        }
+    }
+
     /**
      * 构造请求体。消息顺序：system（提示词 + 参考资料）→ 历史问答 → 当前问题。
      * 参考资料放在 system 里而不是当前问题里，是为了让模型把它当约束而不是对话内容。
      */
     ObjectNode buildPayload(LlmRequest request) {
+        return buildPayload(request, properties.model());
+    }
+
+    ObjectNode buildPayload(LlmRequest request, String model) {
         ObjectNode root = MAPPER.createObjectNode();
-        root.put("model", properties.model());
+        root.put("model", model);
         root.put("stream", true);
         if (properties.reportUsage()) {
             // 流式默认不回传用量，需要显式打开；末尾会多一条只带 usage 的 chunk

@@ -29,6 +29,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-openapi</artifactId>
         </dependency>
+        <!-- 门户敏感词：复用过滤模块的词库读写与缓存失效 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-filter</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

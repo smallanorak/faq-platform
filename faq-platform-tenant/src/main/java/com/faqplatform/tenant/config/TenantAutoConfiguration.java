@@ -8,6 +8,7 @@ import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.faqplatform.tenant.service.AdminTokenService;
 import com.faqplatform.tenant.service.TenantAdminService;
 import com.faqplatform.tenant.service.TenantModeGate;
+import com.faqplatform.tenant.service.TenantModelConfigService;
 import com.faqplatform.tenant.web.AdminAuthFilter;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.AdminTokenStore;
@@ -76,6 +77,23 @@ public class TenantAutoConfiguration {
     public TenantModeGate tenantModeGate(
             DataSource dataSource, @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl) {
         return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl);
+    }
+
+    /**
+     * 租户模型配置：Key 加密依赖主密钥 Bean，未配置时仍注册服务（查询可用、保存 Key 报错），
+     * 避免开发环境不配密钥就起不来。
+     */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public TenantModelConfigService tenantModelConfigService(
+            DataSource dataSource,
+            ObjectProvider<com.faqplatform.core.crypto.SecretCipher> cipher,
+            ApplicationEventPublisher events,
+            @Value("${faq.tenant.model-cache-ttl:60s}") Duration modelCacheTtl,
+            @Value("${faq.tenant.model-probe-timeout:8s}") Duration probeTimeout) {
+        return new TenantModelConfigService(
+                new JdbcTemplate(dataSource), cipher.getIfAvailable(), events, modelCacheTtl, probeTimeout);
     }
 
     @Bean

@@ -7,8 +7,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -28,8 +31,10 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
     /** 文件词表的检查间隔：5 秒足够覆盖"运营改完词立刻验证"的场景，又不会每请求都碰磁盘。 */
     private static final long DEFAULT_RELOAD_CHECK_MILLIS = 5_000L;
 
-    /** 内联词表，文件不可用时始终可回落。 */
+    /** 内联词表，文件与库都不可用时始终可回落。 */
     private final List<String> inlineWords;
+    /** 库内词表（平台模板 ∪ 租户词）；未装配时为 null。 */
+    private final SensitiveWordStore store;
     /** 外部词表路径；null 表示只用内联词表。 */
     private final Path wordsFile;
     /** 磁盘 stat 的最小间隔；测试注入 0 以便立即观察变更。 */
@@ -51,8 +56,17 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
         this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS);
     }
 
-    /** 可见性放宽到包级：仅供测试把检查间隔压到 0，生产走上面两个构造器。 */
+    public SensitiveWordFilterPlugin(List<String> words, String wordsFile, SensitiveWordStore store) {
+        this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS, store);
+    }
+
+    /** 可见性放宽到包级：仅供测试把检查间隔压到 0，生产走上面三个构造器。 */
     SensitiveWordFilterPlugin(List<String> words, String wordsFile, long reloadCheckMillis) {
+        this(words, wordsFile, reloadCheckMillis, null);
+    }
+
+    SensitiveWordFilterPlugin(List<String> words, String wordsFile, long reloadCheckMillis, SensitiveWordStore store) {
+        this.store = store;
         this.inlineWords = normalize(words);
         this.wordsFile = (wordsFile == null || wordsFile.isBlank()) ? null : Paths.get(wordsFile.trim());
         this.reloadCheckMillis = Math.max(0L, reloadCheckMillis);
@@ -74,7 +88,8 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
 
     @Override
     public boolean enabled() {
-        return !currentWords().isEmpty();
+        // 库内词表按租户变化，启停不能只看内联词表
+        return store != null || !currentWords().isEmpty();
     }
 
     @Override
@@ -82,14 +97,54 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
         if (text == null || text.isEmpty()) {
             return FilterDecision.pass(text);
         }
-        String lower = text.toLowerCase(Locale.ROOT);
+        List<SensitiveWordEntry> entries = effectiveEntries(tenantId);
+        if (entries.isEmpty()) {
+            return FilterDecision.pass(text);
+        }
+        String masked = text;
+        for (SensitiveWordEntry entry : entries) {
+            if (!containsIgnoreCase(masked, entry.word())) {
+                continue;
+            }
+            if ("MASK".equals(entry.action())) {
+                masked = Pattern.compile(Pattern.quote(entry.word()), Pattern.CASE_INSENSITIVE)
+                        .matcher(masked)
+                        .replaceAll("***");
+                log.info("[tenant={}] 命中敏感词并脱敏，类别={}", tenantId, entry.category());
+                continue;
+            }
+            if ("WARN".equals(entry.action())) {
+                log.warn("[tenant={}] 命中敏感词（仅告警），类别={}", tenantId, entry.category());
+                continue;
+            }
+            log.info("[tenant={}] 命中敏感词，类别={}", tenantId, entry.category());
+            return FilterDecision.block("命中敏感词");
+        }
+        return FilterDecision.pass(masked);
+    }
+
+    /** 内联/文件词按 BLOCK 处理，库内词保留各自动作；长词优先，避免短词先命中掩盖长词。 */
+    private List<SensitiveWordEntry> effectiveEntries(Long tenantId) {
+        List<SensitiveWordEntry> entries = new ArrayList<>();
         for (String word : currentWords()) {
-            if (lower.contains(word)) {
-                log.info("[tenant={}] 命中敏感词", tenantId);
-                return FilterDecision.block("命中敏感词");
+            entries.add(new SensitiveWordEntry(word, "ILLEGAL", "BLOCK"));
+        }
+        if (store != null) {
+            try {
+                entries.addAll(store.effective(tenantId));
+            } catch (RuntimeException ex) {
+                // 词库读失败按「没有库内词」处理，保留内联词，避免过滤整体失效
+                log.warn("[tenant={}] 读取敏感词库失败，仅使用本地词表", tenantId, ex);
             }
         }
-        return FilterDecision.pass(text);
+        entries.sort(Comparator.comparingInt(
+                        (SensitiveWordEntry entry) -> entry.word().length())
+                .reversed());
+        return entries;
+    }
+
+    private static boolean containsIgnoreCase(String text, String word) {
+        return text.toLowerCase(Locale.ROOT).contains(word);
     }
 
     /** 当前词表来源，便于排障：inline 表示没启用文件或文件读不到，file 来源会带上路径。 */
