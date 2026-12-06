@@ -29,7 +29,7 @@ public class OpenApiConfig {
                                 .version("v1")
                                 .description(
                                         """
-                                多租户 FAQ 智能问答中台。
+                                面向全行业的 FAQ + 智能客服 AI 应用落地平台。
 
                                 ## 怎么填令牌
 
