@@ -189,13 +189,13 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 
 ## 接口文档（Swagger UI）
 
-服务起来后打开 `http://localhost:8080/swagger-ui.html`，55 条路径 / 69 个操作按租户侧 / 平台侧 / 开放接口三个下拉分组排列，组内共 17 个业务标签：
+服务起来后打开 `http://localhost:8080/swagger-ui.html`，Swagger UI 三个分组共 72 条路径 / 92 个操作；全量 `/v3/api-docs`（含门户）为 115 条路径 / 143 个操作：
 
 | 分组 | 路径前缀 | 鉴权 | 说明 |
 |---|---|---|---|
-| `admin-租户管理`（9 个标签） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、常用语、WebHook、排障，47 条 |
-| `platform-平台治理`（7 个标签） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、令牌管理、跨租户审计/用量/排障/内容查看，20 条 |
-| `openapi-外部接入` | `/openapi/**` | 四个签名头 | 给第三方系统的问答与反馈，2 条 |
+| `admin-租户管理`（12 个标签） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、常用语、WebHook、排障，48 条 |
+| `platform-平台治理`（10 个标签） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、令牌管理、套餐规则、跨租户审计/用量/排障/内容查看，21 条 |
+| `openapi-外部接入`（1 个标签） | `/openapi/**` | 四个签名头 | 给第三方系统的问答与反馈，3 条 |
 
 用法：点右上角 **Authorize**，按分组填对应令牌（本地默认 `local-admin-token` / `local-platform-token`），之后该组所有接口自动带上请求头；页面刷新不丢。每个请求会显示服务端耗时。
 
@@ -282,6 +282,7 @@ http://localhost:8080/console
 - 套餐运营：平台管理台「套餐规则」页可调整额度、单价、QPS/FAQ 上限、试用天数与启停；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。
 - 短信通道：默认 `faq.console.sms.mock-enabled=true`，只写日志且手机号掩码，验证码默认不落日志（需显式开 `faq.console.sms.log-code`），不发外部请求；接真实网关时设为 false 并配 `faq.console.sms.url`，服务端按 JSON（`phone/scene/code/signName/templateCode`）POST，可选 Bearer token。网关非 2xx，或 HTTP 200 但 `code` 不等于配置的成功码，都会作废本次验证码并报错，不会让用户卡在冷却里。`prod` profile 下 mock 直接启动失败。
 - 试用与免费档：注册默认 TRIAL 14 天；每天 01:30 把到期租户降到 FREE（每月 100 次生成 / 20 万 token / 3 QPS / 200 条 FAQ），不删数据与余额。付费套餐到期后先给 3 天宽限，超过后每天 01:45 降 FREE；开启自动续订的订阅在到期前 3 天按余额扣月费。FREE 的调用次数或 token 任一套餐额度用完即拒绝生成，即使账上有余额也不放行，升级付费套餐即恢复；试用到期前 7 天起门户顶部展示剩余天数与升级入口。
+- 计费闭环细节（日聚合补算、账单状态机、余额扣款、自动续订、套餐规则接口与配置）见 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)。
 
 ## 调用示例
 
@@ -966,6 +967,8 @@ faq:
 | 接入凭据 | `FAQ_APP_SECRET_KEY` / `FAQ_APP_SECRET_KEY_PREVIOUS` / `FAQ_APP_CREDENTIAL_CACHE_TTL` | 空 / 空 / 60s | 64 位 hex（`openssl rand -hex 32`）；**接入凭据与 WebHook 订阅密钥共用这一对**；不配主密钥则平台端不能签发凭据、库里密文凭据不可用、WebHook 密钥退回明文存；`PREVIOUS` 只在轮换灰度期填，填错格式启动即失败 |
 | 管理台页面 | `FAQ_ADMIN_UI_ENABLED` | true | false 时 `/admin.html` 返回 404；页面仍在 jar 内，其它静态资源与接口不受影响 |
 | 门户短信 | `FAQ_CONSOLE_SMS_MOCK_ENABLED` / `FAQ_CONSOLE_SMS_URL` / `FAQ_CONSOLE_SMS_TOKEN` / `FAQ_CONSOLE_SMS_SIGN_NAME` / `FAQ_CONSOLE_SMS_TEMPLATE_CODE` / `FAQ_CONSOLE_SMS_TIMEOUT` / `FAQ_CONSOLE_SMS_LOG_CODE` / `FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD` / `FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE` | true / 空 / 空 / 空 / 空 / 5s / false / code / 0 | mock 只打日志且手机号掩码，验证码默认不落日志；生产必须关 mock 并配 http/https 网关，未配 url 启动失败；`prod` profile 下 mock 会拒绝启动 |
+| 月结账单 | `FAQ_BILLING_BILL_JOB_ENABLED` | true | 每月 1 日 02:00 生成上月账单并尝试余额扣款；cron 可用 `faq.billing.bill-cron` 覆盖；账单按 `(tenant_id, period)` 唯一，重复执行不重复出账 |
+| 额度闸门 | `FAQ_BILLING_QUOTA_GATE_ENABLED` | true | 生成前的套餐/余额/未付账单检查；关闭后只保留召回与原有生成逻辑 |
 | 试用降档 | `FAQ_BILLING_TRIAL_EXPIRY_ENABLED` / `FAQ_BILLING_TRIAL_EXPIRY_CRON` / `FAQ_BILLING_TRIAL_PLAN` | true / `0 30 1 * * ?` / TRIAL | 每天 01:30 把过期试用租户降到 FREE；试用套餐编码与注册开通共用同一个变量；多实例会重复执行，但更新幂等 |
 | 付费到期 | `FAQ_BILLING_GRACE_DAYS` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_ENABLED` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_CRON` | 3 / true / `0 45 1 * * ?` | 付费套餐到期后宽限 3 天，超过后每天 01:45 降到 FREE；只改套餐与配额，不删数据 |
 | 自动续订 | `FAQ_BILLING_AUTO_RENEW_ENABLED` / `FAQ_BILLING_AUTO_RENEW_DAYS` / `FAQ_BILLING_AUTO_RENEW_CRON` | true / 3 / `0 15 2 * * ?` | 每天 02:15 扫到期前 N 天的订阅，按余额扣月费并延长；余额不足只告警，不自动关开关 |
@@ -1105,7 +1108,7 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 **中期**
 
 - 管理台升级：方案 C 的 Vue3 管理后台与 Starter 嵌入模式，现有单页管理台保持可用，方案对比见 [docs/前端方案-A-B-C.md](docs/前端方案-A-B-C.md)
-- 全局插件管理与套餐 / 计费，补齐平台端的运营能力
+- 全局插件管理：平台端已具备套餐、订阅、余额、账单与支付闭环，后续补插件版本与灰度管理
 - 依赖大版本迁移：Spring Boot 3.5、springdoc 3、testcontainers 2、spotless 3（跟踪 issue #10）
 - 多实例端到端验证：`docker-compose-cluster.yml` 纳入 CI，覆盖共享 nonce、限流与索引失效广播
 

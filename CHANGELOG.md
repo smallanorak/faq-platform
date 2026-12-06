@@ -7,6 +7,8 @@
 
 ### Added
 
+- 新增 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)：记录日聚合补算、TIME/TRAFFIC 计费口径、账单状态机、余额扣款、宽限期、自动续订、套餐规则接口与上线检查；README 与计费方案同步补充。
+
 - 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
 - 开通引导：`GET /api/v1/console/onboarding` 回接入模式/套餐/试用到期/凭据数，`PUT /mode` 选模式，`PUT /complete` 标记完成（限租户 OWNER）。
 - 核心 `GenerationGate` SPI：Pipeline 在生成前询问「该租户能否生成」，默认实现放行；`tenant` 模块提供 `TenantModeGate`，读 `tenant.mode`，带短 TTL 缓存，门户改模式时主动失效（`faq.tenant.mode-cache-ttl`）。
