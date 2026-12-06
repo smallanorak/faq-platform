@@ -37,6 +37,7 @@
         <module>faq-platform-statistic</module>
         <module>faq-platform-admin</module>
         <module>faq-platform-openapi</module>
+        <module>faq-platform-billing</module>
         <module>faq-platform-server</module>
     </modules>
 
@@ -128,6 +129,11 @@
             <dependency>
                 <groupId>com.faqplatform</groupId>
                 <artifactId>faq-platform-openapi</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-billing</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

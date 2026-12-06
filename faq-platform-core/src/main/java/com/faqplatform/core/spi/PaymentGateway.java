@@ -1,0 +1,54 @@
+package com.faqplatform.core.spi;
+
+import java.util.Map;
+
+/**
+ * 支付通道抽象：在线（微信/支付宝）、沙箱（Mock）与人工（MANUAL）共用一套下单/查单/回调语义。
+ *
+ * <p>实现方只负责与渠道交互与验签；订单状态、入账与幂等由计费模块统一处理，
+ * 保证「在线回调」与「线下核销」走同一个入账函数。</p>
+ */
+public interface PaymentGateway {
+
+    /** 通道标识，与 {@code payment_order.channel} 一致：MANUAL/WECHAT/ALIPAY/MOCK。 */
+    String channel();
+
+    /** 下单；返回可展示给用户的支付地址，人工/对公转账可为 null。 */
+    CreateResult create(CreateRequest request);
+
+    /** 主动查单，用于「我已完成支付」与定时补偿。 */
+    QueryResult query(String outTradeNo);
+
+    /**
+     * 回调验签与解析。
+     *
+     * @return 验签失败返回 {@code verified=false}；成功时给出订单号、渠道单号与实付金额
+     */
+    NotifyResult verifyNotify(Map<String, String> headers, String body);
+
+    /**
+     * @param outTradeNo 平台订单号
+     * @param amountCent 应付金额（分）
+     * @param subject    订单标题
+     * @param notifyUrl  回调地址，人工通道忽略
+     */
+    record CreateRequest(String outTradeNo, long amountCent, String subject, String notifyUrl) {}
+
+    /** @param payUrl 收银台/二维码/跳转地址；人工通道返回 null，由前端展示对公信息 */
+    record CreateResult(String payUrl, String channelTradeNo) {}
+
+    /** @param state PAID/PENDING/CLOSED/UNKNOWN */
+    record QueryResult(String state, String channelTradeNo, long amountCent, String message) {
+
+        public boolean paid() {
+            return "PAID".equals(state);
+        }
+    }
+
+    /**
+     * @param verified 验签是否通过
+     * @param paid     是否支付成功（验签通过但渠道报失败时为 false）
+     */
+    record NotifyResult(
+            boolean verified, boolean paid, String outTradeNo, String channelTradeNo, long amountCent, String message) {}
+}

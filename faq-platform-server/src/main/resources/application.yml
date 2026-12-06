@@ -195,6 +195,21 @@ faq:
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
+  # 计费与支付：商户号/密钥/证书在 payment_channel_config 表里维护，这里只放总开关与线下收款信息
+  billing:
+    enabled: ${FAQ_BILLING_ENABLED:true}
+    # 订单有效期，过期后前端应重新下单
+    order-ttl: ${FAQ_BILLING_ORDER_TTL:2h}
+    # 沙箱收银台地址前缀；同源部署留空即可。生产必须把 mock-enabled 设为 false
+    pay-base-url: ${FAQ_BILLING_PAY_BASE_URL:}
+    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:true}
+    # 月结账单生成任务：默认每月 1 日 02:00
+    bill-job-enabled: ${FAQ_BILLING_BILL_JOB_ENABLED:true}
+    manual:
+      bank-name: ${FAQ_BILLING_MANUAL_BANK:示例银行青岛分行}
+      account-name: ${FAQ_BILLING_MANUAL_ACCOUNT_NAME:示例科技有限公司}
+      account-no: ${FAQ_BILLING_MANUAL_ACCOUNT_NO:0000 0000 0000 0000}
+      remark: ${FAQ_BILLING_MANUAL_REMARK:转账附言请填写订单号}
   openapi:
     # 签名时间戳容差（秒）：跨时区或时钟漂移大的客户现场需要放宽
     timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}

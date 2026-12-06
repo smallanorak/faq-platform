@@ -71,6 +71,10 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-openapi</artifactId>
         </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-billing</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>com.mysql</groupId>

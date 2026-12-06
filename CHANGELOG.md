@@ -10,8 +10,17 @@
 - 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
 - 开通引导：`GET /api/v1/console/onboarding` 回接入模式/套餐/试用到期/凭据数，`PUT /mode` 选模式，`PUT /complete` 标记完成（限租户 OWNER）。
 - 核心 `GenerationGate` SPI：Pipeline 在生成前询问「该租户能否生成」，默认实现放行；`tenant` 模块提供 `TenantModeGate`，读 `tenant.mode`，带短 TTL 缓存，门户改模式时主动失效（`faq.tenant.mode-cache-ttl`）。
+- 门户用量看板：`GET /api/v1/console/usage/overview|trend|top-missed`。今日指标走明细、本月计费口径走 `qa_stat_daily`，命中率与平均耗时剔除被拒绝请求；全部按会话租户取数。
+- 新增 `faq-platform-billing` 模块（第 17 个 reactor 模块）：套餐、订阅、余额流水、账单与支付订单。核心新增 `PaymentGateway` SPI，内置 MANUAL（线下列转）与 MOCK（沙箱）两个实现。
+- 门户计费接口：`GET /api/v1/console/billing/overview|plans|bills|bills/{id}|ledger|orders/{no}`、`POST /api/v1/console/billing/recharge|subscribe|orders/{no}/sync|orders/{no}/mock-pay`。金额一律用分，充值 1 元起，订阅仅 TIME 套餐、单次 1–36 个月。
+- 支付回调与核销：`POST /api/v1/pay/notify/{channel}` 公开验签入口；`POST /api/v1/platform/billing/orders/{no}/confirm` 供运营核销线下转账。回调先记 `payment_notify_log`，再 CAS `PENDING→PAID`，只有 CAS 成功的那一次入账。
+- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费，TIME 收套餐费并对超出部分计超额费；重复执行不覆盖已有账单。
 
 ### Changed
+
+- V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
+- 订阅支付不加余额，直接激活订阅并对齐 `tenant.plan_code/max_qps/max_faq/expire_at`；否则 TIME 套餐会同时拥一笔可提现余额。
+- 计费与支付配置新增 `faq.billing.*`（总开关、订单有效期、沙箱开关与收银台前缀、线下对公信息）；生产必须关闭 `mock-enabled`。商户号/密钥/证书仍只从 `payment_channel_config` 读取。
 
 - 接入模式真正生效：`mode=FAQ` 时只走召回与兜底，不再调用生成；`BOT`/`BOTH` 才允许生成与闲聊。闸门读库异常一律放行，避免把问答打成大面积兜底。
 - appId 校验放宽为小写字母/数字/下划线/中划线，门户签发的 `faq_` 前缀凭据可直接用于轮换、启停与删除。

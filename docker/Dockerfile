@@ -22,6 +22,7 @@ COPY faq-platform-plugin/rerank-openai/pom.xml faq-platform-plugin/rerank-openai
 COPY faq-platform-statistic/pom.xml faq-platform-statistic/
 COPY faq-platform-admin/pom.xml faq-platform-admin/
 COPY faq-platform-openapi/pom.xml faq-platform-openapi/
+COPY faq-platform-billing/pom.xml faq-platform-billing/
 COPY faq-platform-server/pom.xml faq-platform-server/
 RUN mvn -B -q -pl faq-platform-server -am dependency:go-offline
 

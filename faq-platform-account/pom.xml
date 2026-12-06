@@ -34,6 +34,16 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-filter</artifactId>
         </dependency>
+        <!-- 门户用量看板：复用统计模块的明细/日聚合口径 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-statistic</artifactId>
+        </dependency>
+        <!-- 门户计费：套餐、订阅、余额与支付订单 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-billing</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
