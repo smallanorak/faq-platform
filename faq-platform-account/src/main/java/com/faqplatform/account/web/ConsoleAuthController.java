@@ -103,6 +103,13 @@ public class ConsoleAuthController {
         return ApiResponse.ok(AuthView.of(result));
     }
 
+    @Operation(summary = "忘记口令重置", description = "RESET 验证码校验后设置新口令，并解除失败锁定、吊销全部会话")
+    @PostMapping("/reset-password")
+    public ApiResponse<Void> resetPassword(@Valid @RequestBody ResetRequest request) {
+        userAccountService.resetPassword(request.phone(), request.smsCode(), request.newPassword());
+        return ApiResponse.ok(null);
+    }
+
     @Operation(summary = "退出登录", description = "吊销当前会话并清 Cookie")
     @PostMapping("/logout")
     public ApiResponse<Void> logout(HttpServletRequest http, HttpServletResponse response) {
@@ -223,6 +230,11 @@ public class ConsoleAuthController {
      */
     public record PasswordRequest(
             @NotBlank(message = "原口令不能为空") String oldPassword,
+            @NotBlank(message = "新口令不能为空") @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String newPassword) {}
+
+    public record ResetRequest(
+            @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
+            @NotBlank(message = "验证码不能为空") String smsCode,
             @NotBlank(message = "新口令不能为空") @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String newPassword) {}
 
     /**

@@ -165,6 +165,29 @@ class UserAccountServiceTest {
     }
 
     @Test
+    @DisplayName("忘记口令：验证码重置后新口令可登录，旧会话全部吊销")
+    void resetPasswordWithSmsCode() {
+        UserAccountService.AuthResult registered = register("13800138000", "Passw0rd!", "测试租户");
+        String code = smsCodeService.send("13800138000", "RESET", "9.9.9.9");
+
+        service.resetPassword("13800138000", code, "NewPass123");
+
+        assertThat(new PasswordHasher()
+                        .matches(
+                                "NewPass123",
+                                jdbc.queryForObject(
+                                        "SELECT password_hash FROM user_account WHERE id = ?",
+                                        String.class,
+                                        registered.userId())))
+                .isTrue();
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM user_session WHERE user_id = ? AND revoked = 0",
+                        Integer.class,
+                        registered.userId()))
+                .isZero();
+    }
+
+    @Test
     @DisplayName("登录：口令正确建会话，口令错误统一报凭据不正确")
     void loginWithPassword() {
         UserAccountService.AuthResult registered = register("13800138000", "Passw0rd!", "测试租户");

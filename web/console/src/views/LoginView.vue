@@ -12,16 +12,27 @@ const tab = ref<'login' | 'register'>('login')
 const loginMode = ref<'password' | 'sms'>('password')
 const loading = ref(false)
 const countdown = ref(0)
+const resetCountdown = ref(0)
 const devCode = ref('')
+const resetVisible = ref(false)
 
 const login = reactive({ phone: '', password: '', smsCode: '' })
 const register = reactive({ phone: '', smsCode: '', password: '', tenantName: '' })
+const reset = reactive({ phone: '', smsCode: '', newPassword: '', confirmPassword: '' })
 
 function tick() {
   countdown.value = 60
   const timer = setInterval(() => {
     countdown.value -= 1
     if (countdown.value <= 0) clearInterval(timer)
+  }, 1000)
+}
+
+function tickReset() {
+  resetCountdown.value = 60
+  const timer = setInterval(() => {
+    resetCountdown.value -= 1
+    if (resetCountdown.value <= 0) clearInterval(timer)
   }, 1000)
 }
 
@@ -39,6 +50,61 @@ async function sendCode(scene: 'LOGIN' | 'REGISTER', phone: string) {
   devCode.value = result.devCode || ''
   ElMessage.success(devCode.value ? `验证码（开发环境）：${devCode.value}` : '验证码已发送')
   tick()
+}
+
+async function sendResetCode() {
+  if (resetCountdown.value > 0) return
+  if (!/^1[3-9]\d{9}$/.test(reset.phone)) {
+    ElMessage.warning('请先填写正确的手机号')
+    return
+  }
+  const result = await request<{ ttlSeconds: number; devCode?: string }>({
+    url: '/auth/sms/send',
+    method: 'post',
+    data: { phone: reset.phone, scene: 'RESET' }
+  })
+  devCode.value = result.devCode || ''
+  ElMessage.success(devCode.value ? `验证码（开发环境）：${devCode.value}` : '验证码已发送')
+  tickReset()
+}
+
+function openReset() {
+  reset.phone = login.phone
+  reset.smsCode = ''
+  reset.newPassword = ''
+  reset.confirmPassword = ''
+  resetVisible.value = true
+}
+
+async function submitReset() {
+  if (!/^1[3-9]\d{9}$/.test(reset.phone)) {
+    ElMessage.warning('请填写正确的手机号')
+    return
+  }
+  if (reset.newPassword.length < 8) {
+    ElMessage.warning('新口令至少 8 位')
+    return
+  }
+  if (reset.newPassword !== reset.confirmPassword) {
+    ElMessage.warning('两次输入的口令不一致')
+    return
+  }
+  loading.value = true
+  try {
+    await request({
+      url: '/auth/reset-password',
+      method: 'post',
+      data: { phone: reset.phone, smsCode: reset.smsCode, newPassword: reset.newPassword }
+    })
+    resetVisible.value = false
+    login.phone = reset.phone
+    login.password = ''
+    loginMode.value = 'password'
+    tab.value = 'login'
+    ElMessage.success('口令已重置，请用新口令登录')
+  } finally {
+    loading.value = false
+  }
 }
 
 async function submitLogin() {
@@ -100,6 +166,9 @@ async function submitRegister() {
               </div>
             </el-form-item>
             <el-button type="primary" native-type="submit" :loading="loading" class="submit">登录</el-button>
+            <div class="login-hint">
+              <el-link type="primary" :underline="false" @click="openReset">忘记口令？用短信重置</el-link>
+            </div>
           </el-form>
         </el-tab-pane>
 
@@ -127,6 +196,29 @@ async function submitRegister() {
         </el-tab-pane>
       </el-tabs>
     </div>
+
+    <el-dialog v-model="resetVisible" title="重置口令" width="380px" append-to-body>
+      <el-form label-position="top" @submit.prevent="submitReset">
+        <el-form-item label="手机号">
+          <el-input v-model="reset.phone" maxlength="11" placeholder="11 位手机号" />
+        </el-form-item>
+        <el-form-item label="验证码">
+          <div class="code-row">
+            <el-input v-model="reset.smsCode" maxlength="6" placeholder="6 位验证码" />
+            <el-button :disabled="resetCountdown > 0" @click="sendResetCode">
+              {{ resetCountdown > 0 ? `${resetCountdown}s` : '获取验证码' }}
+            </el-button>
+          </div>
+        </el-form-item>
+        <el-form-item label="新口令">
+          <el-input v-model="reset.newPassword" type="password" show-password placeholder="至少 8 位" />
+        </el-form-item>
+        <el-form-item label="确认新口令">
+          <el-input v-model="reset.confirmPassword" type="password" show-password placeholder="再输入一次" />
+        </el-form-item>
+        <el-button type="primary" native-type="submit" :loading="loading" class="submit">重置并返回登录</el-button>
+      </el-form>
+    </el-dialog>
   </div>
 </template>
 
@@ -179,5 +271,9 @@ h1 {
 .submit {
   width: 100%;
   margin-top: 6px;
+}
+.login-hint {
+  margin-top: 10px;
+  text-align: right;
 }
 </style>

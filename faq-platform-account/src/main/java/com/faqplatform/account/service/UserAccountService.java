@@ -257,6 +257,33 @@ public class UserAccountService {
         sessionService.revokeAll(userId);
     }
 
+    /**
+     * 忘记口令重置：验证 RESET 验证码后设置新口令，并解除失败锁定、踢掉所有会话。
+     *
+     * <p>账号不存在也返回验证码错误，不暴露手机号是否注册；验证码由 {@link SmsCodeService} 限次消费。</p>
+     */
+    public void resetPassword(String phone, String smsCode, String newPassword) {
+        if (newPassword == null || newPassword.length() < 8) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "新口令至少 8 位");
+        }
+        String normalized = PhoneCodec.normalize(phone);
+        assertPhone(normalized);
+        String phoneHash = phoneCodec.hash(normalized);
+        smsCodeService.verify(phoneHash, "RESET", smsCode);
+        AccountRow account = findByPhoneHash(phoneHash).orElseThrow(() -> new BizException(ErrorCode.USR_CODE_INVALID));
+        if ("DISABLED".equals(account.status())) {
+            throw new BizException(ErrorCode.USR_DISABLED);
+        }
+        transactionTemplate.execute(status -> {
+            jdbcTemplate.update(
+                    "UPDATE user_account SET password_hash = ?, failed_count = 0, locked_until = NULL WHERE id = ?",
+                    passwordHasher.hash(newPassword),
+                    account.id());
+            return null;
+        });
+        sessionService.revokeAll(account.id());
+    }
+
     public void logout(String token) {
         sessionService.revoke(token);
     }
