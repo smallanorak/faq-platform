@@ -7,6 +7,11 @@
 
 ### Added
 
+- 退款：平台侧 `POST /api/v1/platform/billing/orders/{outTradeNo}/refund` 与退款记录查询，支持充值退款回余额、账单退款回退已付；全额/部分退款，`payment_order.refund_cent` 与 `payment_refund` 留痕，订阅订单暂不支持自动退款。
+- 渠道对账：`POST /api/v1/platform/billing/reconcile/channel`、差异列表与人工处理接口；逐笔查渠道，差异落 `payment_reconcile_diff`，不自动补账。
+- 催缴通知：`BillingDunningJob` 生成订阅到期、订阅逾期、账单逾期、支付失败四类站内通知；门户新增通知列表与已读接口，按租户按日去重。
+- 账单与余额流水 CSV 导出：`GET /api/v1/console/billing/bills/export`、`GET /api/v1/console/billing/ledger/export`，UTF-8 BOM。
+- 产品定位文档：新增 [`docs/产品定位与业务形态.md`](docs/产品定位与业务形态.md)，说明从 FAQ 中台到可计费、可运营的多租户知识问答 SaaS 基座的演进、三种业务形态、能力地图与优势边界；README 首屏与差异化表同步改写。
 - 新增 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)：记录日聚合补算、TIME/TRAFFIC 计费口径、账单状态机、余额扣款、宽限期、自动续订、套餐规则接口与上线检查；明确部分支付、自动续订余额不足仅告警、`billingMode` 可调整且已出账单不回溯重算等口径；README 与计费方案同步补充。
 
 - 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
