@@ -11,7 +11,7 @@
 - 渠道对账：`POST /api/v1/platform/billing/reconcile/channel`、差异列表与人工处理接口；逐笔查渠道，差异落 `payment_reconcile_diff`，不自动补账。
 - 催缴通知：`BillingDunningJob` 生成订阅到期、订阅逾期、账单逾期、支付失败四类站内通知；门户新增通知列表与已读接口，按租户按日去重。
 - 账单与余额流水 CSV 导出：`GET /api/v1/console/billing/bills/export`、`GET /api/v1/console/billing/ledger/export`，UTF-8 BOM。
-- 产品定位文档：新增 [`docs/产品定位与业务形态.md`](docs/产品定位与业务形态.md)，说明从 FAQ 中台到可计费、可运营的多租户知识问答 SaaS 基座的演进、三种业务形态、能力地图与优势边界；README 首屏与差异化表同步改写。
+- 产品定位文档：新增 [`docs/产品定位与业务形态.md`](docs/产品定位与业务形态.md)，说明从 FAQ 中台到面向全行业的 FAQ + 智能客服 AI 应用落地平台的演进、产品结构、三种落地方式、能力地图与优势边界；README 首屏与差异化表同步改写。
 - 新增 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)：记录日聚合补算、TIME/TRAFFIC 计费口径、账单状态机、余额扣款、宽限期、自动续订、套餐规则接口与上线检查；明确部分支付、自动续订余额不足仅告警、`billingMode` 可调整且已出账单不回溯重算等口径；README 与计费方案同步补充。
 
 - 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
@@ -54,6 +54,7 @@
 
 ### Changed
 
+- 项目对外定位调整为「面向全行业的 FAQ + 智能客服 AI 应用落地平台」：明确知识层、对话层、商业层共用一套租户体系，不再表述为给 ERP/OA/工单补 FAQ 接口；README、产品定位文档、OpenAPI 描述、演示页、构建描述与仓库元信息同步更新。
 - V27 迁移给 `bill` 补 `paid_cent`：余额支付支持部分扣款，需要单独记录已付金额。
 - TIME 月结不再重复计 `SUBSCRIPTION` 月费：月费在订阅支付时已收，月结只结算超额。
 - V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。

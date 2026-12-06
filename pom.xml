@@ -17,7 +17,7 @@
     <packaging>pom</packaging>
 
     <name>faq-platform</name>
-    <description>多租户可插拔式 FAQ 智能问答中台</description>
+    <description>面向全行业的 FAQ + 智能客服 AI 应用落地平台</description>
 
     <licenses>
         <license>
