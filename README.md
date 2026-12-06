@@ -262,6 +262,22 @@ http://localhost:8080/admin.html
 
 ![租户管理](docs/assets/admin-tenant.png)
 
+## 自助门户（Vue3）
+
+管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 TRIAL 租户，登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。
+
+入口（已构建产物随 jar 发布）：
+
+```
+http://localhost:8080/console
+```
+
+- 技术栈 Vue3 + TypeScript + Vite + Element Plus + Pinia + ECharts，hash 路由，同源 Cookie 会话，不需要 CORS。
+- 源码在 `web/console`，改造后重新构建：`cd web/console && npm install && npm run build`，产物直接写入 `faq-platform-server/src/main/resources/static/console`。
+- 本地开发：`npm run dev`，`/api` 由 Vite 代理到 `localhost:8080`，门户页面与后端分开热更新。
+- `faq.console.enabled=false` 时门户接口与 `/console` 入口一起 404；管理台与开放接口不受影响。
+- 页面覆盖：登录/注册、开通引导、概览、接入管理、FAQ 管理与文档导入、模型设置、敏感词、用量统计、费用管理（套餐/充值/账单/流水）、账号设置。
+
 ## 调用示例
 
 开放接口必须签名，签名串为 `appId\nmethod\npath\ntimestamp\nnonce\nbody`（六段，换行分隔），HMAC-SHA256 后转小写十六进制，放在 `X-Signature` 头。

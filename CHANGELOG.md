@@ -15,6 +15,9 @@
 - 门户计费接口：`GET /api/v1/console/billing/overview|plans|bills|bills/{id}|ledger|orders/{no}`、`POST /api/v1/console/billing/recharge|subscribe|orders/{no}/sync|orders/{no}/mock-pay`。金额一律用分，充值 1 元起，订阅仅 TIME 套餐、单次 1–36 个月。
 - 支付回调与核销：`POST /api/v1/pay/notify/{channel}` 公开验签入口；`POST /api/v1/platform/billing/orders/{no}/confirm` 供运营核销线下转账。回调先记 `payment_notify_log`，再 CAS `PENDING→PAID`，只有 CAS 成功的那一次入账。
 - 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费，TIME 收套餐费并对超出部分计超额费；重复执行不覆盖已有账单。
+- 门户 FAQ 编辑：`GET/POST /api/v1/console/faq`、`GET/PUT/DELETE /api/v1/console/faq/{id}`、`POST /api/v1/console/faq/{id}/status`、`GET /api/v1/console/faq/categories`，复用租户 FAQ 状态机与分类树。
+- 文档拆解入库：`POST /api/v1/console/faq/doc/preview|commit`，支持按空行/Markdown 标题/字数/Q&A 直读四种纯规则策略，预览可编辑，确认后统一落草稿并记 `FAQ_DOC_COMMIT` 审计。
+- 自助门户前端（`web/console`，Vue3 + TS + Vite + Element Plus + Pinia + ECharts）：登录/注册、开通引导、概览、接入、FAQ、文档导入、模型、敏感词、用量、计费、设置共 11 个页面，hash 路由，产物直接落 `static/console/`。`GET /console` 302 到 `static/console/index.html`，与 `faq.console.enabled` 联动。
 
 ### Changed
 

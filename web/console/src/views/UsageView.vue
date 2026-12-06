@@ -25,7 +25,7 @@ interface Point {
   fallbacks: number
   rejected: number
   hitRate: number
-  avgCostMs: number
+  costMs: number
 }
 interface Missed {
   question: string
@@ -71,8 +71,8 @@ function render() {
 }
 
 function exportCsv() {
-  const header = 'date,total,faqHits,generated,fallbacks,rejected,hitRate,avgCostMs'
-  const lines = trend.value.map((p) => [p.date, p.total, p.faqHits, p.generated, p.fallbacks, p.rejected, p.hitRate, p.avgCostMs].join(','))
+  const header = 'date,total,faqHits,generated,fallbacks,rejected,hitRate,costMs'
+  const lines = trend.value.map((p) => [p.date, p.total, p.faqHits, p.generated, p.fallbacks, p.rejected, p.hitRate, p.costMs].join(','))
   const blob = new Blob(['\ufeff' + [header, ...lines].join('\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
