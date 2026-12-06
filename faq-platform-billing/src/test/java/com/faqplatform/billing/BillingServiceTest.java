@@ -102,6 +102,16 @@ class BillingServiceTest {
     }
 
     @Test
+    void expiredSubscriptionDoesNotOverrideTenantPlan() {
+        jdbc.update("INSERT INTO tenant (id, code, plan_code, max_qps, max_faq) VALUES (2,'beta','BASIC',30,5000)");
+        jdbc.update("INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) "
+                + "VALUES (2,'PAYG','EXPIRED',DATE '2026-01-01',DATE '2026-02-01')");
+
+        assertThat(billing.subscription(2L)).isEmpty();
+        assertThat(billing.currentPlan(2L).orElseThrow().code()).isEqualTo("BASIC");
+    }
+
+    @Test
     void freePlanDoesNotGenerateBill() {
         jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
                 + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "

@@ -27,7 +27,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param secretKey          手机号密文主密钥（64 位十六进制）
  * @param trialDays          自助注册赠送的试用天数
  * @param trialPlan          试用套餐编码
- * @param logSmsCode         是否把验证码打进日志（仅本机联调开，生产必须关）
+ * @param logSmsCode         发码接口是否回显 devCode（仅本机联调开，生产必须关）
  * @param cookieSecure       会话 Cookie 是否加 Secure
  */
 @ConfigurationProperties(prefix = "faq.console")

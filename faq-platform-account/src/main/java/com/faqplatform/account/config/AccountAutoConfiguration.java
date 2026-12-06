@@ -17,6 +17,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import java.net.URI;
 import javax.sql.DataSource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -46,6 +48,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @EnableConfigurationProperties({ConsoleProperties.class, SmsProperties.class})
 public class AccountAutoConfiguration {
 
+    private static final Logger log = LoggerFactory.getLogger(AccountAutoConfiguration.class);
+
     @Bean
     @ConditionalOnMissingBean
     public PasswordHasher passwordHasher() {
@@ -62,15 +66,21 @@ public class AccountAutoConfiguration {
     @ConditionalOnMissingBean(SmsSender.class)
     public SmsSender smsSender(SmsProperties sms) {
         if (sms.mockEnabled()) {
+            log.warn("短信处于 mock 模式：验证码只写日志、不会真实发送；生产必须设置 faq.console.sms.mock-enabled=false");
             return new LoggingSmsSender(true);
         }
         if (sms.url() == null || sms.url().isBlank()) {
             throw new IllegalStateException("faq.console.sms.mock-enabled=false 时必须配置 faq.console.sms.url");
         }
+        URI uri;
         try {
-            URI.create(sms.url());
+            uri = URI.create(sms.url());
         } catch (IllegalArgumentException e) {
             throw new IllegalStateException("faq.console.sms.url 不是合法地址：" + sms.url(), e);
+        }
+        if (uri.getHost() == null
+                || (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme()))) {
+            throw new IllegalStateException("faq.console.sms.url 必须是 http/https 绝对地址：" + sms.url());
         }
         return new HttpSmsSender(sms);
     }

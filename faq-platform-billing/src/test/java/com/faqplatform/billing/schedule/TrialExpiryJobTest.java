@@ -75,8 +75,8 @@ class TrialExpiryJobTest {
 
         assertThat(jdbc.queryForObject("SELECT status FROM subscription WHERE tenant_id = 1", String.class))
                 .isEqualTo("EXPIRED");
-        assertThat(billing.subscription(1L).orElseThrow().planCode()).isEqualTo("TRIAL");
-        // 订阅已关，当前套餐回落到租户上的 FREE
+        // 过期订阅不再算当前订阅，否则 currentPlan 会被旧 TRIAL 覆盖
+        assertThat(billing.subscription(1L)).isEmpty();
         assertThat(billing.currentPlan(1L).orElseThrow().code()).isEqualTo("FREE");
     }
 

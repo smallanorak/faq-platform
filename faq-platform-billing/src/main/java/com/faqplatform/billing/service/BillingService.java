@@ -86,10 +86,11 @@ public class BillingService {
         return rows.stream().findFirst();
     }
 
+    /** 当前生效订阅：已过期/已关闭的订阅不再参与套餐判定，避免降档后被旧订阅覆盖。 */
     public Optional<SubscriptionView> subscription(long tenantId) {
         List<SubscriptionView> rows = jdbc.query(
                 "SELECT * FROM subscription WHERE tenant_id = ? AND deleted = 0 "
-                        + "ORDER BY (status IN ('TRIAL','ACTIVE')) DESC, id DESC LIMIT 1",
+                        + "AND status IN ('TRIAL','ACTIVE') ORDER BY id DESC LIMIT 1",
                 SUB_MAPPER,
                 tenantId);
         return rows.stream().findFirst();
