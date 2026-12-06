@@ -194,7 +194,7 @@ faq:
     trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
     # 与 faq.billing.trial-plan 共用同一个环境变量，避免注册开试用与到期降档扫的套餐不一致
     trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
-    # 发码接口是否回显 devCode（仅联调用）；mock 通道默认不把验证码写日志，需另开 sms.log-code
+    # 发码接口是否回显 devCode（仅联调用）；与 sms.log-code 相互独立
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
@@ -206,8 +206,8 @@ faq:
       sign-name: ${FAQ_CONSOLE_SMS_SIGN_NAME:}
       template-code: ${FAQ_CONSOLE_SMS_TEMPLATE_CODE:}
       timeout: ${FAQ_CONSOLE_SMS_TIMEOUT:5s}
-      # mock 日志是否输出验证码；默认 false，手机号始终掩码
-      log-code: ${FAQ_CONSOLE_SMS_LOG_CODE:false}
+      # mock 日志是否输出验证码；默认 true，手机号始终掩码
+      log-code: ${FAQ_CONSOLE_SMS_LOG_CODE:true}
       # HTTP 200 时校验业务码；响应体没有该字段则退回 HTTP 状态判断
       response-code-field: ${FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD:code}
       response-success-code: ${FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE:0}
