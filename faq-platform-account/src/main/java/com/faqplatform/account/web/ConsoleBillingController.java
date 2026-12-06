@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 门户计费中心：套餐、订阅、余额、账单、充值/续费与订单查询。
  *
- * <p>金额一律用「分」传输，前端负责展示成元；不提供修改余额的接口，余额只由支付回调产生。</p>
+ * <p>金额一律用「分」传输，前端负责展示成元；余额由支付回调入账，由订阅/账单支付与按量消费扣减，不提供手工改余额接口。</p>
  */
 @Tag(name = "门户-计费", description = "套餐对比、订阅续费、余额充值、账单与订单")
 @RestController
