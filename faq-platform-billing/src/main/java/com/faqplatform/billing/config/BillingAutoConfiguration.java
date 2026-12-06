@@ -13,7 +13,6 @@ import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.PaymentGateway;
 import java.util.List;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -55,15 +54,24 @@ public class BillingAutoConfiguration {
     }
 
     /**
-     * 渠道配置服务：密钥加密依赖主密钥 Bean；未配置主密钥时列表仍可读、保存密钥会明确报错。
+     * 渠道配置服务：密钥加密与接入凭据共用主密钥 {@code faq.openapi.secret-key}。
+     *
+     * <p>这里直接按配置构造，不依赖 openapi 模块是否暴露 {@code SecretCipher} Bean；
+     * 未配置主密钥时列表仍可读、保存密钥会明确报错。</p>
      */
     @Bean
     @ConditionalOnMissingBean
     public PaymentChannelConfigService paymentChannelConfigService(
             JdbcTemplate jdbcTemplate,
-            ObjectProvider<SecretCipher> cipher,
+            @Value("${faq.openapi.secret-key:}") String secretKey,
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey,
             @Value("${faq.billing.payment-env:SANDBOX}") String env) {
-        return new PaymentChannelConfigService(jdbcTemplate, cipher.getIfAvailable(), env);
+        SecretCipher cipher = SecretCipher.fromHex(secretKey)
+                .map(current -> SecretCipher.fromHex(previousKey)
+                        .map(current::withPrevious)
+                        .orElse(current))
+                .orElse(null);
+        return new PaymentChannelConfigService(jdbcTemplate, cipher, env);
     }
 
     /** 微信/支付宝按行配置自检：没有启用行时 available=false，不出现在门户可选通道里。 */

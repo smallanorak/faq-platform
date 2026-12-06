@@ -2,6 +2,7 @@ package com.faqplatform.account.config;
 
 import com.faqplatform.account.crypto.PasswordHasher;
 import com.faqplatform.account.crypto.PhoneCodec;
+import com.faqplatform.account.service.LoginRateLimiter;
 import com.faqplatform.account.service.SessionService;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
@@ -16,6 +17,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -76,6 +78,13 @@ public class AccountAutoConfiguration {
     @ConditionalOnMissingBean
     public SessionService sessionService(DataSource dataSource, ConsoleProperties properties) {
         return new SessionService(new JdbcTemplate(dataSource), properties);
+    }
+
+    /** 登录按 IP 每分钟限流，默认 10 次；与账号级失败锁定叠加。 */
+    @Bean
+    @ConditionalOnMissingBean
+    public LoginRateLimiter loginRateLimiter(@Value("${faq.console.login-per-ip-per-minute:10}") int limit) {
+        return new LoginRateLimiter(limit);
     }
 
     @Bean

@@ -185,6 +185,8 @@ faq:
     sms-per-ip-per-hour: 8
     login-max-failures: 5
     login-lock-duration: 15m
+    # 同一 IP 每分钟登录尝试上限：挡换号撞库，与账号级失败锁定叠加
+    login-per-ip-per-minute: ${FAQ_CONSOLE_LOGIN_PER_IP_PER_MINUTE:10}
     # 手机号哈希 pepper 与密文主密钥：生产必须用环境变量注入；
     # 两者都留空时哈希退化为开发默认值并打 WARN，密文不落库（只存掩码）
     phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}

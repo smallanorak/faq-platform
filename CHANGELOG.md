@@ -22,6 +22,13 @@
 - 支付补偿与对账：`PaymentMaintenanceJob` 每 2 分钟扫超过 5 分钟的 `PENDING` 单主动查单，顺带关闭已过期订单；每日 03:00 对账，统计充值缺流水、订阅缺流水、流水无已付订单、过期未关单四类差异并 WARN 输出（`faq.billing.payment-job-enabled`、`pending-sync-interval-ms`、`reconcile-cron`）。
 - 微信/支付宝网关：`WeChatPaymentGateway`（APIv3 Native 下单/查单/回调验签+资源解密）与 `AlipayPaymentGateway`（电脑网站支付 RSA2 下单/查单/表单回调验签），配置全部读 `payment_channel_config`；未配置的通道不出现在 `channels()`，下单直接报「未配置或未启用」。
 - 平台支付配置接口：`GET/PUT /api/v1/platform/payment-channel`、`DELETE /api/v1/platform/payment-channel/{id}`，apiKey 只写不读（列表回 `******`），留空表示沿用旧密文。
+- 登录按 IP 限流：同一来源每分钟默认 10 次（`faq.console.login-per-ip-per-minute`），与账号级失败锁定叠加。
+
+### Fixed
+
+- 修复真实环境保存渠道密钥报「未配置主密钥」：计费装配不再等待并不存在的 `SecretCipher` Bean，改为按 `faq.openapi.secret-key` 直接构造，并支持 `secret-key-previous` 灰度解密。
+- 渠道 `available()` 现在要求私钥与平台证书路径真实可读，避免配置了占位路径却出现在门户可选通道里。
+- 新增门户租户隔离集成测试：真实注册两个租户，验证 FAQ 与订单跨租户访问一律 404。
 
 ### Changed
 
