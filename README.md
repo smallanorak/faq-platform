@@ -279,7 +279,7 @@ http://localhost:8080/console
 - 页面覆盖：登录/注册、开通引导、概览、接入管理、FAQ 管理与文档导入、模型设置、敏感词、用量统计、费用管理（套餐/充值/账单/流水）、账号设置。
 - 支付通道：默认只开 `MOCK`（沙箱收银台）与 `MANUAL`（线下对公转账 + 运营核销）。微信/支付宝需要运营先调 `PUT /api/v1/platform/payment-channel` 写好商户号、APIv3 密钥、商户私钥路径、平台证书路径并启用，未配置的通道不会出现在门户可选列表里。密钥只存 AES-GCM 密文，列表只回 `******`；证书只存路径，文件由部署卷挂载。
 - 额度闸门：TRAFFIC 余额为 0、TIME 超额且余额为 0、或存在未结清账单时，生成降级为兜底回答，FAQ 召回不受影响；挂起单主动查单与每日对账由 `PaymentMaintenanceJob` 兜底。账单可用余额支付，支持部分支付，未付清前持续拦截，支付后自动恢复。
-- 套餐运营：平台管理台「套餐规则」页可调整额度、单价、QPS/FAQ 上限、试用天数与启停；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。
+- 套餐运营：平台管理台「套餐规则」页可调整计费模式、额度、单价、QPS/FAQ 上限、试用天数与启停；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。已出账单固化生成时的计费模式与金额，不回溯重算；未出账周期按下次月结时的套餐规则计算。
 - 短信通道：默认 `faq.console.sms.mock-enabled=true`，只写日志且手机号掩码，验证码默认不落日志（需显式开 `faq.console.sms.log-code`），不发外部请求；接真实网关时设为 false 并配 `faq.console.sms.url`，服务端按 JSON（`phone/scene/code/signName/templateCode`）POST，可选 Bearer token。网关非 2xx，或 HTTP 200 但 `code` 不等于配置的成功码，都会作废本次验证码并报错，不会让用户卡在冷却里。`prod` profile 下 mock 直接启动失败。
 - 试用与免费档：注册默认 TRIAL 14 天；每天 01:30 把到期租户降到 FREE（每月 100 次生成 / 20 万 token / 3 QPS / 200 条 FAQ），不删数据与余额。付费套餐到期后先给 3 天宽限，超过后每天 01:45 降 FREE；开启自动续订的订阅在到期前 3 天按余额扣月费。FREE 的调用次数或 token 任一套餐额度用完即拒绝生成，即使账上有余额也不放行，升级付费套餐即恢复；试用到期前 7 天起门户顶部展示剩余天数与升级入口。
 - 计费闭环细节（日聚合补算、账单状态机、余额扣款、自动续订、套餐规则接口与配置）见 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)。
