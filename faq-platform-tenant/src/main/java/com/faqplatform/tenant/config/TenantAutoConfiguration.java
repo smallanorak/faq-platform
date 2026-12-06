@@ -75,8 +75,10 @@ public class TenantAutoConfiguration {
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
     public TenantModeGate tenantModeGate(
-            DataSource dataSource, @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl) {
-        return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl);
+            DataSource dataSource,
+            @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl,
+            ObjectProvider<com.faqplatform.core.tenant.QuotaGate> quotaGate) {
+        return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl, quotaGate.getIfAvailable());
     }
 
     /**

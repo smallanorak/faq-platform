@@ -277,6 +277,8 @@ http://localhost:8080/console
 - 本地开发：`npm run dev`，`/api` 由 Vite 代理到 `localhost:8080`，门户页面与后端分开热更新。
 - `faq.console.enabled=false` 时门户接口与 `/console` 入口一起 404；管理台与开放接口不受影响。
 - 页面覆盖：登录/注册、开通引导、概览、接入管理、FAQ 管理与文档导入、模型设置、敏感词、用量统计、费用管理（套餐/充值/账单/流水）、账号设置。
+- 支付通道：默认只开 `MOCK`（沙箱收银台）与 `MANUAL`（线下对公转账 + 运营核销）。微信/支付宝需要运营先调 `PUT /api/v1/platform/payment-channel` 写好商户号、APIv3 密钥、商户私钥路径、平台证书路径并启用，未配置的通道不会出现在门户可选列表里。密钥只存 AES-GCM 密文，列表只回 `******`；证书只存路径，文件由部署卷挂载。
+- 额度闸门：TRAFFIC 余额为 0、TIME 超额且余额为 0 时，生成降级为兜底回答，FAQ 召回不受影响；挂起单主动查单与每日对账由 `PaymentMaintenanceJob` 兜底。
 
 ## 调用示例
 

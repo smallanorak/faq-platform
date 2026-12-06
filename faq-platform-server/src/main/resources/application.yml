@@ -205,6 +205,15 @@ faq:
     mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:true}
     # 月结账单生成任务：默认每月 1 日 02:00
     bill-job-enabled: ${FAQ_BILLING_BILL_JOB_ENABLED:true}
+    # 额度闸门：套餐次数用尽且余额为 0 时，生成降级为兜底（FAQ 召回不受影响）
+    quota-gate-enabled: ${FAQ_BILLING_QUOTA_GATE_ENABLED:true}
+    # 支付补偿与对账：默认每 2 分钟查一次超 5 分钟的挂起单，每日 03:00 对账
+    payment-job-enabled: ${FAQ_BILLING_PAYMENT_JOB_ENABLED:true}
+    pending-sync-interval-ms: ${FAQ_BILLING_PENDING_SYNC_INTERVAL_MS:120000}
+    pending-sync-initial-delay-ms: ${FAQ_BILLING_PENDING_SYNC_INITIAL_DELAY_MS:60000}
+    reconcile-cron: "${FAQ_BILLING_RECONCILE_CRON:0 0 3 * * ?}"
+    # 微信/支付宝通道环境：SANDBOX 走沙箱默认网关，PROD 走生产；具体网关地址仍可在配置行覆盖
+    payment-env: ${FAQ_BILLING_PAYMENT_ENV:SANDBOX}
     manual:
       bank-name: ${FAQ_BILLING_MANUAL_BANK:示例银行青岛分行}
       account-name: ${FAQ_BILLING_MANUAL_ACCOUNT_NAME:示例科技有限公司}

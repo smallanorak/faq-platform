@@ -1,12 +1,20 @@
 package com.faqplatform.billing.config;
 
+import com.faqplatform.billing.payment.AlipayPaymentGateway;
 import com.faqplatform.billing.payment.ManualPaymentGateway;
 import com.faqplatform.billing.payment.MockPaymentGateway;
+import com.faqplatform.billing.payment.WeChatPaymentGateway;
 import com.faqplatform.billing.schedule.BillGenerationJob;
+import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
+import com.faqplatform.billing.service.PaymentChannelConfigService;
 import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.PaymentGateway;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -46,6 +54,38 @@ public class BillingAutoConfiguration {
         return new MockPaymentGateway(properties.payBaseUrl());
     }
 
+    /**
+     * 渠道配置服务：密钥加密依赖主密钥 Bean；未配置主密钥时列表仍可读、保存密钥会明确报错。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PaymentChannelConfigService paymentChannelConfigService(
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<SecretCipher> cipher,
+            @Value("${faq.billing.payment-env:SANDBOX}") String env) {
+        return new PaymentChannelConfigService(jdbcTemplate, cipher.getIfAvailable(), env);
+    }
+
+    /** 微信/支付宝按行配置自检：没有启用行时 available=false，不出现在门户可选通道里。 */
+    @Bean
+    @ConditionalOnMissingBean(name = "weChatPaymentGateway")
+    public PaymentGateway weChatPaymentGateway(PaymentChannelConfigService configs) {
+        return new WeChatPaymentGateway(configs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "alipayPaymentGateway")
+    public PaymentGateway alipayPaymentGateway(PaymentChannelConfigService configs) {
+        return new AlipayPaymentGateway(configs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "quota-gate-enabled", matchIfMissing = true)
+    public BillingQuotaGate billingQuotaGate(BillingService billingService) {
+        return new BillingQuotaGate(billingService);
+    }
+
     @Bean
     @ConditionalOnMissingBean
     public PaymentService paymentService(
@@ -61,5 +101,12 @@ public class BillingAutoConfiguration {
     @ConditionalOnProperty(prefix = "faq.billing", name = "bill-job-enabled", matchIfMissing = true)
     public BillGenerationJob billGenerationJob(BillingService billingService) {
         return new BillGenerationJob(billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
+    public PaymentMaintenanceJob paymentMaintenanceJob(PaymentService paymentService) {
+        return new PaymentMaintenanceJob(paymentService);
     }
 }

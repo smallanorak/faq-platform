@@ -25,6 +25,10 @@ class PaymentServiceTest {
 
     private PaymentService payment;
 
+    private BillingService billing;
+
+    private BillingProperties properties;
+
     @BeforeEach
     void setUp() {
         DriverManagerDataSource ds = new DriverManagerDataSource(
@@ -36,8 +40,8 @@ class PaymentServiceTest {
                         + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "
                         + "VALUES ('BASIC','基础版','TIME',9900,'MONTH',20000,2000000,150,200,30,5000,0,0,'ENABLED',30)");
         jdbc.update("INSERT INTO tenant (id, code, plan_code, max_qps, max_faq) VALUES (1,'acme','TRIAL',10,500)");
-        BillingService billing = new BillingService(jdbc);
-        BillingProperties properties = new BillingProperties(
+        billing = new BillingService(jdbc);
+        properties = new BillingProperties(
                 true, Duration.ofHours(2), "https://console.example.com", true, new BillingProperties.Manual(
                         "示例银行", "示例公司", "1234", "附言填订单号"));
         List<PaymentGateway> gateways = List.of(new ManualPaymentGateway(), new MockPaymentGateway("https://console.example.com"));
@@ -110,6 +114,69 @@ class PaymentServiceTest {
                 .isInstanceOf(BizException.class);
         assertThatThrownBy(() -> payment.createSubscribe(1L, "PAYG", 1, "MOCK"))
                 .isInstanceOf(BizException.class);
+    }
+
+    @Test
+    void compensatesStalePendingThroughGatewayQuery() {
+        PaymentGateway stub = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "STUB";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                return new CreateResult("https://pay.example.com/" + request.outTradeNo(), "STUB-" + request.outTradeNo());
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("PAID", "STUB-TRADE", 1000L, "ok");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(false, false, null, null, 0L, "unsupported");
+            }
+        };
+        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService.OrderView order = withStub.createRecharge(1L, 1000L, "STUB");
+        jdbc.update(
+                "UPDATE payment_order SET created_at = ? WHERE out_trade_no = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(10)),
+                order.outTradeNo());
+
+        assertThat(withStub.syncStalePending(5, 10)).isEqualTo(1);
+        assertThat(withStub.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT balance_after_cent FROM ledger_entry", Long.class)).isEqualTo(1000L);
+    }
+
+    @Test
+    void closesExpiredPendingOrders() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        jdbc.update(
+                "UPDATE payment_order SET expire_at = ? WHERE out_trade_no = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(1)),
+                order.outTradeNo());
+
+        assertThat(payment.closeExpired()).isEqualTo(1);
+        assertThat(payment.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void reconcileReportsBothSidesOfMissingLinks() {
+        jdbc.update(
+                "INSERT INTO payment_order (tenant_id, scene, channel, amount_cent, status, out_trade_no) "
+                        + "VALUES (1, 'RECHARGE', 'MOCK', 1000, 'PAID', 'P-ORPHAN')");
+        jdbc.update(
+                "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                        + "idempotency_key) VALUES (1, 'RECHARGE', 1000, 1000, 'ORDER', 'P-GHOST', 'P-GHOST')");
+
+        PaymentService.ReconcileReport report = payment.reconcile();
+
+        assertThat(report.rechargeMissingLedger()).isEqualTo(1);
+        assertThat(report.ledgerWithoutOrder()).isEqualTo(1);
+        assertThat(report.healthy()).isFalse();
     }
 
     private void createSchema() {

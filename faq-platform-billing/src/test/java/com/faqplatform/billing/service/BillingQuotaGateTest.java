@@ -1,0 +1,84 @@
+package com.faqplatform.billing.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import java.time.Instant;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** 额度闸门的判定口径：TRAFFIC 看余额，TIME 看含额与超额余额，无套餐放行。 */
+class BillingQuotaGateTest {
+
+    private static final long TENANT = 42L;
+
+    private BillingService billing;
+    private BillingQuotaGate gate;
+
+    @BeforeEach
+    void setUp() {
+        billing = mock(BillingService.class);
+        gate = new BillingQuotaGate(billing);
+    }
+
+    @Test
+    void allowsWhenTenantHasNoPlan() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(null, 10));
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
+    void deniesTrafficWhenBalanceIsZero() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("PAYG", "TRAFFIC", 0), 10));
+        when(billing.balance(TENANT)).thenReturn(0L);
+
+        assertThat(gate.allowGeneration(TENANT)).isFalse();
+    }
+
+    @Test
+    void allowsTrafficWhenBalancePositive() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("PAYG", "TRAFFIC", 0), 10));
+        when(billing.balance(TENANT)).thenReturn(150L);
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
+    void allowsTimeWithinIncludedCallsEvenWithZeroBalance() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("BASIC", "TIME", 20_000), 19_999));
+        when(billing.balance(TENANT)).thenReturn(0L);
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
+    void deniesTimeOverageWithoutBalance() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("BASIC", "TIME", 20_000), 20_000));
+        when(billing.balance(TENANT)).thenReturn(0L);
+
+        assertThat(gate.allowGeneration(TENANT)).isFalse();
+    }
+
+    @Test
+    void allowsTimeOverageWhenBalanceCanCover() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("BASIC", "TIME", 20_000), 25_000));
+        when(billing.balance(TENANT)).thenReturn(9900L);
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
+    void allowsNullTenant() {
+        assertThat(gate.allowGeneration(null)).isTrue();
+    }
+
+    private static BillingService.CycleUsage usage(BillingService.PlanView plan, long usedCalls) {
+        return new BillingService.CycleUsage(plan, usedCalls, 0L, Instant.now(), Instant.now());
+    }
+
+    private static BillingService.PlanView plan(String code, String mode, long includedCalls) {
+        return new BillingService.PlanView(code, code, mode, 0L, "MONTH", includedCalls, 0L, 0L, 0L, 10, 500, false, 0);
+    }
+}

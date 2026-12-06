@@ -13,6 +13,14 @@ public interface PaymentGateway {
     /** 通道标识，与 {@code payment_order.channel} 一致：MANUAL/WECHAT/ALIPAY/MOCK。 */
     String channel();
 
+    /**
+     * 是否已配置可用。默认 true；微信/支付宝要求商户配置启用且密钥齐全，
+     * 未配置时不出现在门户可选通道里，下单直接报「通道未接入」。
+     */
+    default boolean available() {
+        return true;
+    }
+
     /** 下单；返回可展示给用户的支付地址，人工/对公转账可为 null。 */
     CreateResult create(CreateRequest request);
 

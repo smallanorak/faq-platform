@@ -67,4 +67,23 @@ class TenantModeGateTest {
 
         assertThat(gate.allowGeneration(1L)).isTrue();
     }
+
+    @Test
+    @DisplayName("额度不足时即便模式允许也降级；FAQ 模式不再查额度")
+    void quotaGateCanBlockGeneration() {
+        TenantModeGate quotaAware = new TenantModeGate(jdbc, Duration.ofMinutes(5), tenantId -> false);
+
+        assertThat(quotaAware.allowGeneration(2L)).isFalse();
+        assertThat(quotaAware.allowGeneration(1L)).isFalse();
+    }
+
+    @Test
+    @DisplayName("额度闸门抛异常时放行，避免计费库故障扩面")
+    void quotaFailureFailsOpen() {
+        TenantModeGate quotaAware = new TenantModeGate(jdbc, Duration.ofMinutes(5), tenantId -> {
+            throw new IllegalStateException("billing down");
+        });
+
+        assertThat(quotaAware.allowGeneration(3L)).isTrue();
+    }
 }

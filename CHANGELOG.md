@@ -18,10 +18,15 @@
 - 门户 FAQ 编辑：`GET/POST /api/v1/console/faq`、`GET/PUT/DELETE /api/v1/console/faq/{id}`、`POST /api/v1/console/faq/{id}/status`、`GET /api/v1/console/faq/categories`，复用租户 FAQ 状态机与分类树。
 - 文档拆解入库：`POST /api/v1/console/faq/doc/preview|commit`，支持按空行/Markdown 标题/字数/Q&A 直读四种纯规则策略，预览可编辑，确认后统一落草稿并记 `FAQ_DOC_COMMIT` 审计。
 - 自助门户前端（`web/console`，Vue3 + TS + Vite + Element Plus + Pinia + ECharts）：登录/注册、开通引导、概览、接入、FAQ、文档导入、模型、敏感词、用量、计费、设置共 11 个页面，hash 路由，产物直接落 `static/console/`。`GET /console` 302 到 `static/console/index.html`，与 `faq.console.enabled` 联动。
+- 额度闸门：核心新增 `QuotaGate` SPI，`TenantModeGate` 在模式之外再问一次额度；billing 提供 `BillingQuotaGate`，TRAFFIC 余额为 0、TIME 超额且余额为 0 时拒绝生成，只降级生成、召回照常（`faq.billing.quota-gate-enabled`，默认开）。
+- 支付补偿与对账：`PaymentMaintenanceJob` 每 2 分钟扫超过 5 分钟的 `PENDING` 单主动查单，顺带关闭已过期订单；每日 03:00 对账，统计充值缺流水、订阅缺流水、流水无已付订单、过期未关单四类差异并 WARN 输出（`faq.billing.payment-job-enabled`、`pending-sync-interval-ms`、`reconcile-cron`）。
+- 微信/支付宝网关：`WeChatPaymentGateway`（APIv3 Native 下单/查单/回调验签+资源解密）与 `AlipayPaymentGateway`（电脑网站支付 RSA2 下单/查单/表单回调验签），配置全部读 `payment_channel_config`；未配置的通道不出现在 `channels()`，下单直接报「未配置或未启用」。
+- 平台支付配置接口：`GET/PUT /api/v1/platform/payment-channel`、`DELETE /api/v1/platform/payment-channel/{id}`，apiKey 只写不读（列表回 `******`），留空表示沿用旧密文。
 
 ### Changed
 
 - V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
+- V24 迁移给 `payment_channel_config` 补 `gateway_url` / `serial_no` / `private_key_path` / `platform_cert_path`：网关地址与证书只存路径，密钥仍只存 AES-GCM 密文。
 - 订阅支付不加余额，直接激活订阅并对齐 `tenant.plan_code/max_qps/max_faq/expire_at`；否则 TIME 套餐会同时拥一笔可提现余额。
 - 计费与支付配置新增 `faq.billing.*`（总开关、订单有效期、沙箱开关与收银台前缀、线下对公信息）；生产必须关闭 `mock-enabled`。商户号/密钥/证书仍只从 `payment_channel_config` 读取。
 

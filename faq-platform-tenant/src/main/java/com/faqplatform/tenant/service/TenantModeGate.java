@@ -1,6 +1,7 @@
 package com.faqplatform.tenant.service;
 
 import com.faqplatform.core.tenant.GenerationGate;
+import com.faqplatform.core.tenant.QuotaGate;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -33,11 +34,17 @@ public class TenantModeGate implements GenerationGate {
 
     private final JdbcTemplate jdbcTemplate;
     private final long ttlMillis;
+    private final QuotaGate quotaGate;
     private final Map<Long, CachedMode> cache = new ConcurrentHashMap<>();
 
     public TenantModeGate(JdbcTemplate jdbcTemplate, Duration ttl) {
+        this(jdbcTemplate, ttl, null);
+    }
+
+    public TenantModeGate(JdbcTemplate jdbcTemplate, Duration ttl, QuotaGate quotaGate) {
         this.jdbcTemplate = jdbcTemplate;
         this.ttlMillis = Math.max(0L, ttl.toMillis());
+        this.quotaGate = quotaGate;
     }
 
     @Override
@@ -46,7 +53,23 @@ public class TenantModeGate implements GenerationGate {
             return true;
         }
         String mode = modeOf(tenantId);
-        return !FAQ.equals(mode);
+        if (FAQ.equals(mode)) {
+            return false;
+        }
+        return quotaAllows(tenantId);
+    }
+
+    /** 额度闸门取数失败一律放行：计费库故障不应扩大成大面积兜底。 */
+    private boolean quotaAllows(Long tenantId) {
+        if (quotaGate == null) {
+            return true;
+        }
+        try {
+            return quotaGate.allowGeneration(tenantId);
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}] 读取计费额度失败，本次按允许生成处理", tenantId, ex);
+            return true;
+        }
     }
 
     /** 当前生效模式；取不到时返回 {@link #UNKNOWN}。 */
