@@ -5,11 +5,10 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * 缺省短信通道：只写日志，不产生任何外部请求。
+ * Mock 短信通道：只写日志，不产生任何外部请求。
  *
- * <p>私有化/本机联调没有短信资质时，把 {@code faq.console.log-sms-code=true} 打开即可从日志
- * 或发码接口的 {@code devCode} 拿到验证码走完注册。生产接入阿里云/腾讯云时新增一个
- * {@link SmsSender} 实现并声明为 Bean，本类因 {@code @ConditionalOnMissingBean} 自动让位。</p>
+ * <p>{@code faq.console.sms.mock-enabled=true}（默认）时由装配类选用，验证码直接打到日志，
+ * 方便本机/私有化环境走完注册；生产切 false 后改用 {@link HttpSmsSender} 调真实网关。</p>
  */
 public class LoggingSmsSender implements SmsSender {
 

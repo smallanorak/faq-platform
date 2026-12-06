@@ -6,6 +6,7 @@ import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.payment.WeChatPaymentGateway;
 import com.faqplatform.billing.schedule.BillGenerationJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.schedule.TrialExpiryJob;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
@@ -109,6 +110,13 @@ public class BillingAutoConfiguration {
     @ConditionalOnProperty(prefix = "faq.billing", name = "bill-job-enabled", matchIfMissing = true)
     public BillGenerationJob billGenerationJob(BillingService billingService) {
         return new BillGenerationJob(billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "trial-expiry-enabled", matchIfMissing = true)
+    public TrialExpiryJob trialExpiryJob(JdbcTemplate jdbcTemplate, BillingService billingService) {
+        return new TrialExpiryJob(jdbcTemplate, billingService);
     }
 
     @Bean

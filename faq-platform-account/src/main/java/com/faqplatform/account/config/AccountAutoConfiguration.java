@@ -15,6 +15,7 @@ import com.faqplatform.tenant.config.TenantAutoConfiguration;
 import com.faqplatform.tenant.service.TenantAdminService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.Filter;
+import java.net.URI;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,7 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @AutoConfiguration(
         after = {DataSourceAutoConfiguration.class, TenantAutoConfiguration.class, OpenApiAutoConfiguration.class})
 @ConditionalOnProperty(prefix = "faq.console", name = "enabled", havingValue = "true", matchIfMissing = true)
-@EnableConfigurationProperties(ConsoleProperties.class)
+@EnableConfigurationProperties({ConsoleProperties.class, SmsProperties.class})
 public class AccountAutoConfiguration {
 
     @Bean
@@ -51,11 +52,27 @@ public class AccountAutoConfiguration {
         return new PasswordHasher();
     }
 
-    /** 缺省只打日志；接入真实通道时新增 SmsSender Bean 即可顶替。 */
+    /**
+     * 短信通道按开关装配：mock 只打日志，真实模式走配置的 HTTP 网关。
+     *
+     * <p>mock 不打外部请求，但日志里会带完整验证码，生产必须把
+     * {@code faq.console.sms.mock-enabled} 设为 false。</p>
+     */
     @Bean
     @ConditionalOnMissingBean(SmsSender.class)
-    public SmsSender loggingSmsSender(ConsoleProperties properties) {
-        return new LoggingSmsSender(properties.logSmsCode());
+    public SmsSender smsSender(SmsProperties sms) {
+        if (sms.mockEnabled()) {
+            return new LoggingSmsSender(true);
+        }
+        if (sms.url() == null || sms.url().isBlank()) {
+            throw new IllegalStateException("faq.console.sms.mock-enabled=false 时必须配置 faq.console.sms.url");
+        }
+        try {
+            URI.create(sms.url());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("faq.console.sms.url 不是合法地址：" + sms.url(), e);
+        }
+        return new HttpSmsSender(sms);
     }
 
     @Bean

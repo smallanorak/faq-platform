@@ -205,6 +205,24 @@ public class BillingService {
                 tenantId);
     }
 
+    /**
+     * 降档到免费套餐：关掉试用/付费订阅，把租户套餐与配额换成免费档，并清空到期时间。
+     *
+     * <p>不清数据、不清余额；只改套餐边界，用户充值升级后原数据继续用。</p>
+     */
+    @Transactional
+    public void downgradeToFree(long tenantId, PlanView free) {
+        jdbc.update(
+                "UPDATE subscription SET status = 'EXPIRED' WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                tenantId);
+        jdbc.update(
+                "UPDATE tenant SET plan_code = ?, max_qps = ?, max_faq = ?, expire_at = NULL WHERE id = ?",
+                free.code(),
+                free.maxQps(),
+                free.maxFaq(),
+                tenantId);
+    }
+
     public Page<BillView> bills(long tenantId, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
@@ -263,7 +281,8 @@ public class BillingService {
         int created = 0;
         for (Long tenantId : tenantIds) {
             PlanView plan = currentPlan(tenantId).orElse(null);
-            if (plan == null) {
+            // 免费档不出账：金额恒为 0，生成只会给账单列表添噪音
+            if (plan == null || "FREE".equals(plan.code())) {
                 continue;
             }
             long[] used = jdbc.query(
