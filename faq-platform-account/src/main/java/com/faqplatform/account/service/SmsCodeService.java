@@ -88,7 +88,18 @@ public class SmsCodeService {
                 Timestamp.from(now.plus(properties.smsTtl())),
                 ip,
                 Timestamp.from(now));
-        smsSender.send(normalizedPhone, scene, code);
+        try {
+            smsSender.send(normalizedPhone, scene, code);
+        } catch (RuntimeException ex) {
+            // 没投递成功就把这条码删掉：否则 60 秒冷却 + 已有未用码会让用户既收不到也重发不了
+            jdbcTemplate.update(
+                    "DELETE FROM sms_code WHERE phone_hash = ? AND scene = ? AND used = 0", phoneHash, scene);
+            log.warn("短信投递失败，已作废本次验证码：scene={} phone={} reason={}",
+                    scene,
+                    phoneCodec.mask(normalizedPhone),
+                    ex.getMessage());
+            throw ex;
+        }
         log.info("验证码已下发：scene={} phone={} sender={}", scene, phoneCodec.mask(normalizedPhone), smsSender.name());
         return code;
     }

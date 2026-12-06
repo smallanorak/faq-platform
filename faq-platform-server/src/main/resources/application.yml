@@ -193,10 +193,18 @@ faq:
     secret-key: ${FAQ_CONSOLE_SECRET_KEY:}
     trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
     trial-plan: TRIAL
-    # 本机联调设为 true 可在日志/发码接口看到验证码；生产必须 false
+    # 发码接口是否回显 devCode（仅联调用）；mock 通道无论此项都会把验证码打到日志
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
+    # 短信通道：mock 只打日志不外发；接真实网关时把 mock-enabled 设 false 并配 url
+    sms:
+      mock-enabled: ${FAQ_CONSOLE_SMS_MOCK_ENABLED:true}
+      url: ${FAQ_CONSOLE_SMS_URL:}
+      token: ${FAQ_CONSOLE_SMS_TOKEN:}
+      sign-name: ${FAQ_CONSOLE_SMS_SIGN_NAME:}
+      template-code: ${FAQ_CONSOLE_SMS_TEMPLATE_CODE:}
+      timeout: ${FAQ_CONSOLE_SMS_TIMEOUT:5s}
   # 计费与支付：商户号/密钥/证书在 payment_channel_config 表里维护，这里只放总开关与线下收款信息
   billing:
     enabled: ${FAQ_BILLING_ENABLED:true}
@@ -214,6 +222,9 @@ faq:
     pending-sync-interval-ms: ${FAQ_BILLING_PENDING_SYNC_INTERVAL_MS:120000}
     pending-sync-initial-delay-ms: ${FAQ_BILLING_PENDING_SYNC_INITIAL_DELAY_MS:60000}
     reconcile-cron: "${FAQ_BILLING_RECONCILE_CRON:0 0 3 * * ?}"
+    # 试用到期降档：默认每天 01:30 把过期 TRIAL 租户降到 FREE
+    trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:true}
+    trial-expiry-cron: "${FAQ_BILLING_TRIAL_EXPIRY_CRON:0 30 1 * * ?}"
     # 微信/支付宝通道环境：SANDBOX 走沙箱默认网关，PROD 走生产；具体网关地址仍可在配置行覆盖
     payment-env: ${FAQ_BILLING_PAYMENT_ENV:SANDBOX}
     manual:

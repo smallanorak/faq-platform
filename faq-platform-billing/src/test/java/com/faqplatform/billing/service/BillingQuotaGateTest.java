@@ -70,6 +70,21 @@ class BillingQuotaGateTest {
     }
 
     @Test
+    void deniesFreePlanOverageEvenWithBalance() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100), 100));
+        when(billing.balance(TENANT)).thenReturn(9900L);
+
+        assertThat(gate.allowGeneration(TENANT)).isFalse();
+    }
+
+    @Test
+    void allowsFreePlanWithinIncludedCalls() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100), 99));
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
     void allowsNullTenant() {
         assertThat(gate.allowGeneration(null)).isTrue();
     }

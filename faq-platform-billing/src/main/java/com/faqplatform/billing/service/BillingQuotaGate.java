@@ -44,6 +44,15 @@ public class BillingQuotaGate implements QuotaGate {
         if (included <= 0 || usage.usedCalls() < included) {
             return true;
         }
+        // 免费档用完额度即停生成，余额再多也不放行；升级到付费套餐才继续
+        if ("FREE".equals(plan.code())) {
+            log.info(
+                    "[tenant={}] 免费档本周期已用 {} 次（含 {}），本次拒绝生成",
+                    tenantId,
+                    usage.usedCalls(),
+                    included);
+            return false;
+        }
         boolean allowed = balance > 0;
         if (!allowed) {
             log.info(

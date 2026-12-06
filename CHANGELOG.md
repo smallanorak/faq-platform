@@ -23,6 +23,8 @@
 - 微信/支付宝网关：`WeChatPaymentGateway`（APIv3 Native 下单/查单/回调验签+资源解密）与 `AlipayPaymentGateway`（电脑网站支付 RSA2 下单/查单/表单回调验签），配置全部读 `payment_channel_config`；未配置的通道不出现在 `channels()`，下单直接报「未配置或未启用」。
 - 平台支付配置接口：`GET/PUT /api/v1/platform/payment-channel`、`DELETE /api/v1/platform/payment-channel/{id}`，apiKey 只写不读（列表回 `******`），留空表示沿用旧密文。
 - 登录按 IP 限流：同一来源每分钟默认 10 次（`faq.console.login-per-ip-per-minute`），与账号级失败锁定叠加。
+- 短信通道动态配置：`faq.console.sms.mock-enabled` 默认 true，只把场景/手机号/验证码打到日志；切 false 后走 `faq.console.sms.url` 的 JSON 网关（可配 Bearer token、签名、模板、超时）。投递失败会作废本次验证码，避免立即重发被冷却卡住。
+- 试用到期降档：每天 01:30 把过期的 TRIAL 租户降到 FREE（`faq.billing.trial-expiry-enabled`、`trial-expiry-cron`），只改套餐/配额并清空到期时间，不删数据和余额。
 
 ### Fixed
 
@@ -34,6 +36,7 @@
 
 - V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
 - V24 迁移给 `payment_channel_config` 补 `gateway_url` / `serial_no` / `private_key_path` / `platform_cert_path`：网关地址与证书只存路径，密钥仍只存 AES-GCM 密文。
+- V25 迁移新增 `FREE` 免费套餐（每月 100 次生成、1 万 token、3 QPS、200 条 FAQ）；额度闸门对 FREE 用完即拒绝，即使账上还有余额也不放行，升级付费套餐后恢复。
 - 订阅支付不加余额，直接激活订阅并对齐 `tenant.plan_code/max_qps/max_faq/expire_at`；否则 TIME 套餐会同时拥一笔可提现余额。
 - 计费与支付配置新增 `faq.billing.*`（总开关、订单有效期、沙箱开关与收银台前缀、线下对公信息）；生产必须关闭 `mock-enabled`。商户号/密钥/证书仍只从 `payment_channel_config` 读取。
 

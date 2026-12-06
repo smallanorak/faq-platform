@@ -102,6 +102,18 @@ class BillingServiceTest {
     }
 
     @Test
+    void freePlanDoesNotGenerateBill() {
+        jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
+                + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "
+                + "VALUES ('FREE','免费版','TIME',0,'MONTH',100,10000,0,0,3,200,0,0,'ENABLED',5)");
+        jdbc.update("UPDATE tenant SET plan_code = 'FREE' WHERE id = 1");
+        insertUsage(Date.valueOf("2026-11-05"), 120, 0, 0, 120);
+
+        assertThat(billing.generateBills(YearMonth.of(2026, 11))).isZero();
+        assertThat(billing.bills(1L, 1, 10).total()).isZero();
+    }
+
+    @Test
     void billDetailRejectsOtherTenant() {
         insertUsage(Date.valueOf("2026-11-03"), 1, 0, 0, 0);
         billing.generateBills(YearMonth.of(2026, 11));

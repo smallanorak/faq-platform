@@ -190,7 +190,7 @@ onMounted(async () => {
     <el-tabs v-model="tab">
       <el-tab-pane label="套餐" name="plans">
         <div class="plan-grid">
-          <el-card v-for="plan in plans" :key="plan.code" class="plan" :class="{ active: overview?.subscription?.planCode === plan.code }">
+          <el-card v-for="plan in plans" :key="plan.code" class="plan" :class="{ active: overview?.usage?.plan?.code === plan.code }">
             <div class="plan-name">{{ plan.name }}</div>
             <div class="plan-price">
               <template v-if="plan.billingMode === 'TRAFFIC'">按量计费</template>
@@ -204,7 +204,10 @@ onMounted(async () => {
               <li>QPS {{ plan.maxQps }} · FAQ 上限 {{ plan.maxFaq }}</li>
               <li>{{ plan.allowCustomModel ? '支持自有模型' : '仅平台模型' }}</li>
             </ul>
-            <el-button :type="plan.billingMode === 'TRAFFIC' ? 'default' : 'primary'" style="width: 100%" @click="openSubscribe(plan)">
+            <el-button v-if="plan.billingMode !== 'TRAFFIC' && plan.priceCent === 0" disabled style="width: 100%">
+              {{ plan.code === 'FREE' ? '免费档 · 试用到期自动降档' : '试用档 · 到期自动降档' }}
+            </el-button>
+            <el-button v-else :type="plan.billingMode === 'TRAFFIC' ? 'default' : 'primary'" style="width: 100%" @click="openSubscribe(plan)">
               {{ plan.billingMode === 'TRAFFIC' ? '按量使用' : '订阅' }}
             </el-button>
           </el-card>
