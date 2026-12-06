@@ -203,11 +203,11 @@ public class PaymentChannelConfigService {
             String platformCertPath) {
 
         public boolean hasKeys() {
-            return notBlank(privateKeyPath) && notBlank(platformCertPath);
+            return readable(privateKeyPath) && readable(platformCertPath);
         }
 
-        private static boolean notBlank(String value) {
-            return value != null && !value.isBlank();
+        private static boolean readable(String path) {
+            return path != null && !path.isBlank() && java.nio.file.Files.isReadable(java.nio.file.Path.of(path));
         }
     }
 

@@ -2,6 +2,7 @@ package com.faqplatform.account.web;
 
 import com.faqplatform.account.config.ConsoleProperties;
 import com.faqplatform.account.crypto.PhoneCodec;
+import com.faqplatform.account.service.LoginRateLimiter;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
 import com.faqplatform.core.web.ApiResponse;
@@ -45,12 +46,17 @@ public class ConsoleAuthController {
     private final SmsCodeService smsCodeService;
     private final UserAccountService userAccountService;
     private final ConsoleProperties properties;
+    private final LoginRateLimiter loginRateLimiter;
 
     public ConsoleAuthController(
-            SmsCodeService smsCodeService, UserAccountService userAccountService, ConsoleProperties properties) {
+            SmsCodeService smsCodeService,
+            UserAccountService userAccountService,
+            ConsoleProperties properties,
+            LoginRateLimiter loginRateLimiter) {
         this.smsCodeService = smsCodeService;
         this.userAccountService = userAccountService;
         this.properties = properties;
+        this.loginRateLimiter = loginRateLimiter;
     }
 
     @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；开发环境可回显 devCode")
@@ -83,9 +89,14 @@ public class ConsoleAuthController {
     @PostMapping("/login")
     public ApiResponse<AuthView> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest http, HttpServletResponse response) {
+        String ip = clientIp(http);
+        if (!loginRateLimiter.tryAcquire(ip)) {
+            throw new com.faqplatform.core.exception.BizException(
+                    com.faqplatform.core.exception.ErrorCode.RATE_LIMITED, "登录尝试过于频繁，请稍后再试");
+        }
         UserAccountService.AuthResult result = userAccountService.login(
                 new UserAccountService.LoginCommand(request.phone(), request.password(), request.smsCode()),
-                clientIp(http),
+                ip,
                 http.getHeader(HttpHeaders.USER_AGENT));
         issueCookies(response, result.sessionToken());
         return ApiResponse.ok(AuthView.of(result));

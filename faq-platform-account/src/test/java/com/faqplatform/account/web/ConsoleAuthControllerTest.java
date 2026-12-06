@@ -135,7 +135,11 @@ class ConsoleAuthControllerTest {
                 CLOCK);
 
         mockMvc = MockMvcBuilders.standaloneSetup(
-                        new ConsoleAuthController(smsCodeService, userAccountService, properties))
+                        new ConsoleAuthController(
+                                smsCodeService,
+                                userAccountService,
+                                properties,
+                                new com.faqplatform.account.service.LoginRateLimiter(1000)))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(new LocalValidatorFactoryBean())
                 .build();
