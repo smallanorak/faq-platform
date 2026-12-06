@@ -8,8 +8,9 @@ import org.slf4j.LoggerFactory;
  * Mock 短信通道：只写日志，不产生任何外部请求。
  *
  * <p>{@code faq.console.sms.mock-enabled=true} 时由装配类选用，手机号始终掩码；
- * 验证码仅在 {@code faq.console.sms.log-code=true} 时输出，避免默认把可用验证码落到日志。
- * 生产环境由装配类强制拒绝 mock，真实发送走 {@link HttpSmsSender}。</p>
+ * 验证码默认输出到日志，联调时直接看 {@code /var/log/apps/faq.log} 即可取码。
+ * 投屏演示等场景可显式设 {@code faq.console.sms.log-code=false} 关闭。
+ * 生产环境由装配类强制拒绝 mock，真实发送走 {@link HttpSmsSender}，因此不会把真实验证码写进日志。</p>
  */
 public class LoggingSmsSender implements SmsSender {
 
@@ -24,9 +25,9 @@ public class LoggingSmsSender implements SmsSender {
     @Override
     public void send(String phone, String scene, String code) {
         if (logCode) {
-            log.info("【开发短信】scene={} phone={} code={}", scene, mask(phone), code);
+            log.info("【开发短信】mock 通道未外发，验证码仅打印在此：scene={} phone={} code={}", scene, mask(phone), code);
         } else {
-            log.info("短信通道未配置，验证码未投递：scene={} phone={}（本地联调可把 faq.console.sms.log-code 设为 true）", scene, mask(phone));
+            log.info("【开发短信】mock 通道未外发：scene={} phone={}，验证码未打印（faq.console.sms.log-code=false）", scene, mask(phone));
         }
     }
 

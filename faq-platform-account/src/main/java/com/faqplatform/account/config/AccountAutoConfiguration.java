@@ -61,7 +61,7 @@ public class AccountAutoConfiguration {
     /**
      * 短信通道按开关装配：mock 只打日志，真实模式走配置的 HTTP 网关。
      *
-     * <p>mock 不打外部请求，手机号掩码，验证码默认不落日志；生产 profile 下直接拒绝 mock，
+     * <p>mock 不打外部请求，手机号掩码，验证码默认写日志便于联调取码；生产 profile 下直接拒绝 mock，
      * 避免漏配后把验证码写进日志或让用户收不到短信。</p>
      */
     @Bean
@@ -80,7 +80,7 @@ public class AccountAutoConfiguration {
             if (prod) {
                 throw new IllegalStateException("生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
             }
-            log.warn("短信处于 mock 模式：手机号掩码、验证码默认不落日志；生产必须设置 " + "faq.console.sms.mock-enabled=false");
+            log.warn("短信处于 mock 模式：手机号掩码、验证码默认写入日志；生产必须设置 " + "faq.console.sms.mock-enabled=false");
             return new LoggingSmsSender(sms.logCode());
         }
         if (sms.url() == null || sms.url().isBlank()) {
