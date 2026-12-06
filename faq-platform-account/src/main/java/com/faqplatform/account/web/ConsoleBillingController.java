@@ -1,6 +1,7 @@
 package com.faqplatform.account.web;
 
 import com.faqplatform.billing.config.BillingProperties;
+import com.faqplatform.billing.service.BillingNoticeService;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.exception.BizException;
@@ -12,8 +13,12 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -38,12 +43,18 @@ public class ConsoleBillingController {
 
     private final PaymentService paymentService;
 
+    private final BillingNoticeService noticeService;
+
     private final BillingProperties properties;
 
     public ConsoleBillingController(
-            BillingService billingService, PaymentService paymentService, BillingProperties properties) {
+            BillingService billingService,
+            PaymentService paymentService,
+            BillingNoticeService noticeService,
+            BillingProperties properties) {
         this.billingService = billingService;
         this.paymentService = paymentService;
+        this.noticeService = noticeService;
         this.properties = properties;
     }
 
@@ -62,6 +73,20 @@ public class ConsoleBillingController {
                 properties.manual()));
     }
 
+    @Operation(summary = "计费通知", description = "到期、逾期、支付失败等站内提醒；默认按时间倒序")
+    @GetMapping("/notices")
+    public ApiResponse<List<BillingNoticeService.NoticeView>> notices(
+            @RequestParam(defaultValue = "false") boolean unreadOnly, @RequestParam(defaultValue = "20") int limit) {
+        return ApiResponse.ok(noticeService.list(ConsolePrincipal.tenantId(), unreadOnly, limit));
+    }
+
+    @Operation(summary = "标记通知已读")
+    @PostMapping("/notices/{id}/read")
+    public ApiResponse<Void> readNotice(@PathVariable long id) {
+        noticeService.markRead(ConsolePrincipal.tenantId(), id);
+        return ApiResponse.ok(null);
+    }
+
     @Operation(summary = "套餐列表", description = "按 sortNo 升序，含单价、额度与是否支持自有模型")
     @GetMapping("/plans")
     public ApiResponse<List<BillingService.PlanView>> plans() {
@@ -73,6 +98,67 @@ public class ConsoleBillingController {
     public ApiResponse<BillingService.Page<BillingService.BillView>> bills(
             @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "10") int size) {
         return ApiResponse.ok(billingService.bills(ConsolePrincipal.tenantId(), page, size));
+    }
+
+    @Operation(summary = "导出账单 CSV", description = "全量账单，UTF-8 BOM，可直接用 Excel 打开")
+    @GetMapping(value = "/bills/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<byte[]> exportBills() {
+        StringBuilder csv = new StringBuilder("账期,计费方式,调用次数,token,金额(分),已付(分),状态,出账时间\n");
+        for (BillingService.BillView row : billingService.allBills(ConsolePrincipal.tenantId())) {
+            csv.append(csv(
+                            row.period(),
+                            row.billingMode(),
+                            String.valueOf(row.calls()),
+                            String.valueOf(row.tokens()),
+                            String.valueOf(row.amountCent()),
+                            String.valueOf(row.paidCent()),
+                            row.status(),
+                            row.issuedAt() == null ? "" : row.issuedAt().toString()))
+                    .append('\n');
+        }
+        return csvResponse("bills.csv", csv.toString());
+    }
+
+    @Operation(summary = "导出余额流水 CSV", description = "全量流水，UTF-8 BOM，可直接用 Excel 打开")
+    @GetMapping(value = "/ledger/export", produces = "text/csv;charset=UTF-8")
+    public ResponseEntity<byte[]> exportLedger() {
+        StringBuilder csv = new StringBuilder("时间,类型,金额(分),余额(分),关联类型,关联单号,备注\n");
+        for (BillingService.LedgerView row : billingService.allLedger(ConsolePrincipal.tenantId())) {
+            csv.append(csv(
+                            row.createdAt() == null ? "" : row.createdAt().toString(),
+                            row.type(),
+                            String.valueOf(row.amountCent()),
+                            String.valueOf(row.balanceAfterCent()),
+                            row.refType(),
+                            row.refId(),
+                            row.remark()))
+                    .append('\n');
+        }
+        return csvResponse("ledger.csv", csv.toString());
+    }
+
+    private static ResponseEntity<byte[]> csvResponse(String filename, String body) {
+        byte[] bytes = ("\uFEFF" + body).getBytes(StandardCharsets.UTF_8);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                .body(bytes);
+    }
+
+    private static String csv(String... values) {
+        StringBuilder line = new StringBuilder();
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) {
+                line.append(',');
+            }
+            String value = values[i] == null ? "" : values[i];
+            if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+                line.append('"').append(value.replace("\"", "\"\"")).append('"');
+            } else {
+                line.append(value);
+            }
+        }
+        return line.toString();
     }
 
     @Operation(summary = "账单明细")

@@ -26,6 +26,11 @@ public class ManualPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundResult refund(RefundRequest request) {
+        return new RefundResult(true, "MANUAL-REFUND-" + request.outRefundNo(), "线下退款由运营确认");
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         return new NotifyResult(false, false, null, null, 0L, "人工通道不支持回调");
     }

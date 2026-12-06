@@ -231,6 +231,11 @@ faq:
     pending-sync-interval-ms: ${FAQ_BILLING_PENDING_SYNC_INTERVAL_MS:120000}
     pending-sync-initial-delay-ms: ${FAQ_BILLING_PENDING_SYNC_INITIAL_DELAY_MS:60000}
     reconcile-cron: "${FAQ_BILLING_RECONCILE_CRON:0 0 3 * * ?}"
+    # 渠道逐笔对账：默认每天 03:30 扫最近两天真实渠道订单，差异只落表不补账
+    channel-reconcile-cron: "${FAQ_BILLING_CHANNEL_RECONCILE_CRON:0 30 3 * * ?}"
+    # 催缴通知：默认每天 04:20 生成到期/逾期/支付失败站内信
+    dunning-enabled: ${FAQ_BILLING_DUNNING_ENABLED:true}
+    dunning-cron: "${FAQ_BILLING_DUNNING_CRON:0 20 4 * * ?}"
     # 试用到期降档：默认每天 01:30 把过期 TRIAL 租户降到 FREE
     trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:true}
     trial-expiry-cron: "${FAQ_BILLING_TRIAL_EXPIRY_CRON:0 30 1 * * ?}"

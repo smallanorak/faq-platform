@@ -36,6 +36,15 @@ public interface PaymentGateway {
     }
 
     /**
+     * 原路退款。默认不支持；真实通道必须实现，人工/沙箱通道按各自语义覆盖。
+     *
+     * <p>实现方只负责调用渠道并返回结果，退款单状态、账单回退与余额扣减由计费模块统一处理。</p>
+     */
+    default RefundResult refund(RefundRequest request) {
+        return new RefundResult(false, null, "该支付通道不支持自动退款");
+    }
+
+    /**
      * 回调验签与解析。
      *
      * @return 验签失败返回 {@code verified=false}；成功时给出订单号、渠道单号与实付金额
@@ -60,6 +69,22 @@ public interface PaymentGateway {
             return "PAID".equals(state);
         }
     }
+
+    /**
+     * @param outTradeNo   平台订单号
+     * @param outRefundNo  平台退款单号，渠道幂等键
+     * @param amountCent   本次退款金额（分）
+     * @param totalCent    订单原金额（分）
+     * @param reason       退款原因
+     */
+    record RefundRequest(String outTradeNo, String outRefundNo, long amountCent, long totalCent, String reason) {}
+
+    /**
+     * @param success          渠道是否已受理退款
+     * @param channelRefundNo  渠道退款单号
+     * @param message          渠道返回说明，失败时写错误原因
+     */
+    record RefundResult(boolean success, String channelRefundNo, String message) {}
 
     /**
      * @param verified 验签是否通过

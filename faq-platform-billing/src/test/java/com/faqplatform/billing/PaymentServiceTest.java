@@ -333,6 +333,52 @@ class PaymentServiceTest {
     }
 
     @Test
+    void refundRechargeDeductsBalanceAndMarksPartialRefund() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        PaymentService.RefundView refund = payment.refundByPlatform(order.outTradeNo(), 400L, "用户申请", "tester");
+
+        assertThat(refund.status()).isEqualTo("SUCCESS");
+        assertThat(payment.find(1L, order.outTradeNo()).orElseThrow().refundCent())
+                .isEqualTo(400L);
+        assertThat(payment.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("PARTIAL_REFUND");
+        assertThat(billing.balance(1L)).isEqualTo(600L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT amount_cent FROM ledger_entry WHERE idempotency_key = ?",
+                        Long.class,
+                        "refund:" + refund.outRefundNo()))
+                .isEqualTo(-400L);
+    }
+
+    @Test
+    void refundBillReopensBillWithoutCreditingBalance() {
+        jdbc.update("INSERT INTO bill (tenant_id, period, billing_mode, calls, tokens, amount_cent, paid_cent, status) "
+                + "VALUES (1, '2026-11', 'TRAFFIC', 1, 0, 1000, 0, 'ISSUED')");
+        long billId = jdbc.queryForObject("SELECT id FROM bill", Long.class);
+        PaymentService.OrderView order = payment.createBillPayment(1L, billId, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        payment.refundByPlatform(order.outTradeNo(), 300L, "账单多收", "tester");
+
+        assertThat(jdbc.queryForObject("SELECT paid_cent FROM bill WHERE id = ?", Long.class, billId))
+                .isEqualTo(700L);
+        assertThat(jdbc.queryForObject("SELECT status FROM bill WHERE id = ?", String.class, billId))
+                .isEqualTo("PARTIAL");
+        assertThat(billing.balance(1L)).isZero();
+    }
+
+    @Test
+    void refundRejectsSubscriptionOrder() {
+        PaymentService.OrderView order = payment.createSubscribe(1L, "BASIC", 1, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        assertThatThrownBy(() -> payment.refundByPlatform(order.outTradeNo(), 100L, "退订", "tester"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("订阅退款");
+    }
+
+    @Test
     void reconcileReportsBothSidesOfMissingLinks() {
         jdbc.update("INSERT INTO payment_order (tenant_id, scene, channel, amount_cent, status, out_trade_no) "
                 + "VALUES (1, 'RECHARGE', 'MOCK', 1000, 'PAID', 'P-ORPHAN')");
@@ -375,8 +421,14 @@ class PaymentServiceTest {
                         + "scene VARCHAR(16), plan_code VARCHAR(32) NULL, period_months INT DEFAULT 1, channel VARCHAR(16), "
                         + "amount_cent BIGINT, status VARCHAR(16), out_trade_no VARCHAR(64) UNIQUE, channel_trade_no VARCHAR(64) NULL, "
                         + "pay_url VARCHAR(512) NULL, expire_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
+                        + "refund_cent BIGINT DEFAULT 0, refunded_at TIMESTAMP NULL, "
                         + "late_paid BOOLEAN DEFAULT FALSE, "
                         + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute("CREATE TABLE payment_refund (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
+                + "out_trade_no VARCHAR(64), out_refund_no VARCHAR(64) UNIQUE, channel VARCHAR(16), amount_cent BIGINT, "
+                + "total_cent BIGINT, reason VARCHAR(255), status VARCHAR(16), channel_refund_no VARCHAR(64), "
+                + "operator VARCHAR(64), error_msg VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE payment_notify_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, channel VARCHAR(16), "
                 + "out_trade_no VARCHAR(64), body CLOB, signature_ok BOOLEAN, processed BOOLEAN, error_msg VARCHAR(255), "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");

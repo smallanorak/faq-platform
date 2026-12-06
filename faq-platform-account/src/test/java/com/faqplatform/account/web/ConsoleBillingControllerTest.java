@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.faqplatform.billing.config.BillingProperties;
+import com.faqplatform.billing.service.BillingNoticeService;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.context.TenantContext;
@@ -36,6 +37,8 @@ class ConsoleBillingControllerTest {
 
     private final PaymentService payment = mock(PaymentService.class);
 
+    private final BillingNoticeService notices = mock(BillingNoticeService.class);
+
     private MockMvc mockMvc;
 
     @BeforeEach
@@ -47,7 +50,7 @@ class ConsoleBillingControllerTest {
                 true,
                 "SANDBOX",
                 new BillingProperties.Manual("示例银行", "示例公司", "123", "附言"));
-        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleBillingController(billing, payment, properties))
+        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleBillingController(billing, payment, notices, properties))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(new LocalValidatorFactoryBean())
                 .build();
@@ -157,6 +160,8 @@ class ConsoleBillingControllerTest {
                 status,
                 null,
                 Instant.now().plusSeconds(3600),
+                null,
+                0L,
                 null,
                 "账户充值",
                 null);

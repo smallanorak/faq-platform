@@ -108,6 +108,33 @@ public class WeChatPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundResult refund(RefundRequest request) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("out_trade_no", request.outTradeNo());
+        body.put("out_refund_no", request.outRefundNo());
+        if (request.reason() != null && !request.reason().isBlank()) {
+            body.put("reason", truncate(request.reason(), 80));
+        }
+        body.put(
+                "amount",
+                Map.of(
+                        "refund", request.amountCent(),
+                        "total", request.totalCent(),
+                        "currency", "CNY"));
+        JsonNode node = call("POST", "/v3/refund/domestic/refunds", write(body), cfg);
+        String status = node.path("status").asText("");
+        String refundId = node.path("refund_id").asText(null);
+        if ("SUCCESS".equals(status) || "PROCESSING".equals(status)) {
+            return new RefundResult(true, refundId, status);
+        }
+        return new RefundResult(
+                false,
+                refundId,
+                "微信退款未受理：" + status + " " + node.path("message").asText(""));
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {

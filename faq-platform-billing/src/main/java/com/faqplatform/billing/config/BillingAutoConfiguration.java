@@ -6,14 +6,18 @@ import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.payment.WeChatPaymentGateway;
 import com.faqplatform.billing.schedule.BillGenerationJob;
 import com.faqplatform.billing.schedule.BillingAutoRenewJob;
+import com.faqplatform.billing.schedule.BillingDunningJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.schedule.PaymentReconcileJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
 import com.faqplatform.billing.service.BillingMeterBackfillService;
 import com.faqplatform.billing.service.BillingMeterService;
+import com.faqplatform.billing.service.BillingNoticeService;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
+import com.faqplatform.billing.service.PaymentReconcileService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.billing.service.PlanAdminService;
 import com.faqplatform.core.crypto.SecretCipher;
@@ -146,6 +150,18 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public PaymentReconcileService paymentReconcileService(JdbcTemplate jdbcTemplate, List<PaymentGateway> gateways) {
+        return new PaymentReconcileService(jdbcTemplate, gateways);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BillingNoticeService billingNoticeService(JdbcTemplate jdbcTemplate) {
+        return new BillingNoticeService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "faq.billing", name = "bill-job-enabled", matchIfMissing = true)
     public BillGenerationJob billGenerationJob(BillingService billingService) {
         return new BillGenerationJob(billingService);
@@ -184,5 +200,19 @@ public class BillingAutoConfiguration {
     @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
     public PaymentMaintenanceJob paymentMaintenanceJob(PaymentService paymentService) {
         return new PaymentMaintenanceJob(paymentService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
+    public PaymentReconcileJob paymentReconcileJob(PaymentReconcileService reconcileService) {
+        return new PaymentReconcileJob(reconcileService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "dunning-enabled", matchIfMissing = true)
+    public BillingDunningJob billingDunningJob(BillingNoticeService noticeService) {
+        return new BillingDunningJob(noticeService);
     }
 }

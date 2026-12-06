@@ -311,6 +311,11 @@ public class BillingService {
         return new Page<>(items, total == null ? 0 : total, p, s);
     }
 
+    /** 导出用全量流水，按时间倒序；仅用于租户自助导出，调用方自行限制频率。 */
+    public List<LedgerView> allLedger(long tenantId) {
+        return jdbc.query("SELECT * FROM ledger_entry WHERE tenant_id = ? ORDER BY id DESC", LEDGER_MAPPER, tenantId);
+    }
+
     /**
      * 余额入账。幂等键冲突时静默成功并返回 false，调用方据此判断「这次回调是重复的」。
      */
@@ -544,6 +549,11 @@ public class BillingService {
         return new Page<>(items, total == null ? 0 : total, p, s);
     }
 
+    /** 导出用全量账单，按账期倒序。 */
+    public List<BillView> allBills(long tenantId) {
+        return jdbc.query("SELECT * FROM bill WHERE tenant_id = ? ORDER BY period DESC", BILL_MAPPER, tenantId);
+    }
+
     /** 是否存在未结清账单：月结后未付、或只付了一部分。 */
     public boolean hasUnpaidBill(long tenantId) {
         Integer count = jdbc.queryForObject(
@@ -693,6 +703,76 @@ public class BillingService {
             credit(tenantId, overpaid, "bill-overpay:" + outTradeNo, "ORDER", outTradeNo, "账单重复或超额支付退回余额");
             log.warn("订单 {} 账单 {} 仅核销 {} 分，超付 {} 分已退回余额", outTradeNo, billId, applied, overpaid);
         }
+    }
+
+    /**
+     * 余额退款：把已充值的余额原路退回，余额不足说明已被消费，拒绝退款。
+     *
+     * <p>幂等键由调用方按退款单号传入；同一笔退款重复执行不会重复扣余额。</p>
+     */
+    @Transactional
+    public void refundBalance(long tenantId, long amountCent, String idempotencyKey, String outTradeNo, String reason) {
+        if (amountCent <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "退款金额必须大于 0");
+        }
+        lockTenant(tenantId);
+        long balance = balance(tenantId);
+        if (balance < amountCent) {
+            throw new BizException(
+                    ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，无法退款：需 " + amountCent + " 分，当前 " + balance + " 分");
+        }
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, idempotencyKey);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        jdbc.update(
+                "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                        + "idempotency_key, remark) VALUES (?, 'REFUND', ?, ?, 'ORDER', ?, ?, ?)",
+                tenantId,
+                -amountCent,
+                balance - amountCent,
+                outTradeNo,
+                idempotencyKey,
+                reason == null || reason.isBlank() ? "订单退款" : reason);
+    }
+
+    /**
+     * 在线账单退款回退：按账单当前已付金额回退，不允许超过已付金额。
+     *
+     * @return 实际回退金额；账单在退款前已不是已付状态时返回 0
+     */
+    @Transactional
+    public long reverseBillPayment(long tenantId, Long billId, long amountCent) {
+        if (billId == null || amountCent <= 0) {
+            return 0;
+        }
+        lockTenant(tenantId);
+        List<BillSettlementRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillSettlementRow(
+                        rs.getLong("amount_cent"), rs.getLong("paid_cent"), rs.getString("status")),
+                billId,
+                tenantId);
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        BillSettlementRow bill = rows.get(0);
+        if ("VOID".equals(bill.status()) || bill.paidCent() <= 0) {
+            return 0;
+        }
+        long reversed = Math.min(bill.paidCent(), amountCent);
+        long paid = bill.paidCent() - reversed;
+        String status = paid <= 0 ? "ISSUED" : "PARTIAL";
+        jdbc.update(
+                "UPDATE bill SET paid_cent = ?, status = ?, paid_at = CASE WHEN ? = 0 THEN NULL ELSE paid_at END "
+                        + "WHERE id = ? AND tenant_id = ?",
+                paid,
+                status,
+                paid,
+                billId,
+                tenantId);
+        return reversed;
     }
 
     /**

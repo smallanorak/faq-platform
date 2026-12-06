@@ -68,11 +68,22 @@ interface Order {
   scene: string
   channel: string
   amountCent: number
+  refundCent?: number
+  refundedAt?: string
   status: string
   payUrl?: string
   expireAt: string
   subject: string
   manual?: Record<string, string> | null
+}
+interface Notice {
+  id: number
+  noticeType: string
+  level: string
+  title: string
+  content: string
+  status: string
+  createdAt: string
 }
 
 const overview = ref<Overview | null>(null)
@@ -89,6 +100,8 @@ const billCheckoutVisible = ref(false)
 const billCheckoutForm = reactive({ billId: 0, period: '', amountCent: 0, channel: '' })
 const order = ref<Order | null>(null)
 const orderVisible = ref(false)
+const notices = ref<Notice[]>([])
+const unreadCount = computed(() => notices.value.filter((item) => item.status === 'UNREAD').length)
 
 const channelOptions = computed(() => overview.value?.channels ?? [])
 const channelLabel = (channel: string) => {
@@ -133,6 +146,20 @@ async function loadBills() {
 async function loadLedger() {
   const data = await request<{ items: Ledger[] }>({ url: '/billing/ledger', method: 'get' })
   ledger.value = data.items
+}
+
+async function loadNotices() {
+  notices.value = await request<Notice[]>({ url: '/billing/notices', method: 'get' })
+}
+
+async function readNotice(row: Notice) {
+  if (row.status === 'READ') return
+  await request({ url: `/billing/notices/${row.id}/read`, method: 'post' })
+  row.status = 'READ'
+}
+
+function download(url: string) {
+  window.open(url, '_blank')
 }
 
 interface BillPaymentResult {
@@ -269,9 +296,7 @@ async function syncOrder() {
 }
 
 onMounted(async () => {
-  await load()
-  await loadBills()
-  await loadLedger()
+  await Promise.all([load(), loadBills(), loadLedger(), loadNotices()])
 })
 </script>
 
@@ -279,6 +304,23 @@ onMounted(async () => {
   <div>
     <h2 class="page-title">计费与账单</h2>
     <p class="page-sub">订阅套餐按月预付，超出部分按量计费；余额可直接支付账单，不会自动清零。</p>
+
+    <el-card v-if="notices.length" style="margin-bottom: 18px">
+      <template #header>
+        <div class="notice-head">
+          <span>账单提醒<span v-if="unreadCount" class="notice-badge">{{ unreadCount }}</span></span>
+          <span class="sub">到期、逾期与支付失败会在这里提示</span>
+        </div>
+      </template>
+      <div v-for="item in notices" :key="item.id" class="notice-item" :class="{ unread: item.status === 'UNREAD' }">
+        <div>
+          <div class="notice-title">{{ item.title }}</div>
+          <div class="sub">{{ item.content }} · {{ item.createdAt?.slice(0, 16).replace('T', ' ') }}</div>
+        </div>
+        <el-button v-if="item.status === 'UNREAD'" link type="primary" @click="readNotice(item)">标记已读</el-button>
+        <span v-else class="sub">已读</span>
+      </div>
+    </el-card>
 
     <el-card style="margin-bottom: 18px">
       <div class="overview">
@@ -353,6 +395,9 @@ onMounted(async () => {
       </el-tab-pane>
 
       <el-tab-pane label="账单" name="bills">
+        <div class="tab-actions">
+          <el-button link type="primary" @click="download('/api/v1/console/billing/bills/export')">导出账单 CSV</el-button>
+        </div>
         <el-table :data="bills" empty-text="还没有出账">
           <el-table-column prop="period" label="账期" width="120" />
           <el-table-column prop="billingMode" label="计费方式" width="120" />
@@ -392,6 +437,9 @@ onMounted(async () => {
       </el-tab-pane>
 
       <el-tab-pane label="流水" name="ledger">
+        <div class="tab-actions">
+          <el-button link type="primary" @click="download('/api/v1/console/billing/ledger/export')">导出流水 CSV</el-button>
+        </div>
         <el-table :data="ledger" empty-text="还没有资金变动">
           <el-table-column prop="createdAt" label="时间" min-width="170" />
           <el-table-column prop="type" label="类型" width="130" />
@@ -464,6 +512,7 @@ onMounted(async () => {
         <el-descriptions-item label="订单号">{{ order.outTradeNo }}</el-descriptions-item>
         <el-descriptions-item label="商品">{{ order.subject }}</el-descriptions-item>
         <el-descriptions-item label="金额">{{ yuan(order.amountCent) }}</el-descriptions-item>
+        <el-descriptions-item v-if="order.refundCent" label="已退款">{{ yuan(order.refundCent) }}</el-descriptions-item>
         <el-descriptions-item label="通道">{{ order.channel }}</el-descriptions-item>
         <el-descriptions-item label="状态">{{ order.status }}</el-descriptions-item>
         <el-descriptions-item label="失效时间">{{ order.expireAt }}</el-descriptions-item>
@@ -546,5 +595,48 @@ onMounted(async () => {
   font-size: 13px;
   line-height: 1.9;
   min-height: 120px;
+}
+.notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.notice-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #d93025;
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+}
+.notice-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  border-bottom: 1px solid #f1f3f5;
+  color: #6b7280;
+}
+.notice-item:last-child {
+  border-bottom: none;
+}
+.notice-item.unread .notice-title {
+  color: #1f2937;
+  font-weight: 600;
+}
+.notice-title {
+  font-size: 14px;
+}
+.tab-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 8px;
+}
+.notice-item .sub {
+  font-size: 12px;
+  color: #9aa4b2;
+  margin-top: 4px;
 }
 </style>

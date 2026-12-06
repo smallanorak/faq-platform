@@ -2,6 +2,7 @@ package com.faqplatform.billing.web;
 
 import com.faqplatform.billing.service.BillingMeterBackfillService;
 import com.faqplatform.billing.service.BillingService;
+import com.faqplatform.billing.service.PaymentReconcileService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.context.TenantContext;
@@ -42,16 +43,19 @@ public class PlatformBillingController {
     private final PaymentService paymentService;
     private final BillingService billingService;
     private final BillingMeterBackfillService backfillService;
+    private final PaymentReconcileService reconcileService;
     private final ApplicationEventPublisher eventPublisher;
 
     public PlatformBillingController(
             PaymentService paymentService,
             BillingService billingService,
             BillingMeterBackfillService backfillService,
+            PaymentReconcileService reconcileService,
             ApplicationEventPublisher eventPublisher) {
         this.paymentService = paymentService;
         this.billingService = billingService;
         this.backfillService = backfillService;
+        this.reconcileService = reconcileService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -59,6 +63,51 @@ public class PlatformBillingController {
     @Operation(summary = "人工核销订单", description = "对 MANUAL 通道订单确认到账；重复核销返回 400，不会重复入账")
     public ApiResponse<PaymentService.OrderView> confirm(@PathVariable String outTradeNo) {
         return ApiResponse.ok(paymentService.confirmManual(outTradeNo, operator()));
+    }
+
+    @Operation(summary = "平台退款", description = "充值/账单订单原路退款；订阅退款走线下。渠道成功后回退本地账单或余额")
+    @PostMapping("/orders/{outTradeNo}/refund")
+    public ApiResponse<PaymentService.RefundView> refund(
+            @PathVariable String outTradeNo, @RequestBody RefundRequest request) {
+        PaymentService.RefundView view =
+                paymentService.refundByPlatform(outTradeNo, request.amountCent(), request.reason(), operator());
+        eventPublisher.publishEvent(new FaqAuditEvent(
+                null,
+                AuditAction.PLATFORM_BILLING_UPDATE.name(),
+                "payment-refund:" + outTradeNo,
+                "amountCent=" + request.amountCent() + ",refundNo=" + view.outRefundNo() + ",reason="
+                        + request.reason(),
+                operator()));
+        return ApiResponse.ok(view);
+    }
+
+    @Operation(summary = "订单退款记录", description = "按平台订单号查看历次退款")
+    @GetMapping("/orders/{outTradeNo}/refunds")
+    public ApiResponse<java.util.List<PaymentService.RefundView>> refunds(@PathVariable String outTradeNo) {
+        return ApiResponse.ok(paymentService.refundsByPlatform(outTradeNo));
+    }
+
+    @Operation(summary = "渠道对账", description = "按日期区间逐笔查渠道，差异写入 payment_reconcile_diff；不自动补账")
+    @PostMapping("/reconcile/channel")
+    public ApiResponse<PaymentReconcileService.ReconcileSummary> reconcileChannel(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "300") int limit) {
+        return ApiResponse.ok(reconcileService.reconcile(from, to, limit));
+    }
+
+    @Operation(summary = "渠道对账差异", description = "默认返回 OPEN，可按 RESOLVED/IGNORED 过滤")
+    @GetMapping("/reconcile/diffs")
+    public ApiResponse<java.util.List<PaymentReconcileService.DiffView>> reconcileDiffs(
+            @RequestParam(defaultValue = "OPEN") String status, @RequestParam(defaultValue = "100") int limit) {
+        return ApiResponse.ok(reconcileService.diffs(status, limit));
+    }
+
+    @Operation(summary = "处理渠道对账差异", description = "仅标记 RESOLVED/IGNORED，不触发补账")
+    @PostMapping("/reconcile/diffs/{id}/resolve")
+    public ApiResponse<Void> resolveReconcileDiff(@PathVariable long id, @RequestBody ResolveDiffRequest request) {
+        reconcileService.resolve(id, request.status(), operator(), request.note());
+        return ApiResponse.ok(null);
     }
 
     @Operation(summary = "平台收入视图", description = "按入账时间统计充值/订阅收入，按开票时间统计账单应收实收；区间含首尾")
@@ -131,4 +180,8 @@ public class PlatformBillingController {
     }
 
     public record AccountUpdateRequest(long creditLimitCent, long spendCapCent, String status) {}
+
+    public record RefundRequest(long amountCent, String reason) {}
+
+    public record ResolveDiffRequest(String status, String note) {}
 }
