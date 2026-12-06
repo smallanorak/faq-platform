@@ -95,7 +95,8 @@ public class SmsCodeService {
             // used=2 标记投递失败：冷却查询跳过它，用户可以立即重试；IP 频控仍按行计数，挡住刷网关
             jdbcTemplate.update(
                     "UPDATE sms_code SET used = 2 WHERE phone_hash = ? AND scene = ? AND used = 0", phoneHash, scene);
-            log.warn("短信投递失败，已作废本次验证码：scene={} phone={} reason={}",
+            log.warn(
+                    "短信投递失败，已作废本次验证码：scene={} phone={} reason={}",
                     scene,
                     phoneCodec.mask(normalizedPhone),
                     ex.getMessage());

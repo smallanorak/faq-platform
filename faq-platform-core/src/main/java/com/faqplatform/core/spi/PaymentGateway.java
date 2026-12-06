@@ -58,5 +58,10 @@ public interface PaymentGateway {
      * @param paid     是否支付成功（验签通过但渠道报失败时为 false）
      */
     record NotifyResult(
-            boolean verified, boolean paid, String outTradeNo, String channelTradeNo, long amountCent, String message) {}
+            boolean verified,
+            boolean paid,
+            String outTradeNo,
+            String channelTradeNo,
+            long amountCent,
+            String message) {}
 }

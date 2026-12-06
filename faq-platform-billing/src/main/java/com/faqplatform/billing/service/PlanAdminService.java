@@ -32,7 +32,9 @@ public class PlanAdminService {
             rs.getInt("trial_days"),
             rs.getString("status"),
             rs.getInt("sort_no"),
-            rs.getTimestamp("created_at") == null ? null : rs.getTimestamp("created_at").toInstant());
+            rs.getTimestamp("created_at") == null
+                    ? null
+                    : rs.getTimestamp("created_at").toInstant());
 
     private final JdbcTemplate jdbc;
 
@@ -47,8 +49,7 @@ public class PlanAdminService {
     @Transactional
     public PlanAdminView create(PlanRequest request) {
         Validated v = validate(request);
-        Integer exists = jdbc.queryForObject(
-                "SELECT COUNT(1) FROM plan WHERE code = ?", Integer.class, v.code());
+        Integer exists = jdbc.queryForObject("SELECT COUNT(1) FROM plan WHERE code = ?", Integer.class, v.code());
         if (exists != null && exists > 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "套餐编码已存在：" + v.code());
         }
@@ -123,8 +124,7 @@ public class PlanAdminService {
     }
 
     private PlanAdminView find(String code) {
-        List<PlanAdminView> rows =
-                jdbc.query("SELECT * FROM plan WHERE code = ? AND deleted = 0", MAPPER, code);
+        List<PlanAdminView> rows = jdbc.query("SELECT * FROM plan WHERE code = ? AND deleted = 0", MAPPER, code);
         if (rows.isEmpty()) {
             throw new BizException(ErrorCode.NOT_FOUND, "套餐不存在：" + code);
         }
@@ -144,7 +144,9 @@ public class PlanAdminService {
         if (!"TIME".equals(mode) && !"TRAFFIC".equals(mode)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "计费模式只能是 TIME 或 TRAFFIC");
         }
-        String period = r.period() == null || r.period().isBlank() ? null : r.period().trim().toUpperCase();
+        String period = r.period() == null || r.period().isBlank()
+                ? null
+                : r.period().trim().toUpperCase();
         if ("TIME".equals(mode)) {
             if (period == null) {
                 period = "MONTH";
@@ -155,7 +157,9 @@ public class PlanAdminService {
         } else {
             period = null;
         }
-        String status = r.status() == null || r.status().isBlank() ? "ENABLED" : r.status().trim().toUpperCase();
+        String status = r.status() == null || r.status().isBlank()
+                ? "ENABLED"
+                : r.status().trim().toUpperCase();
         if (!"ENABLED".equals(status) && !"DISABLED".equals(status)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "状态只能是 ENABLED 或 DISABLED");
         }

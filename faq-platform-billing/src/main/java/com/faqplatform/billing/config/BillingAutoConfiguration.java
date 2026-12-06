@@ -4,8 +4,8 @@ import com.faqplatform.billing.payment.AlipayPaymentGateway;
 import com.faqplatform.billing.payment.ManualPaymentGateway;
 import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.payment.WeChatPaymentGateway;
-import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.BillGenerationJob;
+import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
@@ -19,7 +19,6 @@ import com.faqplatform.core.spi.PaymentGateway;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
@@ -145,8 +144,7 @@ public class BillingAutoConfiguration {
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "faq.billing", name = "auto-renew-enabled", matchIfMissing = true)
     public BillingAutoRenewJob billingAutoRenewJob(
-            BillingService billingService,
-            @Value("${faq.billing.auto-renew-days:3}") int aheadDays) {
+            BillingService billingService, @Value("${faq.billing.auto-renew-days:3}") int aheadDays) {
         return new BillingAutoRenewJob(billingService, aheadDays, true);
     }
 

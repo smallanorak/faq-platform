@@ -68,11 +68,22 @@ class AlipayPaymentGatewayTest {
                 + "deleted TINYINT DEFAULT 0, UNIQUE (channel, env))");
         PaymentChannelConfigService configs = new PaymentChannelConfigService(
                 jdbc, SecretCipher.fromHex("ef".repeat(32)).orElseThrow(), "SANDBOX");
-        configs.save(new PaymentChannelConfigService.SaveCommand(
-                "ALIPAY", "SANDBOX", "2088000000000000", "2021000000000000",
-                "https://console.example.com/api/v1/pay/notify/ALIPAY",
-                "http://127.0.0.1:" + server.getAddress().getPort() + "/gateway.do",
-                null, null, null, privateFile.toString(), platformFile.toString(), true, "沙箱"), 1L);
+        configs.save(
+                new PaymentChannelConfigService.SaveCommand(
+                        "ALIPAY",
+                        "SANDBOX",
+                        "2088000000000000",
+                        "2021000000000000",
+                        "https://console.example.com/api/v1/pay/notify/ALIPAY",
+                        "http://127.0.0.1:" + server.getAddress().getPort() + "/gateway.do",
+                        null,
+                        null,
+                        null,
+                        privateFile.toString(),
+                        platformFile.toString(),
+                        true,
+                        "沙箱"),
+                1L);
         gateway = new AlipayPaymentGateway(configs);
     }
 
@@ -83,16 +94,16 @@ class AlipayPaymentGatewayTest {
 
     @Test
     void buildsSignedPagePayUrl() throws Exception {
-        PaymentGateway.CreateResult result = gateway.create(
-                new PaymentGateway.CreateRequest("P1", 990L, "BASIC 套餐", null));
+        PaymentGateway.CreateResult result =
+                gateway.create(new PaymentGateway.CreateRequest("P1", 990L, "BASIC 套餐", null));
 
-        Map<String, String> params = parse(result.payUrl().substring(result.payUrl().indexOf('?') + 1));
+        Map<String, String> params =
+                parse(result.payUrl().substring(result.payUrl().indexOf('?') + 1));
         String sign = params.remove("sign");
         assertThat(params.get("app_id")).isEqualTo("2021000000000000");
         assertThat(params.get("method")).isEqualTo("alipay.trade.page.pay");
         assertThat(params.get("biz_content")).contains("\"total_amount\":\"9.90\"");
-        assertThat(ChannelCrypto.verify(
-                        AlipayPaymentGateway.content(params), sign, merchantPair.getPublic()))
+        assertThat(ChannelCrypto.verify(AlipayPaymentGateway.content(params), sign, merchantPair.getPublic()))
                 .isTrue();
         assertThat(gateway.available()).isTrue();
     }
@@ -120,15 +131,16 @@ class AlipayPaymentGatewayTest {
         assertThat(result.verified()).isTrue();
         assertThat(result.paid()).isTrue();
         assertThat(result.outTradeNo()).isEqualTo("P1");
-        assertThat(gateway.verifyNotify(Map.of(), form(params).replace("TRADE_SUCCESS", "WAIT_BUYER_PAY")).paid())
+        assertThat(gateway.verifyNotify(Map.of(), form(params).replace("TRADE_SUCCESS", "WAIT_BUYER_PAY"))
+                        .paid())
                 .isFalse();
     }
 
     @Test
     void unavailableWhenNoConfig() {
         jdbc.update("UPDATE payment_channel_config SET enabled = 0");
-        AlipayPaymentGateway bare = new AlipayPaymentGateway(
-                new PaymentChannelConfigService(jdbc, SecretCipher.fromHex("ef".repeat(32)).orElseThrow(), "SANDBOX"));
+        AlipayPaymentGateway bare = new AlipayPaymentGateway(new PaymentChannelConfigService(
+                jdbc, SecretCipher.fromHex("ef".repeat(32)).orElseThrow(), "SANDBOX"));
 
         assertThat(bare.available()).isFalse();
         assertThatThrownBy(() -> bare.query("P1")).hasMessageContaining("未配置或未启用");

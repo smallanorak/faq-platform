@@ -86,8 +86,7 @@ class BillingQuotaGateTest {
 
     @Test
     void deniesFreePlanWhenTokensExceededEvenCallsRemain() {
-        when(billing.cycleUsage(TENANT))
-                .thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 200_000));
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 200_000));
         when(billing.balance(TENANT)).thenReturn(9900L);
 
         assertThat(gate.allowGeneration(TENANT)).isFalse();
@@ -95,8 +94,7 @@ class BillingQuotaGateTest {
 
     @Test
     void allowsFreePlanWhenBothCallsAndTokensRemain() {
-        when(billing.cycleUsage(TENANT))
-                .thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 100_000));
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 100_000));
 
         assertThat(gate.allowGeneration(TENANT)).isTrue();
     }
@@ -118,8 +116,7 @@ class BillingQuotaGateTest {
         return plan(code, mode, includedCalls, 0L);
     }
 
-    private static BillingService.PlanView plan(
-            String code, String mode, long includedCalls, long includedTokens) {
+    private static BillingService.PlanView plan(String code, String mode, long includedCalls, long includedTokens) {
         return new BillingService.PlanView(
                 code, code, mode, 0L, "MONTH", includedCalls, includedTokens, 0L, 0L, 10, 500, false, 0);
     }

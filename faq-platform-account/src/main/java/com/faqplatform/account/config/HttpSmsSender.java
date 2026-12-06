@@ -30,9 +30,7 @@ public class HttpSmsSender implements SmsSender {
 
     public HttpSmsSender(SmsProperties properties) {
         this.properties = properties;
-        this.http = HttpClient.newBuilder()
-                .connectTimeout(properties.timeout())
-                .build();
+        this.http = HttpClient.newBuilder().connectTimeout(properties.timeout()).build();
     }
 
     @Override

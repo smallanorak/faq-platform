@@ -32,9 +32,11 @@ public class LoginRateLimiter {
             windows.clear();
         }
         long minute = clock.millis() / 60_000L;
-        Window window = windows.compute(key(ip), (k, old) -> old == null || old.minute() != minute
-                ? new Window(minute, 1)
-                : new Window(minute, old.count() + 1));
+        Window window = windows.compute(
+                key(ip),
+                (k, old) -> old == null || old.minute() != minute
+                        ? new Window(minute, 1)
+                        : new Window(minute, old.count() + 1));
         return window.count() <= limitPerMinute;
     }
 

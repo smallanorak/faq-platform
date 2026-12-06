@@ -202,12 +202,13 @@ public class FaqDocumentService {
             throw new BizException(ErrorCode.PARAM_INVALID, "文档内容为空");
         }
         SplitStrategy mode = SplitStrategy.parse(strategy);
-        List<DraftItem> items = switch (mode) {
-            case BY_BLANK -> byBlank(content);
-            case BY_HEADING -> byHeading(content);
-            case BY_LENGTH -> byLength(content, Math.min(Math.max(maxChars, 200), 2000));
-            case QA_DIRECT -> qaDirect(content);
-        };
+        List<DraftItem> items =
+                switch (mode) {
+                    case BY_BLANK -> byBlank(content);
+                    case BY_HEADING -> byHeading(content);
+                    case BY_LENGTH -> byLength(content, Math.min(Math.max(maxChars, 200), 2000));
+                    case QA_DIRECT -> qaDirect(content);
+                };
         if (items.isEmpty()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "按当前策略未解析到问答对，请换一种切分方式或检查文档格式");
         }
@@ -286,7 +287,8 @@ public class FaqDocumentService {
             String trimmed = line.trim();
             if (trimmed.matches("^#{1,6}\\s+.*")) {
                 if (heading != null && !body.toString().isBlank()) {
-                    items.add(new DraftItem(truncate(stripHeading(heading)), body.toString().trim(), heading));
+                    items.add(new DraftItem(
+                            truncate(stripHeading(heading)), body.toString().trim(), heading));
                 }
                 heading = trimmed;
                 body.setLength(0);
@@ -295,7 +297,8 @@ public class FaqDocumentService {
             }
         }
         if (heading != null && !body.toString().isBlank()) {
-            items.add(new DraftItem(truncate(stripHeading(heading)), body.toString().trim(), heading));
+            items.add(new DraftItem(
+                    truncate(stripHeading(heading)), body.toString().trim(), heading));
         }
         if (items.isEmpty()) {
             items.addAll(byBlank(content));

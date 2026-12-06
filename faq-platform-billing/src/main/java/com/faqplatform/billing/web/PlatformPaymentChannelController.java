@@ -3,8 +3,8 @@ package com.faqplatform.billing.web;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.exception.BizException;
-import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.web.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
@@ -48,7 +48,9 @@ public class PlatformPaymentChannelController {
         if (request.merchantId() == null || request.merchantId().isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "商户号不能为空");
         }
-        Long operator = TenantContext.get() == null ? null : parseLong(TenantContext.get().appId());
+        Long operator = TenantContext.get() == null
+                ? null
+                : parseLong(TenantContext.get().appId());
         return ApiResponse.ok(service.save(
                 new PaymentChannelConfigService.SaveCommand(
                         request.channel(),
@@ -70,7 +72,9 @@ public class PlatformPaymentChannelController {
     @DeleteMapping("/{id}")
     @Operation(summary = "删除通道配置", description = "软删并停用；已下单的订单不受影响")
     public ApiResponse<Void> delete(@PathVariable long id) {
-        Long operator = TenantContext.get() == null ? null : parseLong(TenantContext.get().appId());
+        Long operator = TenantContext.get() == null
+                ? null
+                : parseLong(TenantContext.get().appId());
         service.delete(id, operator);
         return ApiResponse.ok(null);
     }

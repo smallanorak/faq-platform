@@ -26,28 +26,32 @@ class BillingServiceTest {
         jdbc = new JdbcTemplate(ds);
         jdbc.execute("CREATE TABLE tenant (id BIGINT PRIMARY KEY, code VARCHAR(64), plan_code VARCHAR(32), "
                 + "max_qps INT, max_faq INT, expire_at TIMESTAMP NULL)");
-        jdbc.execute("CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32) UNIQUE, name VARCHAR(64), "
-                + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(8), included_calls BIGINT, "
-                + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
-                + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
+        jdbc.execute(
+                "CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32) UNIQUE, name VARCHAR(64), "
+                        + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(8), included_calls BIGINT, "
+                        + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
+                        + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
         jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
                 + "plan_code VARCHAR(32), status VARCHAR(16), start_at TIMESTAMP, end_at TIMESTAMP NULL, "
                 + "auto_renew BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, deleted TINYINT DEFAULT 0)");
-        jdbc.execute("CREATE TABLE ledger_entry (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, type VARCHAR(16), "
-                + "amount_cent BIGINT, balance_after_cent BIGINT, ref_type VARCHAR(32), ref_id VARCHAR(64), "
-                + "idempotency_key VARCHAR(64) UNIQUE, remark VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute(
+                "CREATE TABLE ledger_entry (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, type VARCHAR(16), "
+                        + "amount_cent BIGINT, balance_after_cent BIGINT, ref_type VARCHAR(32), ref_id VARCHAR(64), "
+                        + "idempotency_key VARCHAR(64) UNIQUE, remark VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE bill (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, period CHAR(7), "
                 + "billing_mode VARCHAR(16), calls BIGINT DEFAULT 0, tokens BIGINT DEFAULT 0, amount_cent BIGINT DEFAULT 0, "
                 + "paid_cent BIGINT DEFAULT 0, "
                 + "status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, period))");
-        jdbc.execute("CREATE TABLE bill_item (id BIGINT AUTO_INCREMENT PRIMARY KEY, bill_id BIGINT, item_type VARCHAR(16), "
-                + "quantity BIGINT, unit_price_cent BIGINT, amount_cent BIGINT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
-        jdbc.execute("CREATE TABLE qa_stat_daily (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, stat_date DATE, "
-                + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
-                + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
-                + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
+        jdbc.execute(
+                "CREATE TABLE bill_item (id BIGINT AUTO_INCREMENT PRIMARY KEY, bill_id BIGINT, item_type VARCHAR(16), "
+                        + "quantity BIGINT, unit_price_cent BIGINT, amount_cent BIGINT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute(
+                "CREATE TABLE qa_stat_daily (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, stat_date DATE, "
+                        + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
+                        + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
+                        + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
         jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
                 + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "
                 + "VALUES ('PAYG','按量付费','TRAFFIC',0,NULL,0,0,150,200,20,5000,0,0,'ENABLED',20)");
@@ -131,11 +135,10 @@ class BillingServiceTest {
         assertThat(billing.balance(1L)).isEqualTo(200L);
         assertThat(billing.hasUnpaidBill(1L)).isFalse();
         assertThat(billing.bills(1L, 1, 10).items().get(0).status()).isEqualTo("PAID");
-        assertThat(billing.ledger(1L, 1, 10).items())
-                .anySatisfy(row -> {
-                    assertThat(row.type()).isEqualTo("CONSUME");
-                    assertThat(row.amountCent()).isEqualTo(-300L);
-                });
+        assertThat(billing.ledger(1L, 1, 10).items()).anySatisfy(row -> {
+            assertThat(row.type()).isEqualTo("CONSUME");
+            assertThat(row.amountCent()).isEqualTo(-300L);
+        });
 
         BillingService.BillPaymentResult repeated = billing.payBill(1L, bill.id());
         assertThat(repeated.paidNow()).isFalse();
@@ -167,13 +170,15 @@ class BillingServiceTest {
         long subscriptionId = jdbc.queryForObject(
                 "SELECT id FROM subscription WHERE tenant_id = 1 AND status = 'ACTIVE'", Long.class);
         java.time.Instant before = jdbc.queryForObject(
-                "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId).toInstant();
+                        "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId)
+                .toInstant();
 
         assertThat(billing.renewSubscription(subscriptionId)).isTrue();
 
         assertThat(billing.balance(1L)).isEqualTo(100L);
         java.time.Instant after = jdbc.queryForObject(
-                "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId).toInstant();
+                        "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId)
+                .toInstant();
         assertThat(after).isAfter(before);
         assertThat(billing.renewSubscription(subscriptionId)).isFalse();
         assertThat(billing.balance(1L)).isEqualTo(100L);

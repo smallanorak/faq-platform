@@ -51,7 +51,8 @@ class WeChatPaymentGatewayTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v3/pay/transactions/native", exchange -> {
             String requestBody = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            boolean signed = exchange.getRequestHeaders().getFirst("Authorization").startsWith("WECHATPAY2-SHA256-RSA2048");
+            boolean signed =
+                    exchange.getRequestHeaders().getFirst("Authorization").startsWith("WECHATPAY2-SHA256-RSA2048");
             String response = signed && requestBody.contains("\"out_trade_no\":\"P1\"")
                     ? "{\"code_url\":\"weixin://wxpay/bizpayurl?pr=test\"}"
                     : "{\"code\":\"FAIL\"}";
@@ -86,10 +87,22 @@ class WeChatPaymentGatewayTest {
                 + "deleted TINYINT DEFAULT 0, UNIQUE (channel, env))");
         configs = new PaymentChannelConfigService(
                 jdbc, SecretCipher.fromHex("cd".repeat(32)).orElseThrow(), "SANDBOX");
-        configs.save(new PaymentChannelConfigService.SaveCommand(
-                "WECHAT", "SANDBOX", "1900000109", "wx-app", "https://console.example.com/api/v1/pay/notify/WECHAT",
-                "http://127.0.0.1:" + server.getAddress().getPort(), API_V3_KEY,
-                null, "SERIAL-1", privateFile.toString(), platformFile.toString(), true, "沙箱"), 1L);
+        configs.save(
+                new PaymentChannelConfigService.SaveCommand(
+                        "WECHAT",
+                        "SANDBOX",
+                        "1900000109",
+                        "wx-app",
+                        "https://console.example.com/api/v1/pay/notify/WECHAT",
+                        "http://127.0.0.1:" + server.getAddress().getPort(),
+                        API_V3_KEY,
+                        null,
+                        "SERIAL-1",
+                        privateFile.toString(),
+                        platformFile.toString(),
+                        true,
+                        "沙箱"),
+                1L);
         gateway = new WeChatPaymentGateway(configs);
     }
 
@@ -100,8 +113,8 @@ class WeChatPaymentGatewayTest {
 
     @Test
     void createsNativeOrder() {
-        PaymentGateway.CreateResult result = gateway.create(
-                new PaymentGateway.CreateRequest("P1", 1000L, "充值 10 元", null));
+        PaymentGateway.CreateResult result =
+                gateway.create(new PaymentGateway.CreateRequest("P1", 1000L, "充值 10 元", null));
 
         assertThat(result.payUrl()).isEqualTo("weixin://wxpay/bizpayurl?pr=test");
         assertThat(gateway.available()).isTrue();
@@ -125,19 +138,20 @@ class WeChatPaymentGatewayTest {
         resource.put("ciphertext", encrypt(plain, nonce, "transaction"));
         resource.put("nonce", nonce);
         resource.put("associated_data", "transaction");
-        String body = mapper.writeValueAsString(Map.of(
-                "event_type", "TRANSACTION.SUCCESS",
-                "resource", resource));
+        String body = mapper.writeValueAsString(Map.of("event_type", "TRANSACTION.SUCCESS", "resource", resource));
 
         String timestamp = "1700000000";
         String headerNonce = "nonce-1";
-        String signature = ChannelCrypto.sign(
-                timestamp + "\n" + headerNonce + "\n" + body + "\n",
-                platformPair.getPrivate());
+        String signature =
+                ChannelCrypto.sign(timestamp + "\n" + headerNonce + "\n" + body + "\n", platformPair.getPrivate());
         PaymentGateway.NotifyResult result = gateway.verifyNotify(
-                Map.of("wechatpay-timestamp", timestamp,
-                        "wechatpay-nonce", headerNonce,
-                        "wechatpay-signature", signature),
+                Map.of(
+                        "wechatpay-timestamp",
+                        timestamp,
+                        "wechatpay-nonce",
+                        headerNonce,
+                        "wechatpay-signature",
+                        signature),
                 body);
 
         assertThat(result.verified()).isTrue();
@@ -149,8 +163,7 @@ class WeChatPaymentGatewayTest {
     @Test
     void rejectsTamperedNotify() {
         PaymentGateway.NotifyResult result = gateway.verifyNotify(
-                Map.of("wechatpay-timestamp", "1", "wechatpay-nonce", "n", "wechatpay-signature", "bad"),
-                "{}");
+                Map.of("wechatpay-timestamp", "1", "wechatpay-nonce", "n", "wechatpay-signature", "bad"), "{}");
 
         assertThat(result.verified()).isFalse();
     }
@@ -167,7 +180,8 @@ class WeChatPaymentGatewayTest {
 
     private static String encrypt(String plain, String nonce, String aad) throws Exception {
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE,
+        cipher.init(
+                Cipher.ENCRYPT_MODE,
                 new SecretKeySpec(API_V3_KEY.getBytes(StandardCharsets.UTF_8), "AES"),
                 new GCMParameterSpec(128, nonce.getBytes(StandardCharsets.UTF_8)));
         cipher.updateAAD(aad.getBytes(StandardCharsets.UTF_8));

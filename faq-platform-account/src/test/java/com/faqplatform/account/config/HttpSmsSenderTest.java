@@ -112,8 +112,8 @@ class HttpSmsSenderTest {
     }
 
     private HttpSmsSender sender(String token) {
-        return new HttpSmsSender(new SmsProperties(
-                false, url(), token, "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0"));
+        return new HttpSmsSender(
+                new SmsProperties(false, url(), token, "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0"));
     }
 
     private String url() {

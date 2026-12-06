@@ -45,7 +45,11 @@ public class ConsoleFaqDocController {
             throw new BizException(ErrorCode.PARAM_INVALID, "文档内容不能超过 1MB，请拆分后上传");
         }
         return ApiResponse.ok(documentService.preview(
-                ConsolePrincipal.tenantId(), request.filename(), request.content(), request.strategy(), request.maxChars()));
+                ConsolePrincipal.tenantId(),
+                request.filename(),
+                request.content(),
+                request.strategy(),
+                request.maxChars()));
     }
 
     @Operation(summary = "确认入库", description = "接收预览结果（含人工修改），全部落 DRAFT")

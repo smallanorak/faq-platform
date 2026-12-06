@@ -78,11 +78,9 @@ public class AccountAutoConfiguration {
     private SmsSender wireSmsSender(SmsProperties sms, boolean prod) {
         if (sms.mockEnabled()) {
             if (prod) {
-                throw new IllegalStateException(
-                        "生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
+                throw new IllegalStateException("生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
             }
-            log.warn("短信处于 mock 模式：手机号掩码、验证码默认不落日志；生产必须设置 "
-                    + "faq.console.sms.mock-enabled=false");
+            log.warn("短信处于 mock 模式：手机号掩码、验证码默认不落日志；生产必须设置 " + "faq.console.sms.mock-enabled=false");
             return new LoggingSmsSender(sms.logCode());
         }
         if (sms.url() == null || sms.url().isBlank()) {

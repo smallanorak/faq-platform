@@ -73,9 +73,9 @@ class SmsCodeServiceRetryTest {
 
     @Test
     void failedDeliveryCanRetryImmediatelyButCooldownStillAppliesAfterSuccess() {
-        assertThatThrownBy(() -> service.send("13800138000", "REGISTER", ""))
-                .isInstanceOf(IllegalStateException.class);
-        assertThat(jdbc.queryForObject("SELECT used FROM sms_code", Integer.class)).isEqualTo(2);
+        assertThatThrownBy(() -> service.send("13800138000", "REGISTER", "")).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT used FROM sms_code", Integer.class))
+                .isEqualTo(2);
 
         fail.set(false);
         assertThat(service.send("13800138000", "REGISTER", "")).hasSize(6);

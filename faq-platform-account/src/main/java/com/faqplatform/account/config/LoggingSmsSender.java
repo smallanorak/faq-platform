@@ -26,9 +26,7 @@ public class LoggingSmsSender implements SmsSender {
         if (logCode) {
             log.info("【开发短信】scene={} phone={} code={}", scene, mask(phone), code);
         } else {
-            log.info("短信通道未配置，验证码未投递：scene={} phone={}（本地联调可把 faq.console.sms.log-code 设为 true）",
-                    scene,
-                    mask(phone));
+            log.info("短信通道未配置，验证码未投递：scene={} phone={}（本地联调可把 faq.console.sms.log-code 设为 true）", scene, mask(phone));
         }
     }
 

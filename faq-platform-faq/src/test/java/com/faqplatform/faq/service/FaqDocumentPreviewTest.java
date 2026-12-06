@@ -35,7 +35,8 @@ class FaqDocumentPreviewTest {
                 service.preview(1L, "a.md", "退款多久到账\n一般 1-3 天。\n\n如何开发票\n在个人中心申请。", "BY_BLANK", 800);
 
         assertThat(preview.total()).isEqualTo(2);
-        assertThat(preview.items()).extracting(FaqDocumentService.DraftItem::question)
+        assertThat(preview.items())
+                .extracting(FaqDocumentService.DraftItem::question)
                 .containsExactly("退款多久到账", "如何开发票");
     }
 
@@ -44,7 +45,8 @@ class FaqDocumentPreviewTest {
         FaqDocumentService.Preview preview =
                 service.preview(1L, "a.md", "# 退款政策\n1-3 天到账。\n\n# 发票\n个人中心申请。", "BY_HEADING", 800);
 
-        assertThat(preview.items()).extracting(FaqDocumentService.DraftItem::question)
+        assertThat(preview.items())
+                .extracting(FaqDocumentService.DraftItem::question)
                 .containsExactly("退款政策", "发票");
         assertThat(preview.items().get(0).answer()).isEqualTo("1-3 天到账。");
     }
@@ -60,9 +62,10 @@ class FaqDocumentPreviewTest {
 
     @Test
     void qaDirectParsesPairsAndRejectsBadFormat() {
-        FaqDocumentService.Preview preview = service.preview(
-                1L, "a.txt", "Q: 怎么退款？\nA: 在订单页申请。\n\n问：能开发票吗\n答：可以。", "QA_DIRECT", 800);
-        assertThat(preview.items()).extracting(FaqDocumentService.DraftItem::answer)
+        FaqDocumentService.Preview preview =
+                service.preview(1L, "a.txt", "Q: 怎么退款？\nA: 在订单页申请。\n\n问：能开发票吗\n答：可以。", "QA_DIRECT", 800);
+        assertThat(preview.items())
+                .extracting(FaqDocumentService.DraftItem::answer)
                 .containsExactly("在订单页申请。", "可以。");
 
         assertThatThrownBy(() -> service.preview(1L, "a.txt", "没有问答格式", "QA_DIRECT", 800))
@@ -73,13 +76,15 @@ class FaqDocumentPreviewTest {
     void commitCreatesDraftsAndRejectsEmptyAnswer() {
         service.commit(
                 1L,
-                List.of(new FaqDocumentService.DraftItem("问题一", "答案一", "源"), new FaqDocumentService.DraftItem("问题二", "答案二", "")),
+                List.of(
+                        new FaqDocumentService.DraftItem("问题一", "答案一", "源"),
+                        new FaqDocumentService.DraftItem("问题二", "答案二", "")),
                 "user:1");
 
         verify(faqService, times(2)).create(eq(1L), any(FaqCommand.class), eq("user:1"));
 
-        assertThatThrownBy(() -> service.commit(
-                        1L, List.of(new FaqDocumentService.DraftItem("问题", "  ", "")), "user:1"))
+        assertThatThrownBy(
+                        () -> service.commit(1L, List.of(new FaqDocumentService.DraftItem("问题", "  ", "")), "user:1"))
                 .isInstanceOf(BizException.class);
         assertThatThrownBy(() -> service.commit(1L, List.of(), "user:1")).isInstanceOf(BizException.class);
     }

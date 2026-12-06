@@ -1,7 +1,5 @@
 package com.faqplatform.account.web;
 
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -41,11 +39,7 @@ class ConsoleBillingControllerTest {
     @BeforeEach
     void setUp() {
         BillingProperties properties = new BillingProperties(
-                true,
-                Duration.ofHours(2),
-                "",
-                true,
-                new BillingProperties.Manual("示例银行", "示例公司", "123", "附言"));
+                true, Duration.ofHours(2), "", true, new BillingProperties.Manual("示例银行", "示例公司", "123", "附言"));
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleBillingController(billing, payment, properties))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(new LocalValidatorFactoryBean())
@@ -98,8 +92,7 @@ class ConsoleBillingControllerTest {
     void orderOfOtherTenantIsNotFound() throws Exception {
         when(payment.find(11L, "PX")).thenReturn(Optional.empty());
 
-        mockMvc.perform(get("/api/v1/console/billing/orders/PX"))
-                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/console/billing/orders/PX")).andExpect(status().isNotFound());
     }
 
     @Test
@@ -107,8 +100,7 @@ class ConsoleBillingControllerTest {
     void mockPayRejectsNonMockOrder() throws Exception {
         when(payment.find(11L, "P1")).thenReturn(Optional.of(order("P1", "PENDING")));
 
-        mockMvc.perform(post("/api/v1/console/billing/orders/P1/mock-pay"))
-                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/v1/console/billing/orders/P1/mock-pay")).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -128,6 +120,17 @@ class ConsoleBillingControllerTest {
 
     private static PaymentService.OrderView order(String no, String status) {
         return new PaymentService.OrderView(
-                no, "RECHARGE", null, 1, "MANUAL", 10000, status, null, Instant.now().plusSeconds(3600), null, "账户充值", null);
+                no,
+                "RECHARGE",
+                null,
+                1,
+                "MANUAL",
+                10000,
+                status,
+                null,
+                Instant.now().plusSeconds(3600),
+                null,
+                "账户充值",
+                null);
     }
 }

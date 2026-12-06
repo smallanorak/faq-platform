@@ -39,8 +39,7 @@ public class PlatformPlanController {
 
     @Operation(summary = "新建套餐", description = "code 全局唯一，创建后不可修改")
     @PostMapping
-    public ApiResponse<PlanAdminService.PlanAdminView> create(
-            @RequestBody PlanAdminService.PlanRequest request) {
+    public ApiResponse<PlanAdminService.PlanAdminView> create(@RequestBody PlanAdminService.PlanRequest request) {
         return ApiResponse.ok(planAdminService.create(request));
     }
 
