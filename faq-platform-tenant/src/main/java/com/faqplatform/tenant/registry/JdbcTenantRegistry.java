@@ -28,15 +28,24 @@ public class JdbcTenantRegistry implements TenantGuard {
 
     private final JdbcTemplate jdbcTemplate;
     private final Duration cacheTtl;
+    private final Duration grace;
     private final Map<Long, Cached> cache = new ConcurrentHashMap<>();
 
     public JdbcTenantRegistry(JdbcTemplate jdbcTemplate) {
-        this(jdbcTemplate, Duration.ofSeconds(60));
+        this(jdbcTemplate, Duration.ofSeconds(60), Duration.ZERO);
     }
 
     public JdbcTenantRegistry(JdbcTemplate jdbcTemplate, Duration cacheTtl) {
+        this(jdbcTemplate, cacheTtl, Duration.ZERO);
+    }
+
+    /**
+     * @param grace 到期后的宽限期；宽限期内仍放行，超过才拒绝。付费降 FREE 由定时任务负责。
+     */
+    public JdbcTenantRegistry(JdbcTemplate jdbcTemplate, Duration cacheTtl, Duration grace) {
         this.jdbcTemplate = jdbcTemplate;
         this.cacheTtl = cacheTtl;
+        this.grace = grace == null ? Duration.ZERO : grace;
     }
 
     @Override
@@ -55,7 +64,8 @@ public class JdbcTenantRegistry implements TenantGuard {
         if (!STATUS_ENABLED.equalsIgnoreCase(cached.status())) {
             throw new BizException(ErrorCode.TENANT_DISABLED);
         }
-        if (cached.expireAt() != null && cached.expireAt().isBefore(Instant.now())) {
+        Instant now = Instant.now();
+        if (cached.expireAt() != null && cached.expireAt().plus(grace).isBefore(now)) {
             throw new BizException(ErrorCode.TENANT_DISABLED, "租户已过期");
         }
         return cached.policy();

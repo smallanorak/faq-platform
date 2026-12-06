@@ -55,8 +55,11 @@ public class TenantAutoConfiguration {
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean(TenantGuard.class)
     public JdbcTenantRegistry tenantGuard(
-            DataSource dataSource, @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl) {
-        return new JdbcTenantRegistry(new JdbcTemplate(dataSource), cacheTtl);
+            DataSource dataSource,
+            @Value("${faq.tenant.cache-ttl:60s}") Duration cacheTtl,
+            @Value("${faq.billing.grace-days:3}") int graceDays) {
+        return new JdbcTenantRegistry(
+                new JdbcTemplate(dataSource), cacheTtl, Duration.ofDays(Math.max(graceDays, 0)));
     }
 
     @Bean

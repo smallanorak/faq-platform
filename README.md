@@ -278,9 +278,10 @@ http://localhost:8080/console
 - `faq.console.enabled=false` 时门户接口与 `/console` 入口一起 404；管理台与开放接口不受影响。
 - 页面覆盖：登录/注册、开通引导、概览、接入管理、FAQ 管理与文档导入、模型设置、敏感词、用量统计、费用管理（套餐/充值/账单/流水）、账号设置。
 - 支付通道：默认只开 `MOCK`（沙箱收银台）与 `MANUAL`（线下对公转账 + 运营核销）。微信/支付宝需要运营先调 `PUT /api/v1/platform/payment-channel` 写好商户号、APIv3 密钥、商户私钥路径、平台证书路径并启用，未配置的通道不会出现在门户可选列表里。密钥只存 AES-GCM 密文，列表只回 `******`；证书只存路径，文件由部署卷挂载。
-- 额度闸门：TRAFFIC 余额为 0、TIME 超额且余额为 0 时，生成降级为兜底回答，FAQ 召回不受影响；挂起单主动查单与每日对账由 `PaymentMaintenanceJob` 兜底。
+- 额度闸门：TRAFFIC 余额为 0、TIME 超额且余额为 0、或存在未结清账单时，生成降级为兜底回答，FAQ 召回不受影响；挂起单主动查单与每日对账由 `PaymentMaintenanceJob` 兜底。账单可用余额支付，支持部分支付，未付清前持续拦截，支付后自动恢复。
+- 套餐运营：平台管理台「套餐规则」页可调整额度、单价、QPS/FAQ 上限、试用天数与启停；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。
 - 短信通道：默认 `faq.console.sms.mock-enabled=true`，只写日志且手机号掩码，验证码默认不落日志（需显式开 `faq.console.sms.log-code`），不发外部请求；接真实网关时设为 false 并配 `faq.console.sms.url`，服务端按 JSON（`phone/scene/code/signName/templateCode`）POST，可选 Bearer token。网关非 2xx，或 HTTP 200 但 `code` 不等于配置的成功码，都会作废本次验证码并报错，不会让用户卡在冷却里。`prod` profile 下 mock 直接启动失败。
-- 试用与免费档：注册默认 TRIAL 14 天；每天 01:30 把到期租户降到 FREE（每月 100 次生成 / 20 万 token / 3 QPS / 200 条 FAQ），不删数据与余额。FREE 的调用次数或 token 任一套餐额度用完即拒绝生成，即使账上有余额也不放行，升级付费套餐即恢复；试用到期前 7 天起门户顶部展示剩余天数与升级入口。
+- 试用与免费档：注册默认 TRIAL 14 天；每天 01:30 把到期租户降到 FREE（每月 100 次生成 / 20 万 token / 3 QPS / 200 条 FAQ），不删数据与余额。付费套餐到期后先给 3 天宽限，超过后每天 01:45 降 FREE；开启自动续订的订阅在到期前 3 天按余额扣月费。FREE 的调用次数或 token 任一套餐额度用完即拒绝生成，即使账上有余额也不放行，升级付费套餐即恢复；试用到期前 7 天起门户顶部展示剩余天数与升级入口。
 
 ## 调用示例
 
@@ -826,7 +827,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 
 - 生成能力默认关闭，且 `faq-first` 策略下零候选不生成：没有参考资料的生成不可追溯，与「答案来自人工审核内容」的定位冲突。需要「答得上优先」时切 `hybrid`，同时接受幻觉风险。
 - 开启生成后单次问答从毫秒级变为秒级（本地假模型约 0.3s，真实模型通常 1–3s），`pipeline.timeout-ms` 只做告警不做硬超时，接入方需自行设置请求超时并渲染「正在输入」。
-- 生成按 token 计量但不计金额：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，单价随模型与供应商变化，需在外部按租户汇总后换算；服务端未返回用量时两列为 NULL，和「用量为 0」分开。按租户的每日 token 上限已支持（`tenant.daily_token_limit`），超限走兜底，但金额与套餐仍不内置。
+- 生成按 token 计量：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，服务端未返回用量时两列为 NULL，和「用量为 0」分开。平台内置套餐、用量聚合与账单，单价由套餐规则配置；租户自有模型的供应商成本仍需外部核算。按租户的每日 token 上限由 `tenant.daily_token_limit` 控制，超限走兜底。
 - 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
 - `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
 - 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。生成线程与排队上限按实例计（`faq.openapi.stream-threads` / `stream-queue`），默认 4 / 64；队列满会回 `error` 事件说明排队已满，接入方应退避重试或改用普通问答接口。
@@ -966,6 +967,8 @@ faq:
 | 管理台页面 | `FAQ_ADMIN_UI_ENABLED` | true | false 时 `/admin.html` 返回 404；页面仍在 jar 内，其它静态资源与接口不受影响 |
 | 门户短信 | `FAQ_CONSOLE_SMS_MOCK_ENABLED` / `FAQ_CONSOLE_SMS_URL` / `FAQ_CONSOLE_SMS_TOKEN` / `FAQ_CONSOLE_SMS_SIGN_NAME` / `FAQ_CONSOLE_SMS_TEMPLATE_CODE` / `FAQ_CONSOLE_SMS_TIMEOUT` / `FAQ_CONSOLE_SMS_LOG_CODE` / `FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD` / `FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE` | true / 空 / 空 / 空 / 空 / 5s / false / code / 0 | mock 只打日志且手机号掩码，验证码默认不落日志；生产必须关 mock 并配 http/https 网关，未配 url 启动失败；`prod` profile 下 mock 会拒绝启动 |
 | 试用降档 | `FAQ_BILLING_TRIAL_EXPIRY_ENABLED` / `FAQ_BILLING_TRIAL_EXPIRY_CRON` / `FAQ_BILLING_TRIAL_PLAN` | true / `0 30 1 * * ?` / TRIAL | 每天 01:30 把过期试用租户降到 FREE；试用套餐编码与注册开通共用同一个变量；多实例会重复执行，但更新幂等 |
+| 付费到期 | `FAQ_BILLING_GRACE_DAYS` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_ENABLED` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_CRON` | 3 / true / `0 45 1 * * ?` | 付费套餐到期后宽限 3 天，超过后每天 01:45 降到 FREE；只改套餐与配额，不删数据 |
+| 自动续订 | `FAQ_BILLING_AUTO_RENEW_ENABLED` / `FAQ_BILLING_AUTO_RENEW_DAYS` / `FAQ_BILLING_AUTO_RENEW_CRON` | true / 3 / `0 15 2 * * ?` | 每天 02:15 扫到期前 N 天的订阅，按余额扣月费并延长；余额不足只告警，不自动关开关 |
 | 开放接口 | `FAQ_OPENAPI_STORE` / `FAQ_CLUSTER_ENABLED` / `FAQ_TENANT_CACHE_TTL` | memory / false / 60s | 多实例三项见下节 |
 | 统计 | `FAQ_STAT_AGGREGATION` / `FAQ_STAT_BACKFILL_DAYS` | true / 2 | 是否跑日聚合、回补天数 |
 | 多实例 | `FAQ_INSTANCE_ID` | 主机名-PID | 必须各实例不同：雪花节点号 + 广播回声判断 |

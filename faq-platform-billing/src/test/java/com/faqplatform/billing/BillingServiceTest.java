@@ -39,6 +39,7 @@ class BillingServiceTest {
                 + "idempotency_key VARCHAR(64) UNIQUE, remark VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE bill (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, period CHAR(7), "
                 + "billing_mode VARCHAR(16), calls BIGINT DEFAULT 0, tokens BIGINT DEFAULT 0, amount_cent BIGINT DEFAULT 0, "
+                + "paid_cent BIGINT DEFAULT 0, "
                 + "status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, period))");
         jdbc.execute("CREATE TABLE bill_item (id BIGINT AUTO_INCREMENT PRIMARY KEY, bill_id BIGINT, item_type VARCHAR(16), "
@@ -88,17 +89,94 @@ class BillingServiceTest {
     }
 
     @Test
-    void timeBillAddsSubscriptionAndOverage() {
+    void timeBillOnlyChargesOverage() {
         jdbc.update("UPDATE tenant SET plan_code = 'BASIC' WHERE id = 1");
-        jdbc.queryForObject("SELECT plan_code FROM tenant WHERE id = 1", String.class);
         BillingService.PlanView plan = billing.plan("BASIC").orElseThrow();
         billing.activate(1L, plan, 1);
         insertUsage(Date.valueOf("2026-11-03"), 21000, 0, 0, 21000);
 
         assertThat(billing.generateBills(YearMonth.of(2026, 11))).isEqualTo(1);
         BillingService.BillView bill = billing.bills(1L, 1, 10).items().get(0);
-        // 9900 套餐费 + 1000 次超额 × 150 分
-        assertThat(bill.amountCent()).isEqualTo(9900L + 150L);
+        // 月费已随订阅预付，月结只收 1000 次超额 × 150 分
+        assertThat(bill.amountCent()).isEqualTo(150L);
+        assertThat(billing.billItems(1L, bill.id()))
+                .extracting(BillingService.BillItemView::itemType)
+                .containsExactly("OVERAGE_CALLS");
+    }
+
+    @Test
+    void timeBillWithinQuotaGeneratesNothing() {
+        jdbc.update("UPDATE tenant SET plan_code = 'BASIC' WHERE id = 1");
+        billing.activate(1L, billing.plan("BASIC").orElseThrow(), 1);
+        insertUsage(Date.valueOf("2026-11-03"), 19999, 0, 0, 19999);
+
+        assertThat(billing.generateBills(YearMonth.of(2026, 11))).isZero();
+        assertThat(billing.bills(1L, 1, 10).total()).isZero();
+    }
+
+    @Test
+    void billPaymentDeductsBalanceAndIsIdempotent() {
+        insertUsage(Date.valueOf("2026-11-02"), 1500, 0, 0, 1500);
+        billing.generateBills(YearMonth.of(2026, 11));
+        BillingService.BillView bill = billing.bills(1L, 1, 10).items().get(0);
+        assertThat(bill.amountCent()).isEqualTo(300L);
+        assertThat(bill.status()).isEqualTo("ISSUED");
+
+        billing.credit(1L, 500, "recharge-1", "ORDER", "P1", "充值");
+        BillingService.BillPaymentResult result = billing.payBill(1L, bill.id());
+
+        assertThat(result.paidNow()).isTrue();
+        assertThat(result.paidCent()).isEqualTo(300L);
+        assertThat(result.balanceCent()).isEqualTo(200L);
+        assertThat(billing.balance(1L)).isEqualTo(200L);
+        assertThat(billing.hasUnpaidBill(1L)).isFalse();
+        assertThat(billing.bills(1L, 1, 10).items().get(0).status()).isEqualTo("PAID");
+        assertThat(billing.ledger(1L, 1, 10).items())
+                .anySatisfy(row -> {
+                    assertThat(row.type()).isEqualTo("CONSUME");
+                    assertThat(row.amountCent()).isEqualTo(-300L);
+                });
+
+        BillingService.BillPaymentResult repeated = billing.payBill(1L, bill.id());
+        assertThat(repeated.paidNow()).isFalse();
+        assertThat(billing.balance(1L)).isEqualTo(200L);
+    }
+
+    @Test
+    void billPaymentSupportsPartialAndLeavesUnpaidMarker() {
+        insertUsage(Date.valueOf("2026-11-02"), 1500, 0, 0, 1500);
+        billing.generateBills(YearMonth.of(2026, 11));
+        BillingService.BillView bill = billing.bills(1L, 1, 10).items().get(0);
+        billing.credit(1L, 100, "recharge-1", "ORDER", "P1", "充值");
+
+        BillingService.BillPaymentResult partial = billing.payBill(1L, bill.id());
+
+        assertThat(partial.status()).isEqualTo("PARTIAL");
+        assertThat(partial.paidCent()).isEqualTo(100L);
+        assertThat(partial.balanceCent()).isZero();
+        assertThat(billing.hasUnpaidBill(1L)).isTrue();
+        assertThat(billing.bills(1L, 1, 10).items().get(0).paidCent()).isEqualTo(100L);
+    }
+
+    @Test
+    void autoRenewChargesMonthlyFeeAndExtendsSubscription() {
+        jdbc.update("UPDATE tenant SET plan_code = 'BASIC' WHERE id = 1");
+        billing.activate(1L, billing.plan("BASIC").orElseThrow(), 1);
+        billing.setAutoRenew(1L, true);
+        billing.credit(1L, 10000, "recharge-1", "ORDER", "P1", "充值");
+        long subscriptionId = jdbc.queryForObject(
+                "SELECT id FROM subscription WHERE tenant_id = 1 AND status = 'ACTIVE'", Long.class);
+        java.time.Instant before = jdbc.queryForObject(
+                "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId).toInstant();
+
+        assertThat(billing.renewSubscription(subscriptionId)).isTrue();
+
+        assertThat(billing.balance(1L)).isEqualTo(100L);
+        java.time.Instant after = jdbc.queryForObject(
+                "SELECT end_at FROM subscription WHERE id = ?", java.sql.Timestamp.class, subscriptionId).toInstant();
+        assertThat(after).isAfter(before);
+        assertThat(billing.renewSubscription(subscriptionId)).isFalse();
+        assertThat(billing.balance(1L)).isEqualTo(100L);
     }
 
     @Test
@@ -125,7 +203,7 @@ class BillingServiceTest {
 
     @Test
     void billDetailRejectsOtherTenant() {
-        insertUsage(Date.valueOf("2026-11-03"), 1, 0, 0, 0);
+        insertUsage(Date.valueOf("2026-11-03"), 1, 0, 0, 1);
         billing.generateBills(YearMonth.of(2026, 11));
         long billId = billing.bills(1L, 1, 10).items().get(0).id();
         assertThatThrownBy(() -> billing.billItems(2L, billId)).isInstanceOf(BizException.class);

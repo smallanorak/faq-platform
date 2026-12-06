@@ -14,7 +14,11 @@
 - 新增 `faq-platform-billing` 模块（第 17 个 reactor 模块）：套餐、订阅、余额流水、账单与支付订单。核心新增 `PaymentGateway` SPI，内置 MANUAL（线下列转）与 MOCK（沙箱）两个实现。
 - 门户计费接口：`GET /api/v1/console/billing/overview|plans|bills|bills/{id}|ledger|orders/{no}`、`POST /api/v1/console/billing/recharge|subscribe|orders/{no}/sync|orders/{no}/mock-pay`。金额一律用分，充值 1 元起，订阅仅 TIME 套餐、单次 1–36 个月。
 - 支付回调与核销：`POST /api/v1/pay/notify/{channel}` 公开验签入口；`POST /api/v1/platform/billing/orders/{no}/confirm` 供运营核销线下转账。回调先记 `payment_notify_log`，再 CAS `PENDING→PAID`，只有 CAS 成功的那一次入账。
-- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费，TIME 收套餐费并对超出部分计超额费；重复执行不覆盖已有账单。
+- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费；TIME 月费已在订阅时预付，月结只对超出额度部分计费，金额为 0 不出账。重复执行不覆盖已有账单。
+- 日聚合补齐计费字段：`QaStatAggregator` 从 `qa_call_log` 同步聚合 `billable_calls`（REJECTED 不计）、`prompt_tokens`、`completion_tokens`；新增 `POST /api/v1/platform/usage/rebuild?from=&to=` 按日期区间补算历史，单次最多 366 天。
+- 余额消费闭环：`ledger_entry` 新增 `CONSUME` 扣费流水；账单支持余额支付与部分支付（`POST /api/v1/console/billing/bills/{id}/pay`，V27 新增 `bill.paid_cent`），余额不足转 `PARTIAL`，月结生成后自动尝试扣款，未结清账单会阻止新的生成。
+- 平台套餐规则：`GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，运营可调整额度、单价、QPS/FAQ 上限、试用天数与启停；编码创建后不可改，更新后同步存量租户的 QPS/FAQ 上限。
+- 到期宽限与自动续订：付费套餐到期后宽限 3 天（`faq.billing.grace-days`），超过后由每日任务降 FREE；开启 `auto_renew` 的订阅在到期前 3 天按余额自动扣月费并延长（`faq.billing.auto-renew-enabled|auto-renew-days|auto-renew-cron`），余额不足只告警。门户增加自动续订开关。
 - 门户 FAQ 编辑：`GET/POST /api/v1/console/faq`、`GET/PUT/DELETE /api/v1/console/faq/{id}`、`POST /api/v1/console/faq/{id}/status`、`GET /api/v1/console/faq/categories`，复用租户 FAQ 状态机与分类树。
 - 文档拆解入库：`POST /api/v1/console/faq/doc/preview|commit`，支持按空行/Markdown 标题/字数/Q&A 直读四种纯规则策略，预览可编辑，确认后统一落草稿并记 `FAQ_DOC_COMMIT` 审计。
 - 自助门户前端（`web/console`，Vue3 + TS + Vite + Element Plus + Pinia + ECharts）：登录/注册、开通引导、概览、接入、FAQ、文档导入、模型、敏感词、用量、计费、设置共 11 个页面，hash 路由，产物直接落 `static/console/`。`GET /console` 302 到 `static/console/index.html`，与 `faq.console.enabled` 联动。
@@ -43,6 +47,8 @@
 
 ### Changed
 
+- V27 迁移给 `bill` 补 `paid_cent`：余额支付支持部分扣款，需要单独记录已付金额。
+- TIME 月结不再重复计 `SUBSCRIPTION` 月费：月费在订阅支付时已收，月结只结算超额。
 - V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
 - V24 迁移给 `payment_channel_config` 补 `gateway_url` / `serial_no` / `private_key_path` / `platform_cert_path`：网关地址与证书只存路径，密钥仍只存 AES-GCM 密文。
 - V25 迁移新增 `FREE` 免费套餐（每月 100 次生成、1 万 token、3 QPS、200 条 FAQ）；额度闸门对 FREE 用完即拒绝，即使账上还有余额也不放行，升级付费套餐后恢复。

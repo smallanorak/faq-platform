@@ -29,6 +29,9 @@ public class QaStatAggregator {
             + "COALESCE(SUM(CASE WHEN source = 'FALLBACK' THEN 1 ELSE 0 END), 0) AS fallbacks, "
             + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated_count, "
             + "COALESCE(SUM(CASE WHEN source = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected, "
+            + "COALESCE(SUM(CASE WHEN source <> 'REJECTED' THEN 1 ELSE 0 END), 0) AS billable_calls, "
+            + "COALESCE(SUM(COALESCE(prompt_tokens, 0)), 0) AS prompt_tokens, "
+            + "COALESCE(SUM(COALESCE(completion_tokens, 0)), 0) AS completion_tokens, "
             + "COALESCE(SUM(cost_ms), 0) AS cost_sum "
             + "FROM qa_call_log WHERE created_at >= ? AND created_at < ?%s GROUP BY tenant_id";
 
@@ -38,12 +41,14 @@ public class QaStatAggregator {
     private static final String TENANT_FILTER = " AND tenant_id = ?";
 
     private static final String SQL_UPDATE = "UPDATE qa_stat_daily SET total = ?, faq_hits = ?, fallbacks = ?, "
-            + "generated_count = ?, rejected = ?, cost_ms_sum = ?, negative_feedback = ? "
+            + "generated_count = ?, rejected = ?, billable_calls = ?, prompt_tokens = ?, completion_tokens = ?, "
+            + "cost_ms_sum = ?, negative_feedback = ? "
             + "WHERE tenant_id = ? AND stat_date = ?";
 
     private static final String SQL_INSERT = "INSERT INTO qa_stat_daily "
-            + "(tenant_id, stat_date, total, faq_hits, fallbacks, generated_count, rejected, cost_ms_sum, negative_feedback) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            + "(tenant_id, stat_date, total, faq_hits, fallbacks, generated_count, rejected, "
+            + "billable_calls, prompt_tokens, completion_tokens, cost_ms_sum, negative_feedback) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
     private final JdbcTemplate jdbcTemplate;
 
@@ -86,6 +91,9 @@ public class QaStatAggregator {
                                     rs.getLong("fallbacks"),
                                     rs.getLong("generated_count"),
                                     rs.getLong("rejected"),
+                                    rs.getLong("billable_calls"),
+                                    rs.getLong("prompt_tokens"),
+                                    rs.getLong("completion_tokens"),
                                     rs.getLong("cost_sum"),
                                     0));
                 },
@@ -97,7 +105,7 @@ public class QaStatAggregator {
                     long negative = rs.getLong("negative_count");
                     rows.merge(
                             rowTenantId,
-                            new Row(rowTenantId, 0, 0, 0, 0, 0, 0, negative),
+                            new Row(rowTenantId, 0, 0, 0, 0, 0, 0, 0, 0, 0, negative),
                             (left, right) -> left.withNegative(right.negative()));
                 },
                 args);
@@ -124,6 +132,9 @@ public class QaStatAggregator {
                 row.fallbacks(),
                 row.generated(),
                 row.rejected(),
+                row.billableCalls(),
+                row.promptTokens(),
+                row.completionTokens(),
                 row.costSum(),
                 row.negative(),
                 row.tenantId(),
@@ -141,6 +152,9 @@ public class QaStatAggregator {
                     row.fallbacks(),
                     row.generated(),
                     row.rejected(),
+                    row.billableCalls(),
+                    row.promptTokens(),
+                    row.completionTokens(),
                     row.costSum(),
                     row.negative());
             return true;
@@ -153,6 +167,9 @@ public class QaStatAggregator {
                             row.fallbacks(),
                             row.generated(),
                             row.rejected(),
+                            row.billableCalls(),
+                            row.promptTokens(),
+                            row.completionTokens(),
                             row.costSum(),
                             row.negative(),
                             row.tenantId(),
@@ -168,6 +185,9 @@ public class QaStatAggregator {
      * @param fallbacks 兜底数
      * @param generated 生成数
      * @param rejected  被拒绝数
+     * @param billableCalls 计费调用数（REJECTED 不计）
+     * @param promptTokens 输入 token
+     * @param completionTokens 输出 token
      * @param costSum   耗时合计
      * @param negative  负反馈数
      */
@@ -178,11 +198,25 @@ public class QaStatAggregator {
             long fallbacks,
             long generated,
             long rejected,
+            long billableCalls,
+            long promptTokens,
+            long completionTokens,
             long costSum,
             long negative) {
 
         Row withNegative(long value) {
-            return new Row(tenantId, total, faqHits, fallbacks, generated, rejected, costSum, value);
+            return new Row(
+                    tenantId,
+                    total,
+                    faqHits,
+                    fallbacks,
+                    generated,
+                    rejected,
+                    billableCalls,
+                    promptTokens,
+                    completionTokens,
+                    costSum,
+                    value);
         }
     }
 }

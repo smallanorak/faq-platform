@@ -38,6 +38,19 @@ class QaStatAggregatorTest {
     }
 
     @Test
+    void aggregatesBillableCallsAndTokens() {
+        log(1L, "FAQ", 10, "命中问题", yesterday.atTime(9, 0), 120, 30);
+        log(1L, "GENERATED", 20, "生成问题", yesterday.atTime(10, 0), 200, 80);
+        log(1L, "REJECTED", 0, "敏感问题", yesterday.atTime(11, 0), 50, 0);
+
+        aggregator.aggregate(yesterday);
+
+        assertEquals(2L, countOf(1L, "billable_calls"), "REJECTED 不计入计费调用");
+        assertEquals(370L, countOf(1L, "prompt_tokens"));
+        assertEquals(110L, countOf(1L, "completion_tokens"));
+    }
+
+    @Test
     void aggregatesCallLogAndFeedbackByTenantAndDate() {
         log(1L, "FAQ", 10, "如何申请账号", yesterday.atTime(9, 0));
         log(1L, "FAQ", 20, "如何重置密码", yesterday.atTime(10, 0));
@@ -163,15 +176,29 @@ class QaStatAggregatorTest {
     }
 
     private void log(long tenantId, String source, int costMs, String question, LocalDateTime at) {
+        log(tenantId, source, costMs, question, at, null, null);
+    }
+
+    private void log(
+            long tenantId,
+            String source,
+            int costMs,
+            String question,
+            LocalDateTime at,
+            Integer promptTokens,
+            Integer completionTokens) {
         jdbcTemplate.update(
                 "INSERT INTO qa_call_log "
-                        + "(tenant_id, app_id, trace_id, question, source, top_score, cost_ms, created_at) "
-                        + "VALUES (?, 'demo-app', ?, ?, ?, 0, ?, ?)",
+                        + "(tenant_id, app_id, trace_id, question, source, top_score, cost_ms, "
+                        + "prompt_tokens, completion_tokens, created_at) "
+                        + "VALUES (?, 'demo-app', ?, ?, ?, 0, ?, ?, ?, ?)",
                 tenantId,
                 "trace-" + System.nanoTime(),
                 question,
                 source,
                 costMs,
+                promptTokens,
+                completionTokens,
                 Timestamp.valueOf(at));
     }
 

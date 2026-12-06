@@ -37,6 +37,10 @@ public class BillingQuotaGate implements QuotaGate {
         if (plan == null) {
             return true;
         }
+        if (billing.hasUnpaidBill(tenantId)) {
+            log.info("[tenant={}] 存在未结清账单，本次拒绝生成，支付后自动恢复", tenantId);
+            return false;
+        }
         long balance = billing.balance(tenantId);
         if ("TRAFFIC".equals(plan.billingMode())) {
             return balance > 0;

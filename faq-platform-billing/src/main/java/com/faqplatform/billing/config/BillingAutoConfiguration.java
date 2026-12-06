@@ -4,13 +4,16 @@ import com.faqplatform.billing.payment.AlipayPaymentGateway;
 import com.faqplatform.billing.payment.ManualPaymentGateway;
 import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.payment.WeChatPaymentGateway;
+import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.BillGenerationJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
 import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.billing.service.PlanAdminService;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.PaymentGateway;
 import java.util.List;
@@ -39,6 +42,12 @@ public class BillingAutoConfiguration {
     @ConditionalOnMissingBean
     public BillingService billingService(JdbcTemplate jdbcTemplate) {
         return new BillingService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PlanAdminService planAdminService(JdbcTemplate jdbcTemplate) {
+        return new PlanAdminService(jdbcTemplate);
     }
 
     @Bean
@@ -120,6 +129,25 @@ public class BillingAutoConfiguration {
             BillingService billingService,
             @Value("${faq.billing.trial-plan:TRIAL}") String trialPlan) {
         return new TrialExpiryJob(jdbcTemplate, billingService, trialPlan);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "subscription-expiry-enabled", matchIfMissing = true)
+    public SubscriptionExpiryJob subscriptionExpiryJob(
+            JdbcTemplate jdbcTemplate,
+            BillingService billingService,
+            @Value("${faq.billing.grace-days:3}") int graceDays) {
+        return new SubscriptionExpiryJob(jdbcTemplate, billingService, graceDays);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "auto-renew-enabled", matchIfMissing = true)
+    public BillingAutoRenewJob billingAutoRenewJob(
+            BillingService billingService,
+            @Value("${faq.billing.auto-renew-days:3}") int aheadDays) {
+        return new BillingAutoRenewJob(billingService, aheadDays, true);
     }
 
     @Bean

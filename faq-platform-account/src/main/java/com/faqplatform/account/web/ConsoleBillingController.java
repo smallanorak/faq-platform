@@ -17,6 +17,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -76,6 +77,19 @@ public class ConsoleBillingController {
     @GetMapping("/bills/{id}")
     public ApiResponse<List<BillingService.BillItemView>> billItems(@PathVariable long id) {
         return ApiResponse.ok(billingService.billItems(ConsolePrincipal.tenantId(), id));
+    }
+
+    @Operation(summary = "支付账单", description = "从余额扣款；余额不足时先扣现有余额，账单转为 PARTIAL，充值后可继续支付")
+    @PostMapping("/bills/{id}/pay")
+    public ApiResponse<BillingService.BillPaymentResult> payBill(@PathVariable long id) {
+        return ApiResponse.ok(billingService.payBill(ConsolePrincipal.tenantId(), id));
+    }
+
+    @Operation(summary = "开关自动续订", description = "开启后到期前按余额自动扣月费并延长订阅")
+    @PutMapping("/subscription/auto-renew")
+    public ApiResponse<Void> autoRenew(@Valid @RequestBody AutoRenewRequest request) {
+        billingService.setAutoRenew(ConsolePrincipal.tenantId(), request.enabled());
+        return ApiResponse.ok(null);
     }
 
     @Operation(summary = "余额流水")
@@ -162,6 +176,11 @@ public class ConsoleBillingController {
             }
         }
     }
+
+    /**
+     * @param enabled true 开启自动续订，false 关闭
+     */
+    public record AutoRenewRequest(boolean enabled) {}
 
     public record OverviewView(
             List<BillingService.PlanView> plans,

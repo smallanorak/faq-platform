@@ -11,6 +11,8 @@ import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
  * 订阅支付不加余额，直接激活订阅——否则 TIME 套餐用户会同时拥有一笔可提现的余额。</p>
  */
 public class BillingService {
+
+    private static final Logger log = LoggerFactory.getLogger(BillingService.class);
 
     private static final RowMapper<PlanView> PLAN_MAPPER = (rs, i) -> new PlanView(
             rs.getString("code"),
@@ -52,6 +56,7 @@ public class BillingService {
             rs.getLong("calls"),
             rs.getLong("tokens"),
             rs.getLong("amount_cent"),
+            rs.getLong("paid_cent"),
             rs.getString("status"),
             toInstant(rs.getTimestamp("issued_at")),
             toInstant(rs.getTimestamp("paid_at")));
@@ -144,6 +149,11 @@ public class BillingService {
         return rows.isEmpty() ? 0L : rows.get(0);
     }
 
+    /** 余额变动前锁租户行：同一租户的充值/扣费串行，避免两边都按旧余额写流水。 */
+    private void lockTenant(long tenantId) {
+        jdbc.queryForObject("SELECT id FROM tenant WHERE id = ? FOR UPDATE", Long.class, tenantId);
+    }
+
     public Page<LedgerView> ledger(long tenantId, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
@@ -166,6 +176,7 @@ public class BillingService {
         if (amountCent <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "入账金额必须大于 0");
         }
+        lockTenant(tenantId);
         Long exists = jdbc.queryForObject(
                 "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Long.class, idempotencyKey);
         if (exists != null && exists > 0) {
@@ -178,6 +189,40 @@ public class BillingService {
                 tenantId,
                 amountCent,
                 balance,
+                refType,
+                refId,
+                idempotencyKey,
+                remark);
+        return true;
+    }
+
+    /**
+     * 余额扣减。幂等键重复返回 false；余额不足抛 {@link ErrorCode#BIL_BALANCE_INSUFFICIENT}。
+     *
+     * <p>扣费只由账单支付与自动续订触发，不允许业务侧随便扣钱。</p>
+     */
+    @Transactional
+    public boolean consume(
+            long tenantId, long amountCent, String idempotencyKey, String refType, String refId, String remark) {
+        if (amountCent <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "扣费金额必须大于 0");
+        }
+        lockTenant(tenantId);
+        Long exists = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Long.class, idempotencyKey);
+        if (exists != null && exists > 0) {
+            return false;
+        }
+        long balance = balance(tenantId);
+        if (balance < amountCent) {
+            throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，需 " + amountCent + " 分，当前 " + balance + " 分");
+        }
+        jdbc.update(
+                "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                        + "idempotency_key, remark) VALUES (?, 'CONSUME', ?, ?, ?, ?, ?, ?)",
+                tenantId,
+                -amountCent,
+                balance - amountCent,
                 refType,
                 refId,
                 idempotencyKey,
@@ -224,6 +269,96 @@ public class BillingService {
                 tenantId);
     }
 
+    /** 开关自动续订；没有生效订阅时报错，避免用户以为开了实际没生效。 */
+    public void setAutoRenew(long tenantId, boolean enabled) {
+        int rows = jdbc.update(
+                "UPDATE subscription SET auto_renew = ? WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                enabled,
+                tenantId);
+        if (rows == 0) {
+            throw new BizException(ErrorCode.NOT_FOUND, "当前没有生效中的订阅");
+        }
+    }
+
+    /**
+     * 自动续订：余额足够时扣一个月月费并延长订阅。
+     *
+     * <p>幂等键带当前到期时间，同一周期重复跑不会扣两次；余额不足只记日志，等用户充值后下次再试。</p>
+     *
+     * @return 成功续订的租户数
+     */
+    public int autoRenewDue(int days, int limit) {
+        List<Long> ids = jdbc.queryForList(
+                "SELECT id FROM subscription WHERE deleted = 0 AND status = 'ACTIVE' AND auto_renew = 1 "
+                        + "AND end_at IS NOT NULL AND end_at <= ? ORDER BY end_at LIMIT ?",
+                Long.class,
+                Timestamp.valueOf(LocalDateTime.now().plusDays(Math.max(days, 1))),
+                Math.min(Math.max(limit, 1), 200));
+        int renewed = 0;
+        for (Long id : ids) {
+            try {
+                if (renewSubscription(id)) {
+                    renewed++;
+                }
+            } catch (RuntimeException e) {
+                log.warn("订阅 {} 自动续订失败，留待下次重试：{}", id, e.getMessage());
+            }
+        }
+        return renewed;
+    }
+
+    @Transactional
+    public boolean renewSubscription(long subscriptionId) {
+        List<RenewRow> rows = jdbc.query(
+                "SELECT s.id, s.tenant_id, s.plan_code, s.end_at, p.price_cent, p.max_qps, p.max_faq "
+                        + "FROM subscription s JOIN plan p ON p.code = s.plan_code AND p.deleted = 0 "
+                        + "WHERE s.id = ? AND s.deleted = 0 AND s.status = 'ACTIVE' AND s.auto_renew = 1",
+                (rs, i) -> new RenewRow(
+                        rs.getLong("id"),
+                        rs.getLong("tenant_id"),
+                        rs.getString("plan_code"),
+                        rs.getTimestamp("end_at").toLocalDateTime(),
+                        rs.getLong("price_cent"),
+                        rs.getInt("max_qps"),
+                        rs.getInt("max_faq")),
+                subscriptionId);
+        if (rows.isEmpty()) {
+            return false;
+        }
+        RenewRow row = rows.get(0);
+        if (row.priceCent() <= 0) {
+            return false;
+        }
+        lockTenant(row.tenantId());
+        long balance = balance(row.tenantId());
+        if (balance < row.priceCent()) {
+            log.warn("租户 {} 自动续订余额不足：需 {} 分，当前 {} 分", row.tenantId(), row.priceCent(), balance);
+            return false;
+        }
+        String key = "renew:" + row.id() + ":" + row.endAt();
+        if (!consume(
+                row.tenantId(),
+                row.priceCent(),
+                key,
+                "SUBSCRIPTION",
+                String.valueOf(row.id()),
+                "自动续订 " + row.planCode())) {
+            return false;
+        }
+        LocalDateTime base = row.endAt().isBefore(LocalDateTime.now()) ? LocalDateTime.now() : row.endAt();
+        LocalDateTime newEnd = base.plusMonths(1);
+        jdbc.update("UPDATE subscription SET end_at = ? WHERE id = ?", Timestamp.valueOf(newEnd), row.id());
+        jdbc.update(
+                "UPDATE tenant SET plan_code = ?, max_qps = ?, max_faq = ?, expire_at = ? WHERE id = ?",
+                row.planCode(),
+                row.maxQps(),
+                row.maxFaq(),
+                Timestamp.valueOf(newEnd),
+                row.tenantId());
+        log.info("租户 {} 自动续订完成：{} 延长至 {}", row.tenantId(), row.planCode(), newEnd);
+        return true;
+    }
+
     public Page<BillView> bills(long tenantId, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
@@ -235,6 +370,86 @@ public class BillingService {
                 s,
                 (p - 1) * s);
         return new Page<>(items, total == null ? 0 : total, p, s);
+    }
+
+    /** 是否存在未结清账单：月结后未付、或只付了一部分。 */
+    public boolean hasUnpaidBill(long tenantId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM bill WHERE tenant_id = ? AND status IN ('ISSUED','PARTIAL')",
+                Integer.class,
+                tenantId);
+        return count != null && count > 0;
+    }
+
+    /**
+     * 用余额支付账单，支持部分支付。
+     *
+     * <p>先锁租户行再锁账单行：同一租户的余额变动串行，账单不会被并发扣两次。
+     * 幂等键带上支付前已付金额，重复点击不会重复扣款。</p>
+     */
+    @Transactional
+    public BillPaymentResult payBill(long tenantId, long billId) {
+        return settleBill(tenantId, billId, true);
+    }
+
+    /**
+     * @param required true 表示用户主动支付，余额不足要报错；false 表示月结自动扣款，扣不动就留 ISSUED
+     */
+    private BillPaymentResult settleBill(long tenantId, long billId, boolean required) {
+        lockTenant(tenantId);
+        List<BillSettlementRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillSettlementRow(
+                        rs.getLong("amount_cent"), rs.getLong("paid_cent"), rs.getString("status")),
+                billId,
+                tenantId);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "账单不存在");
+        }
+        BillSettlementRow bill = rows.get(0);
+        long balance = balance(tenantId);
+        if ("PAID".equals(bill.status()) || bill.paidCent() >= bill.amountCent()) {
+            return new BillPaymentResult(billId, bill.amountCent(), bill.paidCent(), balance, "PAID", false);
+        }
+        if ("VOID".equals(bill.status())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账单已作废");
+        }
+        long remaining = bill.amountCent() - bill.paidCent();
+        long pay = Math.min(remaining, Math.max(balance, 0));
+        if (pay <= 0) {
+            if (required) {
+                throw new BizException(
+                        ErrorCode.BIL_BALANCE_INSUFFICIENT,
+                        "余额不足，需 " + remaining + " 分，当前 " + balance + " 分");
+            }
+            return new BillPaymentResult(billId, bill.amountCent(), bill.paidCent(), balance, bill.status(), false);
+        }
+        String key = "bill:" + billId + ":" + bill.paidCent();
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, key);
+        if (exists == null || exists == 0) {
+            jdbc.update(
+                    "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                            + "idempotency_key, remark) VALUES (?, 'CONSUME', ?, ?, 'BILL', ?, ?, ?)",
+                    tenantId,
+                    -pay,
+                    balance - pay,
+                    String.valueOf(billId),
+                    key,
+                    "支付账单 " + billId);
+        }
+        long paid = bill.paidCent() + pay;
+        String status = paid >= bill.amountCent() ? "PAID" : "PARTIAL";
+        jdbc.update(
+                "UPDATE bill SET paid_cent = ?, status = ?, paid_at = CASE WHEN ? = 'PAID' THEN CURRENT_TIMESTAMP "
+                        + "ELSE paid_at END WHERE id = ? AND tenant_id = ?",
+                paid,
+                status,
+                status,
+                billId,
+                tenantId);
+        return new BillPaymentResult(
+                billId, bill.amountCent(), paid, balance - pay, status, "PAID".equals(status));
     }
 
     public List<BillItemView> billItems(long tenantId, long billId) {
@@ -259,7 +474,7 @@ public class BillingService {
             return;
         }
         jdbc.update(
-                "UPDATE bill SET status = 'PAID', paid_at = CURRENT_TIMESTAMP "
+                "UPDATE bill SET status = 'PAID', paid_cent = amount_cent, paid_at = CURRENT_TIMESTAMP "
                         + "WHERE id = ? AND tenant_id = ? AND status <> 'PAID'",
                 billId,
                 tenantId);
@@ -298,10 +513,9 @@ public class BillingService {
             List<BillItemView> items = new ArrayList<>();
             long amount = 0;
             if ("TIME".equals(plan.billingMode())) {
+                // 月费已在订阅时预付，月结只结算超额，不能再把 SUBSCRIPTION 计一次应收
                 long overCalls = Math.max(calls - plan.includedCalls(), 0);
                 long overTokens = Math.max(tokens - plan.includedTokens(), 0);
-                items.add(new BillItemView("SUBSCRIPTION", 1, plan.priceCent(), plan.priceCent()));
-                amount += plan.priceCent();
                 if (overCalls > 0) {
                     long cent = ceilDiv(overCalls, 1000) * plan.overageCallsCent();
                     items.add(new BillItemView("OVERAGE_CALLS", overCalls, plan.overageCallsCent(), cent));
@@ -318,6 +532,9 @@ public class BillingService {
                 items.add(new BillItemView("CALLS", calls, plan.overageCallsCent(), callCent));
                 items.add(new BillItemView("TOKENS", tokens, plan.overageTokensCent(), tokenCent));
                 amount = callCent + tokenCent;
+            }
+            if (amount <= 0) {
+                continue;
             }
             Integer exists = jdbc.queryForObject(
                     "SELECT COUNT(1) FROM bill WHERE tenant_id = ? AND period = ?", Integer.class, tenantId, p);
@@ -344,6 +561,8 @@ public class BillingService {
                         item.unitPriceCent(),
                         item.amountCent());
             }
+            // 月结生成后立即尝试从余额扣款；余额不足保留 ISSUED，等用户主动支付
+            settleBill(tenantId, billId, false);
             created++;
         }
         return created;
@@ -396,11 +615,30 @@ public class BillingService {
             long calls,
             long tokens,
             long amountCent,
+            long paidCent,
             String status,
             Instant issuedAt,
             Instant paidAt) {}
 
     public record BillItemView(String itemType, long quantity, long unitPriceCent, long amountCent) {}
+
+    private record BillSettlementRow(long amountCent, long paidCent, String status) {}
+
+    private record RenewRow(
+            long id,
+            long tenantId,
+            String planCode,
+            LocalDateTime endAt,
+            long priceCent,
+            int maxQps,
+            int maxFaq) {}
+
+    /**
+     * @param balanceCent 支付后余额
+     * @param paidNow     本次是否完成支付（部分支付时为 false）
+     */
+    public record BillPaymentResult(
+            long billId, long amountCent, long paidCent, long balanceCent, String status, boolean paidNow) {}
 
     public record LedgerView(
             long id,

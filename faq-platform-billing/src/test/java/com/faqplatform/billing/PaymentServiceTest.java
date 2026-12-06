@@ -195,7 +195,8 @@ class PaymentServiceTest {
                 + "idempotency_key VARCHAR(64) UNIQUE, remark VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE bill (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, period CHAR(7), "
                 + "billing_mode VARCHAR(16), calls BIGINT DEFAULT 0, tokens BIGINT DEFAULT 0, amount_cent BIGINT DEFAULT 0, "
-                + "status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "paid_cent BIGINT DEFAULT 0, status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
+                + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, period))");
         jdbc.execute("CREATE TABLE bill_item (id BIGINT AUTO_INCREMENT PRIMARY KEY, bill_id BIGINT, item_type VARCHAR(16), "
                 + "quantity BIGINT, unit_price_cent BIGINT, amount_cent BIGINT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
@@ -210,3 +211,4 @@ class PaymentServiceTest {
     }
 
 }
+

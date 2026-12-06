@@ -98,6 +98,24 @@ class JdbcTenantRegistryTest {
     }
 
     @Test
+    @DisplayName("宽限期内仍放行，超过宽限才拒绝")
+    void allowsWithinGracePeriod() {
+        JdbcTenantRegistry withGrace =
+                new JdbcTenantRegistry(jdbc, Duration.ofSeconds(60), Duration.ofDays(3));
+        insert(7L, "ENABLED", 100, 10, Timestamp.from(Instant.now().minusSeconds(3600)), 0);
+
+        assertThat(withGrace.requireActive(7L).tenantId()).isEqualTo(7L);
+
+        withGrace.invalidate(7L);
+        jdbc.update(
+                "UPDATE tenant SET expire_at = ? WHERE id = 7",
+                Timestamp.from(Instant.now().minus(Duration.ofDays(4))));
+        assertThatThrownBy(() -> withGrace.requireActive(7L))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("已过期");
+    }
+
+    @Test
     @DisplayName("TTL 内走缓存，invalidate 后立即读到新值")
     void cachesUntilInvalidated() {
         insert(5L, "ENABLED", 100, 10, null, 0);
