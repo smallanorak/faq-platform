@@ -45,8 +45,12 @@ public class PaymentService {
             rs.getString("out_trade_no"),
             rs.getString("channel_trade_no"),
             rs.getString("pay_url"),
-            rs.getTimestamp("expire_at") == null ? null : rs.getTimestamp("expire_at").toInstant(),
-            rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant(),
+            rs.getTimestamp("expire_at") == null
+                    ? null
+                    : rs.getTimestamp("expire_at").toInstant(),
+            rs.getTimestamp("paid_at") == null
+                    ? null
+                    : rs.getTimestamp("paid_at").toInstant(),
             rs.getObject("bill_id") == null ? null : rs.getLong("bill_id"));
 
     private final JdbcTemplate jdbc;
@@ -84,8 +88,8 @@ public class PaymentService {
     }
 
     public OrderView createSubscribe(long tenantId, String planCode, int months, String channel) {
-        BillingService.PlanView plan = billing.plan(planCode)
-                .orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "套餐不存在"));
+        BillingService.PlanView plan =
+                billing.plan(planCode).orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "套餐不存在"));
         if (!"TIME".equals(plan.billingMode())) {
             throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "按量付费套餐无需订阅，请直接充值");
         }
@@ -93,7 +97,8 @@ public class PaymentService {
             throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "该套餐不支持自助下单");
         }
         int m = Math.min(Math.max(months, 1), 36);
-        return create(tenantId, "SUBSCRIBE", plan.code(), m, plan.priceCent() * m, channel, plan.name() + " 订阅 " + m + " 个月");
+        return create(
+                tenantId, "SUBSCRIBE", plan.code(), m, plan.priceCent() * m, channel, plan.name() + " 订阅 " + m + " 个月");
     }
 
     private OrderView create(
@@ -123,12 +128,16 @@ public class PaymentService {
 
     public Optional<OrderView> find(long tenantId, String outTradeNo) {
         List<OrderRow> rows = jdbc.query(
-                "SELECT * FROM payment_order WHERE tenant_id = ? AND out_trade_no = ?", ORDER_MAPPER, tenantId, outTradeNo);
+                "SELECT * FROM payment_order WHERE tenant_id = ? AND out_trade_no = ?",
+                ORDER_MAPPER,
+                tenantId,
+                outTradeNo);
         return rows.stream().findFirst().map(this::toView);
     }
 
     /** 用户点「我已完成支付」：主动查单，查到已付就入账。 */
-    public OrderView sync(long tenantId, String outTradeNo) {        OrderRow order = requireOrder(tenantId, outTradeNo);
+    public OrderView sync(long tenantId, String outTradeNo) {
+        OrderRow order = requireOrder(tenantId, outTradeNo);
         if ("PENDING".equals(order.status())) {
             PaymentGateway gateway = gateways.get(order.channel());
             if (gateway != null) {
@@ -190,8 +199,8 @@ public class PaymentService {
      * <p>只读统计，不改账；出现非零时由运维按输出单号人工核，避免自动补账写错方向。</p>
      */
     public ReconcileReport reconcile() {
-        int rechargeMissingLedger = count(
-                "SELECT COUNT(1) FROM payment_order o WHERE o.status = 'PAID' AND o.scene = 'RECHARGE' "
+        int rechargeMissingLedger =
+                count("SELECT COUNT(1) FROM payment_order o WHERE o.status = 'PAID' AND o.scene = 'RECHARGE' "
                         + "AND NOT EXISTS (SELECT 1 FROM ledger_entry l WHERE l.idempotency_key = o.out_trade_no)");
         int subscribeMissingLedger = count(
                 "SELECT COUNT(1) FROM payment_order o WHERE o.status = 'PAID' AND o.scene = 'SUBSCRIBE' "
@@ -226,8 +235,8 @@ public class PaymentService {
         if (!result.verified()) {
             return false;
         }
-        List<OrderRow> rows = jdbc.query(
-                "SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, result.outTradeNo());
+        List<OrderRow> rows =
+                jdbc.query("SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, result.outTradeNo());
         if (rows.isEmpty()) {
             updateNotifyLog(logId, false, "订单不存在");
             return false;
@@ -250,11 +259,9 @@ public class PaymentService {
     /** 平台运营线下核销：金额以订单为准，渠道单号记 {@code MANUAL-<订单号>}。 */
     @Transactional
     public OrderView confirmManual(String outTradeNo, String operator) {
-        List<OrderRow> rows = jdbc.query(
-                "SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo);
-        OrderRow order = rows.stream()
-                .findFirst()
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        List<OrderRow> rows =
+                jdbc.query("SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo);
+        OrderRow order = rows.stream().findFirst().orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
         if (!"PENDING".equals(order.status())) {
             throw new BizException(ErrorCode.PARAM_INVALID, "订单状态为 " + order.status() + "，不能核销");
         }
@@ -289,25 +296,22 @@ public class PaymentService {
                     .orElseThrow(() -> new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "订单套餐已下架"));
             billing.activate(order.tenantId(), plan, order.periodMonths());
             Integer booked = jdbc.queryForObject(
-                    "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, "sub:" + order.outTradeNo());
+                    "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?",
+                    Integer.class,
+                    "sub:" + order.outTradeNo());
             if (booked == null || booked == 0) {
                 jdbc.update(
                         "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
                                 + "idempotency_key, remark) VALUES (?, 'ADJUST', 0, ?, 'ORDER', ?, ?, ?)",
                         order.tenantId(),
                         billing.balance(order.tenantId()),
-                    order.outTradeNo(),
-                    "sub:" + order.outTradeNo(),
-                    "订阅 " + plan.code() + " " + order.periodMonths() + " 个月");
+                        order.outTradeNo(),
+                        "sub:" + order.outTradeNo(),
+                        "订阅 " + plan.code() + " " + order.periodMonths() + " 个月");
             }
         } else {
             billing.credit(
-                    order.tenantId(),
-                    order.amountCent(),
-                    order.outTradeNo(),
-                    "ORDER",
-                    order.outTradeNo(),
-                    "在线充值");
+                    order.tenantId(), order.amountCent(), order.outTradeNo(), "ORDER", order.outTradeNo(), "在线充值");
         }
         billing.markBillPaid(order.tenantId(), order.billId());
         log.info("订单 {} 入账完成：{} 分，来源 {}", order.outTradeNo(), order.amountCent(), source);
@@ -315,7 +319,8 @@ public class PaymentService {
     }
 
     private OrderRow requireOrder(long tenantId, String outTradeNo) {
-        return jdbc.query(
+        return jdbc
+                .query(
                         "SELECT * FROM payment_order WHERE tenant_id = ? AND out_trade_no = ?",
                         ORDER_MAPPER,
                         tenantId,
@@ -326,7 +331,8 @@ public class PaymentService {
     }
 
     private PaymentGateway gateway(String channel) {
-        PaymentGateway gateway = gateways.get(channel == null ? "" : channel.trim().toUpperCase());
+        PaymentGateway gateway =
+                gateways.get(channel == null ? "" : channel.trim().toUpperCase());
         if (gateway == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "支付通道未接入：" + channel);
         }
@@ -336,8 +342,10 @@ public class PaymentService {
         return gateway;
     }
 
-    private Long insertNotifyLog(String channel, String outTradeNo, String body, boolean verified, boolean processed, String error) {
-        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+    private Long insertNotifyLog(
+            String channel, String outTradeNo, String body, boolean verified, boolean processed, String error) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keys =
+                new org.springframework.jdbc.support.GeneratedKeyHolder();
         String sql = "INSERT INTO payment_notify_log (channel, out_trade_no, body, signature_ok, processed, error_msg) "
                 + "VALUES (?, ?, ?, ?, ?, ?)";
         jdbc.update(
@@ -427,7 +435,10 @@ public class PaymentService {
             int rechargeMissingLedger, int subscribeMissingLedger, int ledgerWithoutOrder, int expiredPending) {
 
         public boolean healthy() {
-            return rechargeMissingLedger == 0 && subscribeMissingLedger == 0 && ledgerWithoutOrder == 0 && expiredPending == 0;
+            return rechargeMissingLedger == 0
+                    && subscribeMissingLedger == 0
+                    && ledgerWithoutOrder == 0
+                    && expiredPending == 0;
         }
     }
 }

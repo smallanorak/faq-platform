@@ -81,9 +81,22 @@ class PaymentChannelConfigServiceTest {
         java.nio.file.Path cert = java.nio.file.Files.createTempFile("platform", ".pem");
         key.toFile().deleteOnExit();
         cert.toFile().deleteOnExit();
-        service.save(new PaymentChannelConfigService.SaveCommand(
-                "wechat", "sandbox", "1900000109", "wx-app", "https://console.example.com/pay/notify",
-                null, "", key.toString(), "SERIAL-1", key.toString(), cert.toString(), true, null), 9L);
+        service.save(
+                new PaymentChannelConfigService.SaveCommand(
+                        "wechat",
+                        "sandbox",
+                        "1900000109",
+                        "wx-app",
+                        "https://console.example.com/pay/notify",
+                        null,
+                        "",
+                        key.toString(),
+                        "SERIAL-1",
+                        key.toString(),
+                        cert.toString(),
+                        true,
+                        null),
+                9L);
 
         assertThat(service.resolve("WECHAT", null).orElseThrow().hasKeys()).isTrue();
     }

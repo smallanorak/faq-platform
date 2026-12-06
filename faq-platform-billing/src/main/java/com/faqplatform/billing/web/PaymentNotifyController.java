@@ -37,12 +37,17 @@ public class PaymentNotifyController {
 
     @PostMapping(
             value = "/{channel}",
-            consumes = {MediaType.APPLICATION_JSON_VALUE, MediaType.APPLICATION_FORM_URLENCODED_VALUE, MediaType.ALL_VALUE})
+            consumes = {
+                MediaType.APPLICATION_JSON_VALUE,
+                MediaType.APPLICATION_FORM_URLENCODED_VALUE,
+                MediaType.ALL_VALUE
+            })
     @Operation(summary = "支付结果回调", description = "验签通过且金额一致时置订单 PAID 并入账；重复回调幂等")
     public String notify(
             @PathVariable String channel, @RequestBody(required = false) String body, HttpServletRequest request) {
         Map<String, String> headers = new LinkedHashMap<>();
-        Collections.list(request.getHeaderNames()).forEach(name -> headers.put(name.toLowerCase(), request.getHeader(name)));
+        Collections.list(request.getHeaderNames())
+                .forEach(name -> headers.put(name.toLowerCase(), request.getHeader(name)));
         boolean ok;
         try {
             ok = paymentService.notify(channel.toUpperCase(), headers, body);

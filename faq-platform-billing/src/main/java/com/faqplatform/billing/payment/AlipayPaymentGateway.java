@@ -45,9 +45,8 @@ public class AlipayPaymentGateway implements PaymentGateway {
 
     private final PaymentChannelConfigService configs;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     public AlipayPaymentGateway(PaymentChannelConfigService configs) {
         this.configs = configs;
@@ -60,15 +59,14 @@ public class AlipayPaymentGateway implements PaymentGateway {
 
     @Override
     public boolean available() {
-        return config()
-                .filter(c -> c.appId() != null && c.hasKeys())
-                .isPresent();
+        return config().filter(c -> c.appId() != null && c.hasKeys()).isPresent();
     }
 
     @Override
     public CreateResult create(CreateRequest request) {
         PaymentChannelConfigService.ChannelConfig cfg = require();
-        String notifyUrl = request.notifyUrl() == null || request.notifyUrl().isBlank() ? cfg.notifyUrl() : request.notifyUrl();
+        String notifyUrl =
+                request.notifyUrl() == null || request.notifyUrl().isBlank() ? cfg.notifyUrl() : request.notifyUrl();
         Map<String, String> params = common(cfg, "alipay.trade.page.pay");
         if (notifyUrl != null && !notifyUrl.isBlank()) {
             params.put("notify_url", notifyUrl);
@@ -103,7 +101,8 @@ public class AlipayPaymentGateway implements PaymentGateway {
                     .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
                     .POST(HttpRequest.BodyPublishers.ofString(form(params), StandardCharsets.UTF_8))
                     .build();
-            HttpResponse<String> response = http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             JsonNode node = mapper.readTree(response.body()).path("alipay_trade_query_response");
             if (!"10000".equals(node.path("code").asText())) {
                 return new QueryResult("UNKNOWN", null, 0L, node.path("sub_msg").asText("查单失败"));

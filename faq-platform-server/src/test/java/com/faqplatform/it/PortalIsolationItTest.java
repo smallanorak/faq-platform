@@ -37,8 +37,8 @@ class PortalIsolationItTest extends MySqlItBase {
     @AfterEach
     void cleanPortalAccounts() {
         for (String phone : List.of(PHONE_A, PHONE_B)) {
-            List<Long> userIds = jdbc.queryForList(
-                    "SELECT id FROM user_account WHERE phone_masked = ?", Long.class, mask(phone));
+            List<Long> userIds =
+                    jdbc.queryForList("SELECT id FROM user_account WHERE phone_masked = ?", Long.class, mask(phone));
             for (Long userId : userIds) {
                 jdbc.update("DELETE FROM user_session WHERE user_id = ?", userId);
                 jdbc.update("DELETE FROM user_tenant WHERE user_id = ?", userId);
@@ -74,7 +74,10 @@ class PortalIsolationItTest extends MySqlItBase {
         assertEquals(404, blocked.getStatusCode().value());
 
         ResponseEntity<Map> order = exchange(
-                sessionA, HttpMethod.POST, "/api/v1/console/billing/recharge", Map.of("amountCent", 1000, "channel", "MOCK"));
+                sessionA,
+                HttpMethod.POST,
+                "/api/v1/console/billing/recharge",
+                Map.of("amountCent", 1000, "channel", "MOCK"));
         assertEquals(200, order.getStatusCode().value());
         String outTradeNo = (String) data(order).get("outTradeNo");
         assertNotNull(outTradeNo);
@@ -127,8 +130,8 @@ class PortalIsolationItTest extends MySqlItBase {
 
     private ResponseEntity<Map> exchange(Session session, HttpMethod method, String path, Object body) {
         HttpHeaders headers = new HttpHeaders();
-        headers.add(HttpHeaders.COOKIE,
-                "faq_console_session=" + session.token() + "; faq_console_csrf=" + session.csrf());
+        headers.add(
+                HttpHeaders.COOKIE, "faq_console_session=" + session.token() + "; faq_console_csrf=" + session.csrf());
         headers.add("X-CSRF-Token", session.csrf());
         headers.setContentType(MediaType.APPLICATION_JSON);
         return http.exchange(baseUrl() + path, method, new HttpEntity<>(body, headers), Map.class);

@@ -27,7 +27,8 @@ class ChannelCryptoTest {
 
         assertThat(ChannelCrypto.verify(data, signature, ChannelCrypto.readPublicKey(publicFile.toString())))
                 .isTrue();
-        assertThat(ChannelCrypto.verify(data + "tampered", signature, ChannelCrypto.readPublicKey(publicFile.toString())))
+        assertThat(ChannelCrypto.verify(
+                        data + "tampered", signature, ChannelCrypto.readPublicKey(publicFile.toString())))
                 .isFalse();
     }
 
@@ -37,12 +38,15 @@ class ChannelCryptoTest {
         String nonce = "123456789012";
         String plain = "{\"out_trade_no\":\"P1\",\"trade_state\":\"SUCCESS\"}";
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES"),
+        cipher.init(
+                Cipher.ENCRYPT_MODE,
+                new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES"),
                 new GCMParameterSpec(128, nonce.getBytes(StandardCharsets.UTF_8)));
         cipher.updateAAD("transaction".getBytes(StandardCharsets.UTF_8));
         String encrypted = Base64.getEncoder().encodeToString(cipher.doFinal(plain.getBytes(StandardCharsets.UTF_8)));
 
-        assertThat(ChannelCrypto.decryptGcm(key, nonce, "transaction", encrypted)).isEqualTo(plain);
+        assertThat(ChannelCrypto.decryptGcm(key, nonce, "transaction", encrypted))
+                .isEqualTo(plain);
     }
 
     private static Path pem(String type, byte[] der) throws Exception {

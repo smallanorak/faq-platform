@@ -40,9 +40,8 @@ public class WeChatPaymentGateway implements PaymentGateway {
 
     private final PaymentChannelConfigService configs;
     private final ObjectMapper mapper = new ObjectMapper();
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(5))
-            .build();
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     public WeChatPaymentGateway(PaymentChannelConfigService configs) {
         this.configs = configs;
@@ -55,15 +54,15 @@ public class WeChatPaymentGateway implements PaymentGateway {
 
     @Override
     public boolean available() {
-        return config()
-                .filter(c -> c.appId() != null && c.serialNo() != null && c.apiKey() != null && c.hasKeys())
+        return config().filter(c -> c.appId() != null && c.serialNo() != null && c.apiKey() != null && c.hasKeys())
                 .isPresent();
     }
 
     @Override
     public CreateResult create(CreateRequest request) {
         PaymentChannelConfigService.ChannelConfig cfg = require();
-        String notifyUrl = request.notifyUrl() == null || request.notifyUrl().isBlank() ? cfg.notifyUrl() : request.notifyUrl();
+        String notifyUrl =
+                request.notifyUrl() == null || request.notifyUrl().isBlank() ? cfg.notifyUrl() : request.notifyUrl();
         if (notifyUrl == null || notifyUrl.isBlank()) {
             throw new IllegalStateException("微信支付缺少 notify_url，请在通道配置或 pay-base-url 中补齐");
         }
@@ -85,11 +84,8 @@ public class WeChatPaymentGateway implements PaymentGateway {
     @Override
     public QueryResult query(String outTradeNo) {
         PaymentChannelConfigService.ChannelConfig cfg = require();
-        JsonNode node = call(
-                "GET",
-                "/v3/pay/transactions/out-trade-no/" + outTradeNo + "?mchid=" + cfg.merchantId(),
-                "",
-                cfg);
+        JsonNode node =
+                call("GET", "/v3/pay/transactions/out-trade-no/" + outTradeNo + "?mchid=" + cfg.merchantId(), "", cfg);
         String state = node.path("trade_state").asText("UNKNOWN");
         long paidCent = node.path("amount").path("total").asLong(0L);
         String tradeNo = node.path("transaction_id").asText(null);
@@ -142,16 +138,20 @@ public class WeChatPaymentGateway implements PaymentGateway {
         }
     }
 
-    private JsonNode call(String method, String pathAndQuery, String body, PaymentChannelConfigService.ChannelConfig cfg) {
+    private JsonNode call(
+            String method, String pathAndQuery, String body, PaymentChannelConfigService.ChannelConfig cfg) {
         try {
-            String gateway = cfg.gatewayUrl() == null || cfg.gatewayUrl().isBlank() ? DEFAULT_GATEWAY : trimSlash(cfg.gatewayUrl());
+            String gateway = cfg.gatewayUrl() == null || cfg.gatewayUrl().isBlank()
+                    ? DEFAULT_GATEWAY
+                    : trimSlash(cfg.gatewayUrl());
             String timestamp = String.valueOf(Instant.now().getEpochSecond());
             String nonce = nonce();
             PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
             String message = method + "\n" + pathAndQuery + "\n" + timestamp + "\n" + nonce + "\n" + body + "\n";
             String signature = ChannelCrypto.sign(message, key);
             String authorization = "WECHATPAY2-SHA256-RSA2048 mchid=\"" + cfg.merchantId() + "\",nonce_str=\"" + nonce
-                    + "\",signature=\"" + signature + "\",timestamp=\"" + timestamp + "\",serial_no=\"" + cfg.serialNo() + "\"";
+                    + "\",signature=\"" + signature + "\",timestamp=\"" + timestamp + "\",serial_no=\"" + cfg.serialNo()
+                    + "\"";
 
             HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(gateway + pathAndQuery))
                     .timeout(Duration.ofSeconds(10))
@@ -163,9 +163,11 @@ public class WeChatPaymentGateway implements PaymentGateway {
             } else {
                 builder.GET();
             }
-            HttpResponse<String> response = http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() >= 300) {
-                throw new IllegalStateException("微信接口返回 " + response.statusCode() + "：" + truncate(response.body(), 300));
+                throw new IllegalStateException(
+                        "微信接口返回 " + response.statusCode() + "：" + truncate(response.body(), 300));
             }
             return mapper.readTree(response.body());
         } catch (IllegalStateException e) {

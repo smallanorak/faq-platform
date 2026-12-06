@@ -86,8 +86,7 @@ public class BillingService {
         if (code == null || code.isBlank()) {
             return Optional.empty();
         }
-        List<PlanView> rows =
-                jdbc.query("SELECT * FROM plan WHERE code = ? AND deleted = 0", PLAN_MAPPER, code.trim());
+        List<PlanView> rows = jdbc.query("SELECT * FROM plan WHERE code = ? AND deleted = 0", PLAN_MAPPER, code.trim());
         return rows.stream().findFirst();
     }
 
@@ -138,7 +137,12 @@ public class BillingService {
                 Date.valueOf(start.toLocalDate()),
                 Date.valueOf(end.toLocalDate()));
         long[] used = rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
-        return new CycleUsage(plan, used[0], used[1], start.toInstant(java.time.ZoneOffset.UTC), end.toInstant(java.time.ZoneOffset.UTC));
+        return new CycleUsage(
+                plan,
+                used[0],
+                used[1],
+                start.toInstant(java.time.ZoneOffset.UTC),
+                end.toInstant(java.time.ZoneOffset.UTC));
     }
 
     public long balance(long tenantId) {
@@ -157,8 +161,7 @@ public class BillingService {
     public Page<LedgerView> ledger(long tenantId, int page, int size) {
         int p = Math.max(page, 1);
         int s = Math.min(Math.max(size, 1), 100);
-        Long total = jdbc.queryForObject(
-                "SELECT COUNT(1) FROM ledger_entry WHERE tenant_id = ?", Long.class, tenantId);
+        Long total = jdbc.queryForObject("SELECT COUNT(1) FROM ledger_entry WHERE tenant_id = ?", Long.class, tenantId);
         List<LedgerView> items = jdbc.query(
                 "SELECT * FROM ledger_entry WHERE tenant_id = ? ORDER BY id DESC LIMIT ? OFFSET ?",
                 LEDGER_MAPPER,
@@ -172,7 +175,8 @@ public class BillingService {
      * 余额入账。幂等键冲突时静默成功并返回 false，调用方据此判断「这次回调是重复的」。
      */
     @Transactional
-    public boolean credit(long tenantId, long amountCent, String idempotencyKey, String refType, String refId, String remark) {
+    public boolean credit(
+            long tenantId, long amountCent, String idempotencyKey, String refType, String refId, String remark) {
         if (amountCent <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "入账金额必须大于 0");
         }
@@ -215,7 +219,8 @@ public class BillingService {
         }
         long balance = balance(tenantId);
         if (balance < amountCent) {
-            throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，需 " + amountCent + " 分，当前 " + balance + " 分");
+            throw new BizException(
+                    ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，需 " + amountCent + " 分，当前 " + balance + " 分");
         }
         jdbc.update(
                 "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
@@ -235,7 +240,9 @@ public class BillingService {
     public void activate(long tenantId, PlanView plan, int months) {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime end = now.plusMonths(Math.max(months, 1));
-        jdbc.update("UPDATE subscription SET status = 'EXPIRED' WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')", tenantId);
+        jdbc.update(
+                "UPDATE subscription SET status = 'EXPIRED' WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                tenantId);
         jdbc.update(
                 "INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) VALUES (?, ?, 'ACTIVE', ?, ?)",
                 tenantId,
@@ -419,14 +426,13 @@ public class BillingService {
         if (pay <= 0) {
             if (required) {
                 throw new BizException(
-                        ErrorCode.BIL_BALANCE_INSUFFICIENT,
-                        "余额不足，需 " + remaining + " 分，当前 " + balance + " 分");
+                        ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，需 " + remaining + " 分，当前 " + balance + " 分");
             }
             return new BillPaymentResult(billId, bill.amountCent(), bill.paidCent(), balance, bill.status(), false);
         }
         String key = "bill:" + billId + ":" + bill.paidCent();
-        Integer exists = jdbc.queryForObject(
-                "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, key);
+        Integer exists =
+                jdbc.queryForObject("SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, key);
         if (exists == null || exists == 0) {
             jdbc.update(
                     "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
@@ -448,8 +454,7 @@ public class BillingService {
                 status,
                 billId,
                 tenantId);
-        return new BillPaymentResult(
-                billId, bill.amountCent(), paid, balance - pay, status, "PAID".equals(status));
+        return new BillPaymentResult(billId, bill.amountCent(), paid, balance - pay, status, "PAID".equals(status));
     }
 
     public List<BillItemView> billItems(long tenantId, long billId) {
@@ -502,12 +507,13 @@ public class BillingService {
                 continue;
             }
             long[] used = jdbc.query(
-                    "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
-                            + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
-                    (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
-                    tenantId,
-                    Date.valueOf(period.atDay(1)),
-                    Date.valueOf(period.plusMonths(1).atDay(1))).get(0);
+                            "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
+                                    + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
+                            (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
+                            tenantId,
+                            Date.valueOf(period.atDay(1)),
+                            Date.valueOf(period.plusMonths(1).atDay(1)))
+                    .get(0);
             long calls = used[0];
             long tokens = used[1];
             List<BillItemView> items = new ArrayList<>();
@@ -625,13 +631,7 @@ public class BillingService {
     private record BillSettlementRow(long amountCent, long paidCent, String status) {}
 
     private record RenewRow(
-            long id,
-            long tenantId,
-            String planCode,
-            LocalDateTime endAt,
-            long priceCent,
-            int maxQps,
-            int maxFaq) {}
+            long id, long tenantId, String planCode, LocalDateTime endAt, long priceCent, int maxQps, int maxFaq) {}
 
     /**
      * @param balanceCent 支付后余额

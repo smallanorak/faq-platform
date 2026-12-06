@@ -25,12 +25,14 @@ class TenantUsageQueryTest {
         jdbc.execute("CREATE TABLE qa_call_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
                 + "source VARCHAR(16), question VARCHAR(255), cost_ms INT, hit_faq_id BIGINT NULL, "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
-        jdbc.execute("CREATE TABLE qa_stat_daily (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, stat_date DATE, "
-                + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
-                + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
-                + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
-        jdbc.execute("CREATE TABLE faq_feedback (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, useful BOOLEAN, "
-                + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute(
+                "CREATE TABLE qa_stat_daily (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, stat_date DATE, "
+                        + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
+                        + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
+                        + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
+        jdbc.execute(
+                "CREATE TABLE faq_feedback (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, useful BOOLEAN, "
+                        + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         query = new TenantUsageQuery(jdbc, new QaStatTrend(jdbc));
     }
 
@@ -39,8 +41,10 @@ class TenantUsageQueryTest {
         call("FAQ", "怎么退款", 100);
         call("GENERATED", "营业时间", 300);
         call("REJECTED", "无关问题", 5);
-        jdbc.update("INSERT INTO qa_stat_daily (tenant_id, stat_date, total, billable_calls, prompt_tokens, completion_tokens) "
-                + "VALUES (1, ?, 8, 6, 1200, 300)", Date.valueOf(LocalDateTime.now().toLocalDate().withDayOfMonth(1)));
+        jdbc.update(
+                "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, billable_calls, prompt_tokens, completion_tokens) "
+                        + "VALUES (1, ?, 8, 6, 1200, 300)",
+                Date.valueOf(LocalDateTime.now().toLocalDate().withDayOfMonth(1)));
 
         TenantUsageQuery.Overview o = query.overview(1L);
         assertThat(o.todayTotal()).isEqualTo(3);
@@ -68,7 +72,11 @@ class TenantUsageQueryTest {
     @Test
     void trendReturnsContinuousDays() {
         call("FAQ", "退款", 10);
-        assertThat(query.trend(1L, 7)).hasSize(7).last().extracting(QaStatTrend.DailyPoint::total).isEqualTo(1L);
+        assertThat(query.trend(1L, 7))
+                .hasSize(7)
+                .last()
+                .extracting(QaStatTrend.DailyPoint::total)
+                .isEqualTo(1L);
     }
 
     private void call(String source, String question, int cost) {

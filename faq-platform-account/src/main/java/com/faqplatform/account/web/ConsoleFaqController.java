@@ -58,8 +58,8 @@ public class ConsoleFaqController {
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Long categoryId,
             @RequestParam(required = false) String tag) {
-        return ApiResponse.ok(faqService.page(
-                ConsolePrincipal.tenantId(), status, keyword, categoryId, tag, page, size));
+        return ApiResponse.ok(
+                faqService.page(ConsolePrincipal.tenantId(), status, keyword, categoryId, tag, page, size));
     }
 
     @Operation(summary = "FAQ 详情", description = "含同义词与提交/发布人")
@@ -100,7 +100,8 @@ public class ConsoleFaqController {
 
     @Operation(summary = "状态流转", description = "DRAFT→PENDING→PUBLISHED，非法流转 409")
     @PostMapping("/{id}/status")
-    public ApiResponse<Void> status(@PathVariable Long id, @Valid @RequestBody StatusRequest request, HttpServletRequest http) {
+    public ApiResponse<Void> status(
+            @PathVariable Long id, @Valid @RequestBody StatusRequest request, HttpServletRequest http) {
         FaqDoc.Status target = EnumParams.parse(FaqDoc.Status.class, request.status(), "status");
         if (target == null) {
             throw new BizException(ErrorCode.PARAM_INVALID, "status 不能为空");
@@ -113,8 +114,7 @@ public class ConsoleFaqController {
     @Operation(summary = "删除 FAQ", description = "软删")
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable Long id, HttpServletRequest http) {
-        faqService.delete(
-                ConsolePrincipal.tenantId(), id, ConsolePrincipal.operator(ConsolePrincipal.userId(http)));
+        faqService.delete(ConsolePrincipal.tenantId(), id, ConsolePrincipal.operator(ConsolePrincipal.userId(http)));
         return ApiResponse.ok(null);
     }
 

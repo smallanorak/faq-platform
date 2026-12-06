@@ -83,7 +83,8 @@ public final class ChannelCrypto {
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             SecretKeySpec keySpec = new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "AES");
-            cipher.init(Cipher.DECRYPT_MODE, keySpec, new GCMParameterSpec(128, nonce.getBytes(StandardCharsets.UTF_8)));
+            cipher.init(
+                    Cipher.DECRYPT_MODE, keySpec, new GCMParameterSpec(128, nonce.getBytes(StandardCharsets.UTF_8)));
             if (associatedData != null && !associatedData.isEmpty()) {
                 cipher.updateAAD(associatedData.getBytes(StandardCharsets.UTF_8));
             }

@@ -45,8 +45,7 @@ public class PlatformUsageController {
 
     @Operation(
             summary = "重算历史日聚合",
-            description = "按日期区间从 qa_call_log 明细重算 qa_stat_daily，用于补齐计费字段或修复历史数据；"
-                    + "单次最多 366 天，区间含首尾")
+            description = "按日期区间从 qa_call_log 明细重算 qa_stat_daily，用于补齐计费字段或修复历史数据；" + "单次最多 366 天，区间含首尾")
     @PostMapping("/rebuild")
     public ApiResponse<RebuildResult> rebuild(
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,

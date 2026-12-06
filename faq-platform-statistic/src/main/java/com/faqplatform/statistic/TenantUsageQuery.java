@@ -42,7 +42,8 @@ public class TenantUsageQuery {
     }
 
     public Overview overview(Long tenantId) {
-        Timestamp todayStart = Timestamp.valueOf(LocalDateTime.now().toLocalDate().atStartOfDay());
+        Timestamp todayStart =
+                Timestamp.valueOf(LocalDateTime.now().toLocalDate().atStartOfDay());
         List<TodayRow> today = jdbc.query(
                 SQL_TODAY,
                 (rs, rowNum) -> new TodayRow(
@@ -91,7 +92,8 @@ public class TenantUsageQuery {
     public List<MissedQuestion> topMissed(Long tenantId, int days, int limit) {
         int safeDays = Math.min(Math.max(days, 1), 90);
         int safeLimit = Math.min(Math.max(limit, 1), 50);
-        Timestamp from = Timestamp.valueOf(LocalDate.now().minusDays(safeDays - 1L).atStartOfDay());
+        Timestamp from =
+                Timestamp.valueOf(LocalDate.now().minusDays(safeDays - 1L).atStartOfDay());
         return jdbc.query(
                 SQL_TOP_MISSED,
                 (rs, rowNum) -> new MissedQuestion(rs.getString("question"), rs.getLong("cnt")),

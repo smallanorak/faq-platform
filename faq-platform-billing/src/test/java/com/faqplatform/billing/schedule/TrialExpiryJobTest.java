@@ -26,11 +26,12 @@ class TrialExpiryJobTest {
         jdbc.execute("CREATE TABLE tenant (id BIGINT PRIMARY KEY, code VARCHAR(64), plan_code VARCHAR(32), "
                 + "max_qps INT, max_faq INT, trial_ends_at TIMESTAMP NULL, expire_at TIMESTAMP NULL, "
                 + "status VARCHAR(16) DEFAULT 'ENABLED', deleted TINYINT DEFAULT 0)");
-        jdbc.execute("CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32) UNIQUE, name VARCHAR(64), "
-                + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(8), included_calls BIGINT, "
-                + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
-                + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, "
-                + "deleted TINYINT DEFAULT 0)");
+        jdbc.execute(
+                "CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32) UNIQUE, name VARCHAR(64), "
+                        + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(8), included_calls BIGINT, "
+                        + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
+                        + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, "
+                        + "deleted TINYINT DEFAULT 0)");
         jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
                 + "plan_code VARCHAR(32), status VARCHAR(16), start_at TIMESTAMP, end_at TIMESTAMP NULL, "
                 + "auto_renew BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
@@ -79,7 +80,8 @@ class TrialExpiryJobTest {
     }
 
     @Test
-    void expiresOpenSubscriptionWhenDowngrading() {        jdbc.update("INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) "
+    void expiresOpenSubscriptionWhenDowngrading() {
+        jdbc.update("INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) "
                 + "VALUES (1,'TRIAL','TRIAL',CURRENT_TIMESTAMP,NULL)");
 
         job.run();

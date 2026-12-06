@@ -57,7 +57,8 @@ public class PaymentChannelConfigService {
     public Optional<ChannelConfig> resolve(String channel, String env) {
         String ch = normalizeChannel(channel);
         String e = normalizeEnv(env == null ? defaultEnv : env);
-        return jdbc.query(
+        return jdbc
+                .query(
                         "SELECT * FROM payment_channel_config WHERE channel = ? AND env = ? AND enabled = 1 AND deleted = 0",
                         (rs, i) -> new ChannelConfig(
                                 ch,

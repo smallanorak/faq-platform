@@ -100,8 +100,7 @@ class JdbcTenantRegistryTest {
     @Test
     @DisplayName("宽限期内仍放行，超过宽限才拒绝")
     void allowsWithinGracePeriod() {
-        JdbcTenantRegistry withGrace =
-                new JdbcTenantRegistry(jdbc, Duration.ofSeconds(60), Duration.ofDays(3));
+        JdbcTenantRegistry withGrace = new JdbcTenantRegistry(jdbc, Duration.ofSeconds(60), Duration.ofDays(3));
         insert(7L, "ENABLED", 100, 10, Timestamp.from(Instant.now().minusSeconds(3600)), 0);
 
         assertThat(withGrace.requireActive(7L).tenantId()).isEqualTo(7L);

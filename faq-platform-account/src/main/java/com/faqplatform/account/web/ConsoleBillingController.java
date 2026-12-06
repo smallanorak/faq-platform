@@ -102,8 +102,8 @@ public class ConsoleBillingController {
     @Operation(summary = "余额充值下单", description = "返回 payUrl；MANUAL 通道不返回链接，按 manual 指引转账后等运营核销")
     @PostMapping("/recharge")
     public ApiResponse<PaymentService.OrderView> recharge(@Valid @RequestBody RechargeRequest request) {
-        return ApiResponse.ok(paymentService.createRecharge(
-                ConsolePrincipal.tenantId(), request.amountCent(), request.channel()));
+        return ApiResponse.ok(
+                paymentService.createRecharge(ConsolePrincipal.tenantId(), request.amountCent(), request.channel()));
     }
 
     @Operation(summary = "订阅续费下单", description = "仅 TIME 套餐；支付成功后订阅立即生效并把租户套餐字段对齐")
@@ -143,7 +143,8 @@ public class ConsoleBillingController {
                 "MOCK",
                 java.util.Map.of(),
                 "{\"outTradeNo\":\"" + outTradeNo + "\",\"amountCent\":" + order.amountCent() + ",\"paid\":true}");
-        return ApiResponse.ok(paymentService.find(ConsolePrincipal.tenantId(), outTradeNo).orElseThrow());
+        return ApiResponse.ok(
+                paymentService.find(ConsolePrincipal.tenantId(), outTradeNo).orElseThrow());
     }
 
     /**
