@@ -10,7 +10,12 @@ const router = createRouter({
       component: () => import('@/layouts/ConsoleLayout.vue'),
       children: [
         { path: '', redirect: '/dashboard' },
-        { path: 'onboarding', component: () => import('@/views/OnboardingView.vue'), meta: { title: '开通引导' } },
+        {
+          path: 'onboarding',
+          name: 'onboarding',
+          component: () => import('@/views/OnboardingView.vue'),
+          meta: { title: '开通引导' }
+        },
         { path: 'dashboard', component: () => import('@/views/DashboardView.vue'), meta: { title: '概览' } },
         { path: 'access', component: () => import('@/views/AccessView.vue'), meta: { title: '接入管理' } },
         { path: 'faq', component: () => import('@/views/FaqView.vue'), meta: { title: 'FAQ 管理' } },
