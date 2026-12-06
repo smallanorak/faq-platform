@@ -104,6 +104,9 @@ public class PaymentService {
     private OrderView create(
             long tenantId, String scene, String planCode, int months, long amountCent, String channel, String subject) {
         PaymentGateway gateway = gateway(channel);
+        if ("MOCK".equals(gateway.channel()) && !properties.mockEnabled()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "沙箱支付未开启");
+        }
         String outTradeNo = newOutTradeNo();
         LocalDateTime expireAt = LocalDateTime.now().plus(properties.orderTtl());
         String notifyBase = properties.payBaseUrl();
@@ -225,6 +228,10 @@ public class PaymentService {
      */
     @Transactional
     public boolean notify(String channel, Map<String, String> headers, String body) {
+        if ("MOCK".equalsIgnoreCase(channel)) {
+            log.warn("拒绝公开 MOCK 回调：沙箱支付只能通过租户内 mock-pay 入口完成");
+            return false;
+        }
         PaymentGateway gateway = gateways.get(channel);
         if (gateway == null) {
             log.warn("未知支付通道回调: {}", channel);
@@ -246,7 +253,7 @@ public class PaymentService {
             updateNotifyLog(logId, true, null);
             return true;
         }
-        if (result.amountCent() > 0 && result.amountCent() != order.amountCent()) {
+        if (result.amountCent() <= 0 || result.amountCent() != order.amountCent()) {
             log.warn("回调金额不一致，拒绝入账：{} 应付 {} 实付 {}", order.outTradeNo(), order.amountCent(), result.amountCent());
             updateNotifyLog(logId, false, "金额不一致");
             return false;
@@ -254,6 +261,25 @@ public class PaymentService {
         settle(order, result.channelTradeNo(), "NOTIFY");
         updateNotifyLog(logId, true, null);
         return true;
+    }
+
+    /**
+     * 开发环境沙箱支付：只允许当前租户自己的 MOCK 订单，金额以订单为准，不走公开回调。
+     */
+    @Transactional
+    public OrderView settleMockOrder(long tenantId, String outTradeNo) {
+        if (!properties.mockEnabled()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "沙箱支付未开启");
+        }
+        OrderRow order = requireOrder(tenantId, outTradeNo);
+        if (!"MOCK".equals(order.channel())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "该订单不是沙箱通道");
+        }
+        if (!"PENDING".equals(order.status())) {
+            return find(tenantId, outTradeNo).orElseThrow();
+        }
+        settle(order, "MOCK-" + outTradeNo, "MOCK");
+        return find(tenantId, outTradeNo).orElseThrow();
     }
 
     /** 平台运营线下核销：金额以订单为准，渠道单号记 {@code MANUAL-<订单号>}。 */

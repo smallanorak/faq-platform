@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { request } from '@/utils/request'
 
 interface Plan {
@@ -24,6 +24,8 @@ interface Subscription {
   startAt: string
   endAt: string
   autoRenew: boolean
+  cancelAtPeriodEnd: boolean
+  canceledAt?: string
 }
 interface CycleUsage {
   plan: Plan
@@ -37,6 +39,8 @@ interface Overview {
   usage?: CycleUsage
   balanceCent: number
   channels: string[]
+  mockEnabled: boolean
+  paymentEnv: string
 }
 interface Bill {
   id: number
@@ -78,11 +82,20 @@ const ledger = ref<Ledger[]>([])
 const tab = ref('plans')
 
 const rechargeVisible = ref(false)
-const rechargeForm = reactive({ amountYuan: 100, channel: 'MOCK' })
+const rechargeForm = reactive({ amountYuan: 100, channel: '' })
 const subscribeVisible = ref(false)
-const subscribeForm = reactive({ planCode: '', months: 1, channel: 'MOCK' })
+const subscribeForm = reactive({ planCode: '', months: 1, channel: '' })
 const order = ref<Order | null>(null)
 const orderVisible = ref(false)
+
+const channelOptions = computed(() => overview.value?.channels ?? [])
+const channelLabel = (channel: string) => {
+  if (channel === 'MOCK') return '沙箱支付（仅开发）'
+  if (channel === 'MANUAL') return '人工转账（对公）'
+  if (channel === 'WECHAT') return '微信支付'
+  if (channel === 'ALIPAY') return '支付宝'
+  return channel
+}
 
 const canAutoRenew = computed(() => {
   const subscription = overview.value?.subscription
@@ -101,6 +114,13 @@ async function load() {
   ])
   overview.value = o
   plans.value = p
+  const channels = o.channels ?? []
+  if (!channels.includes(rechargeForm.channel)) {
+    rechargeForm.channel = channels[0] ?? ''
+  }
+  if (!channels.includes(subscribeForm.channel)) {
+    subscribeForm.channel = channels[0] ?? ''
+  }
 }
 
 async function loadBills() {
@@ -123,6 +143,12 @@ interface BillPaymentResult {
 }
 
 async function payBill(row: Bill) {
+  const outstanding = Math.max(0, row.amountCent - (row.paidCent ?? 0))
+  await ElMessageBox.confirm(
+    `将从账户余额扣款 ${yuan(outstanding)}，确认支付账单 ${row.period}？`,
+    '确认支付',
+    { type: 'warning', confirmButtonText: '确认扣款', cancelButtonText: '取消' }
+  )
   const result = await request<BillPaymentResult>({
     url: `/billing/bills/${row.id}/pay`,
     method: 'post'
@@ -142,10 +168,28 @@ async function toggleAutoRenew(value: boolean | string | number) {
   await load()
 }
 
+async function toggleCancelAtPeriodEnd() {
+  const cancel = !(overview.value?.subscription?.cancelAtPeriodEnd ?? false)
+  if (cancel) {
+    await ElMessageBox.confirm(
+      '取消后当前周期仍可正常使用，到期不再续订并降为免费版。确认取消？',
+      '到期取消订阅',
+      { type: 'warning', confirmButtonText: '确认取消', cancelButtonText: '再想想' }
+    )
+  }
+  await request({ url: '/billing/subscription/cancel', method: 'put', data: { cancel } })
+  ElMessage.success(cancel ? '已设置到期取消' : '已恢复续订')
+  await load()
+}
+
 async function doRecharge() {
   const cent = Math.round(Number(rechargeForm.amountYuan) * 100)
   if (cent < 100) {
     ElMessage.warning('最低充值 ¥1.00')
+    return
+  }
+  if (!rechargeForm.channel) {
+    ElMessage.warning('请选择支付通道')
     return
   }
   order.value = await request<Order>({
@@ -159,7 +203,8 @@ async function doRecharge() {
 
 function openSubscribe(plan: Plan) {
   if (plan.billingMode === 'TRAFFIC') {
-    ElMessage.info('按量付费无需订阅，充余额即可按次计费')
+    ElMessage.info('按量付费按预存余额月结扣款，请先充值')
+    rechargeVisible.value = true
     return
   }
   subscribeForm.planCode = plan.code
@@ -167,6 +212,10 @@ function openSubscribe(plan: Plan) {
 }
 
 async function doSubscribe() {
+  if (!subscribeForm.channel) {
+    ElMessage.warning('请选择支付通道')
+    return
+  }
   order.value = await request<Order>({
     url: '/billing/subscribe',
     method: 'post',
@@ -227,7 +276,17 @@ onMounted(async () => {
             :model-value="overview?.subscription?.autoRenew ?? false"
             @change="toggleAutoRenew"
           />
-          <div class="sub">到期前按余额扣月费</div>
+          <div class="sub" v-if="overview?.subscription?.cancelAtPeriodEnd">
+            已设置到期取消
+            <el-link type="primary" :underline="false" @click="toggleCancelAtPeriodEnd">恢复</el-link>
+          </div>
+          <div class="sub" v-else>到期前按余额扣月费</div>
+          <el-link
+            v-if="!overview?.subscription?.cancelAtPeriodEnd"
+            type="danger"
+            :underline="false"
+            @click="toggleCancelAtPeriodEnd"
+          >到期取消</el-link>
         </div>
         <el-button type="primary" @click="rechargeVisible = true">充值</el-button>
       </div>
@@ -245,8 +304,12 @@ onMounted(async () => {
             <ul class="plan-list">
               <li v-if="plan.includedCalls">含 {{ plan.includedCalls.toLocaleString() }} 次请求</li>
               <li v-if="plan.includedTokens">含 {{ (plan.includedTokens / 1000).toLocaleString() }}k token</li>
-              <li v-if="plan.overageCallsCent">超出 {{ plan.overageCallsCent }} 分/千次</li>
-              <li v-if="plan.overageTokensCent">超出 {{ plan.overageTokensCent }} 分/千 token</li>
+              <li v-if="plan.overageCallsCent">
+                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ plan.overageCallsCent }} 分/千次
+              </li>
+              <li v-if="plan.overageTokensCent">
+                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ plan.overageTokensCent }} 分/千 token
+              </li>
               <li>QPS {{ plan.maxQps }} · FAQ 上限 {{ plan.maxFaq }}</li>
               <li>{{ plan.allowCustomModel ? '支持自有模型' : '仅平台模型' }}</li>
             </ul>
@@ -312,9 +375,8 @@ onMounted(async () => {
           <el-input-number v-model="rechargeForm.amountYuan" :min="1" :max="1000000" :step="100" style="width: 100%" />
         </el-form-item>
         <el-form-item label="支付通道">
-          <el-select v-model="rechargeForm.channel" style="width: 100%">
-            <el-option label="沙箱支付（演示）" value="MOCK" />
-            <el-option label="人工转账（对公）" value="MANUAL" />
+          <el-select v-model="rechargeForm.channel" style="width: 100%" placeholder="请选择支付通道">
+            <el-option v-for="channel in channelOptions" :key="channel" :label="channelLabel(channel)" :value="channel" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -331,9 +393,8 @@ onMounted(async () => {
           <el-input-number v-model="subscribeForm.months" :min="1" :max="36" style="width: 100%" />
         </el-form-item>
         <el-form-item label="支付通道">
-          <el-select v-model="subscribeForm.channel" style="width: 100%">
-            <el-option label="沙箱支付（演示）" value="MOCK" />
-            <el-option label="人工转账（对公）" value="MANUAL" />
+          <el-select v-model="subscribeForm.channel" style="width: 100%" placeholder="请选择支付通道">
+            <el-option v-for="channel in channelOptions" :key="channel" :label="channelLabel(channel)" :value="channel" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -361,7 +422,11 @@ onMounted(async () => {
       />
       <template #footer>
         <el-button @click="orderVisible = false">关闭</el-button>
-        <el-button v-if="order && order.status === 'PENDING' && order.channel === 'MOCK'" type="success" @click="simulatePay">
+        <el-button
+          v-if="order && order.status === 'PENDING' && order.channel === 'MOCK' && overview?.mockEnabled"
+          type="success"
+          @click="simulatePay"
+        >
           模拟支付成功
         </el-button>
         <el-button @click="syncOrder">刷新状态</el-button>

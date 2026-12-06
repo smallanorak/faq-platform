@@ -218,7 +218,8 @@ faq:
     order-ttl: ${FAQ_BILLING_ORDER_TTL:2h}
     # 沙箱收银台地址前缀；同源部署留空即可。生产必须把 mock-enabled 设为 false
     pay-base-url: ${FAQ_BILLING_PAY_BASE_URL:}
-    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:true}
+    # 沙箱通道默认关闭；仅 application-dev.yml 或显式环境变量可开启
+    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:false}
     # 月结账单生成任务：默认每月 1 日 02:00
     bill-job-enabled: ${FAQ_BILLING_BILL_JOB_ENABLED:true}
     # 额度闸门：套餐次数用尽且余额为 0 时，生成降级为兜底（FAQ 召回不受影响）

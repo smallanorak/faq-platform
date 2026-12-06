@@ -39,7 +39,8 @@ class QaControllerTest {
 
     private final InMemoryIdempotencyStore store = new InMemoryIdempotencyStore();
 
-    private final QaController controller = new QaController(pipeline, publisher, store, new ObjectMapper(), TTL, 2, 8);
+    private final QaController controller =
+            new QaController(pipeline, publisher, store, new ObjectMapper(), null, TTL, 2, 8);
 
     private MockHttpServletResponse response;
 

@@ -1,5 +1,7 @@
 package com.faqplatform.config;
 
+import com.faqplatform.account.config.ConsoleProperties;
+import com.faqplatform.billing.config.BillingProperties;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.PlatformProperties;
@@ -10,6 +12,7 @@ import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -33,16 +36,22 @@ public class SecurityBaselineCheck implements InitializingBean {
     private final AdminProperties adminProperties;
     private final PlatformProperties platformProperties;
     private final OpenApiProperties openApiProperties;
+    private final ObjectProvider<ConsoleProperties> consoleProperties;
+    private final ObjectProvider<BillingProperties> billingProperties;
 
     public SecurityBaselineCheck(
             Environment environment,
             AdminProperties adminProperties,
             PlatformProperties platformProperties,
-            OpenApiProperties openApiProperties) {
+            OpenApiProperties openApiProperties,
+            ObjectProvider<ConsoleProperties> consoleProperties,
+            ObjectProvider<BillingProperties> billingProperties) {
         this.environment = environment;
         this.adminProperties = adminProperties;
         this.platformProperties = platformProperties;
         this.openApiProperties = openApiProperties;
+        this.consoleProperties = consoleProperties;
+        this.billingProperties = billingProperties;
     }
 
     @Override
@@ -63,12 +72,34 @@ public class SecurityBaselineCheck implements InitializingBean {
                 weak.add("faq.openapi.apps[" + app.appId() + "].app-secret");
             }
         });
+        ConsoleProperties console = consoleProperties.getIfAvailable();
+        BillingProperties billing = billingProperties.getIfAvailable();
+        if (console != null) {
+            if (!StringUtils.hasText(console.phonePepper())
+                    || "faq-console-dev-pepper".equals(console.phonePepper().trim())) {
+                weak.add("faq.console.phone-pepper");
+            }
+            if (!StringUtils.hasText(console.secretKey())) {
+                weak.add("faq.console.secret-key");
+            }
+            if (!console.cookieSecure()) {
+                weak.add("faq.console.cookie-secure");
+            }
+        }
+        if (!StringUtils.hasText(environment.getProperty("faq.openapi.secret-key"))) {
+            weak.add("faq.openapi.secret-key");
+        }
+        if (billing != null && billing.mockEnabled()) {
+            weak.add("faq.billing.mock-enabled");
+        }
         if (weak.isEmpty()) {
             return;
         }
         if (isProduction()) {
-            throw new IllegalStateException("检测到默认凭据，拒绝在生产 profile 下启动：" + weak
-                    + "；请用 FAQ_ADMIN_TOKEN / FAQ_PLATFORM_TOKEN / FAQ_DEMO_APP_SECRET 覆盖");
+            throw new IllegalStateException(
+                    "检测到默认凭据或不安全开关，拒绝在生产 profile 下启动：" + weak
+                            + "；请用 FAQ_ADMIN_TOKEN / FAQ_PLATFORM_TOKEN / FAQ_DEMO_APP_SECRET / "
+                            + "FAQ_CONSOLE_PHONE_PEPPER / FAQ_CONSOLE_SECRET_KEY / FAQ_APP_SECRET_KEY 覆盖，并关闭 mock 与 insecure cookie");
         }
         log.warn("当前使用默认凭据（仅限本地开发）：{}；上线前必须通过环境变量覆盖", weak);
     }

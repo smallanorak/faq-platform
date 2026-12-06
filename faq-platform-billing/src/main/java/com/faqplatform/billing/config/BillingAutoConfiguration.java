@@ -9,6 +9,7 @@ import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
+import com.faqplatform.billing.service.BillingMeterService;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
@@ -24,6 +25,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -45,6 +47,12 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public BillingMeterService billingMeterService(JdbcTemplate jdbcTemplate, BillingService billingService) {
+        return new BillingMeterService(jdbcTemplate, billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public PlanAdminService planAdminService(JdbcTemplate jdbcTemplate) {
         return new PlanAdminService(jdbcTemplate);
     }
@@ -57,7 +65,8 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(name = "mockPaymentGateway")
-    @ConditionalOnProperty(prefix = "faq.billing", name = "mock-enabled", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "faq.billing", name = "mock-enabled", havingValue = "true")
+    @Profile("!prod")
     public PaymentGateway mockPaymentGateway(BillingProperties properties) {
         return new MockPaymentGateway(properties.payBaseUrl());
     }
@@ -74,13 +83,13 @@ public class BillingAutoConfiguration {
             JdbcTemplate jdbcTemplate,
             @Value("${faq.openapi.secret-key:}") String secretKey,
             @Value("${faq.openapi.secret-key-previous:}") String previousKey,
-            @Value("${faq.billing.payment-env:SANDBOX}") String env) {
+            BillingProperties properties) {
         SecretCipher cipher = SecretCipher.fromHex(secretKey)
                 .map(current -> SecretCipher.fromHex(previousKey)
                         .map(current::withPrevious)
                         .orElse(current))
                 .orElse(null);
-        return new PaymentChannelConfigService(jdbcTemplate, cipher, env);
+        return new PaymentChannelConfigService(jdbcTemplate, cipher, properties.paymentEnv());
     }
 
     /** 微信/支付宝按行配置自检：没有启用行时 available=false，不出现在门户可选通道里。 */

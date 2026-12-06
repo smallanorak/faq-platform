@@ -111,7 +111,7 @@ class ConsoleAuthFilterTest {
     }
 
     @Test
-    @DisplayName("CSRF：写请求头与 Cookie 一致才通过，不一致拒绝，缺 Cookie 放行")
+    @DisplayName("CSRF：写请求头与 Cookie 一致才通过，不一致或缺 Cookie 都拒绝")
     void csrfDoubleSubmit() throws Exception {
         MockHttpServletRequest ok = request("POST", "/api/v1/console/auth/password");
         ok.setCookies(sessionCookie(), new jakarta.servlet.http.Cookie("faq_console_csrf", "csrf-1"));
@@ -130,9 +130,12 @@ class ConsoleAuthFilterTest {
 
         MockHttpServletRequest lenient = request("POST", "/api/v1/console/auth/password");
         lenient.setCookies(sessionCookie());
+        MockHttpServletResponse lenientResponse = new MockHttpServletResponse();
         MockFilterChain lenientChain = new MockFilterChain();
-        filter(enabled, null).doFilter(lenient, new MockHttpServletResponse(), lenientChain);
-        assertThat(lenientChain.getRequest()).isNotNull();
+        filter(enabled, null).doFilter(lenient, lenientResponse, lenientChain);
+        assertThat(lenientChain.getRequest()).isNull();
+        assertThat(lenientResponse.getStatus()).isEqualTo(403);
+        assertThat(lenientResponse.getContentAsString()).contains("CSRF");
     }
 
     @Test

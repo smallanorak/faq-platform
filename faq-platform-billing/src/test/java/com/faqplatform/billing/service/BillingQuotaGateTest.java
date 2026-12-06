@@ -40,7 +40,7 @@ class BillingQuotaGateTest {
     @Test
     void allowsTrafficWhenBalancePositive() {
         when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("PAYG", "TRAFFIC", 0), 10));
-        when(billing.balance(TENANT)).thenReturn(150L);
+        when(billing.availableCent(TENANT)).thenReturn(150L);
 
         assertThat(gate.allowGeneration(TENANT)).isTrue();
     }
@@ -64,7 +64,7 @@ class BillingQuotaGateTest {
     @Test
     void allowsTimeOverageWhenBalanceCanCover() {
         when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("BASIC", "TIME", 20_000), 25_000));
-        when(billing.balance(TENANT)).thenReturn(9900L);
+        when(billing.availableCent(TENANT)).thenReturn(9900L);
 
         assertThat(gate.allowGeneration(TENANT)).isTrue();
     }
@@ -72,7 +72,7 @@ class BillingQuotaGateTest {
     @Test
     void deniesFreePlanOverageEvenWithBalance() {
         when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100), 100));
-        when(billing.balance(TENANT)).thenReturn(9900L);
+        when(billing.availableCent(TENANT)).thenReturn(9900L);
 
         assertThat(gate.allowGeneration(TENANT)).isFalse();
     }
@@ -87,7 +87,7 @@ class BillingQuotaGateTest {
     @Test
     void deniesFreePlanWhenTokensExceededEvenCallsRemain() {
         when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 200_000));
-        when(billing.balance(TENANT)).thenReturn(9900L);
+        when(billing.availableCent(TENANT)).thenReturn(9900L);
 
         assertThat(gate.allowGeneration(TENANT)).isFalse();
     }

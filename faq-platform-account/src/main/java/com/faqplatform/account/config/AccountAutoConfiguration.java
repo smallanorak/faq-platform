@@ -101,7 +101,15 @@ public class AccountAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    public PhoneCodec phoneCodec(ConsoleProperties properties) {
+    public PhoneCodec phoneCodec(ConsoleProperties properties, Environment environment) {
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        if (prod
+                && (properties.phonePepper() == null || properties.phonePepper().isBlank())) {
+            throw new IllegalStateException("生产环境必须配置 faq.console.phone-pepper，拒绝使用开发默认 pepper");
+        }
+        if (prod && (properties.secretKey() == null || properties.secretKey().isBlank())) {
+            throw new IllegalStateException("生产环境必须配置 faq.console.secret-key，手机号密文不能降级为仅掩码");
+        }
         SecretCipher cipher = SecretCipher.fromHex(properties.secretKey()).orElse(null);
         return new PhoneCodec(properties.phonePepper(), cipher);
     }

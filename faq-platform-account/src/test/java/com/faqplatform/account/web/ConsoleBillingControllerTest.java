@@ -12,6 +12,8 @@ import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +41,12 @@ class ConsoleBillingControllerTest {
     @BeforeEach
     void setUp() {
         BillingProperties properties = new BillingProperties(
-                true, Duration.ofHours(2), "", true, new BillingProperties.Manual("示例银行", "示例公司", "123", "附言"));
+                true,
+                Duration.ofHours(2),
+                "",
+                true,
+                "SANDBOX",
+                new BillingProperties.Manual("示例银行", "示例公司", "123", "附言"));
         mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleBillingController(billing, payment, properties))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(new LocalValidatorFactoryBean())
@@ -67,13 +74,22 @@ class ConsoleBillingControllerTest {
     }
 
     @Test
-    @DisplayName("充值：默认走沙箱，金额单位是分")
-    void rechargeDefaultsToMock() throws Exception {
+    @DisplayName("充值：必须显式传支付通道，不再默认沙箱")
+    void rechargeRequiresExplicitChannel() throws Exception {
+        mockMvc.perform(post("/api/v1/console/billing/recharge")
+                        .contentType("application/json")
+                        .content("{\"amountCent\":10000}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    @DisplayName("充值：显式传 MOCK 时金额单位是分")
+    void rechargeWithExplicitMock() throws Exception {
         when(payment.createRecharge(11L, 10000L, "MOCK")).thenReturn(order("P1", "PENDING"));
 
         mockMvc.perform(post("/api/v1/console/billing/recharge")
                         .contentType("application/json")
-                        .content("{\"amountCent\":10000}"))
+                        .content("{\"amountCent\":10000,\"channel\":\"MOCK\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.outTradeNo").value("P1"));
     }
@@ -98,7 +114,7 @@ class ConsoleBillingControllerTest {
     @Test
     @DisplayName("沙箱支付：只允许 MOCK 订单")
     void mockPayRejectsNonMockOrder() throws Exception {
-        when(payment.find(11L, "P1")).thenReturn(Optional.of(order("P1", "PENDING")));
+        when(payment.settleMockOrder(11L, "P1")).thenThrow(new BizException(ErrorCode.PARAM_INVALID, "该订单不是沙箱通道"));
 
         mockMvc.perform(post("/api/v1/console/billing/orders/P1/mock-pay")).andExpect(status().isBadRequest());
     }

@@ -36,8 +36,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 请求头里的 X-Tenant-Id 一律忽略，杜绝越权切换租户。</p>
  *
  * <p>CSRF：采用双提交。登录时同时下发会话 Cookie（HttpOnly）与 CSRF Cookie（可读），
- * 写请求要求 {@code X-CSRF-Token} 与 Cookie 一致。Cookie 缺失时只告警不拦截——SameSite=Lax
- * 已经挡住跨站携带 Cookie 的写请求，严格模式留到前端联调后打开。</p>
+ * 写请求要求 {@code X-CSRF-Token} 与 Cookie 一致；任一缺失直接拒绝，避免前端漏带时静默放行。</p>
  */
 public class ConsoleAuthFilter extends OncePerRequestFilter {
 
@@ -116,7 +115,7 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
     }
 
     /**
-     * @return true 表示通过。只对写方法校验；Cookie 缺失时放行并告警（见类注释）。
+     * @return true 表示通过。只对写方法校验；Cookie 或 Header 缺失一律拒绝，避免浏览器端 CSRF 双提交失效时静默放行。
      */
     private boolean checkCsrf(HttpServletRequest request, HttpServletResponse response) {
         if ("GET".equalsIgnoreCase(request.getMethod())
@@ -126,9 +125,9 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
         }
         String cookieToken = readCookie(request, properties.csrfCookieName());
         String headerToken = request.getHeader("X-CSRF-Token");
-        if (!StringUtils.hasText(cookieToken)) {
-            log.warn("写请求缺少 CSRF Cookie：{} {}", request.getMethod(), request.getRequestURI());
-            return true;
+        if (!StringUtils.hasText(cookieToken) || !StringUtils.hasText(headerToken)) {
+            log.warn("写请求缺少 CSRF Cookie/Header：{} {}", request.getMethod(), request.getRequestURI());
+            return false;
         }
         return cookieToken.equals(headerToken);
     }

@@ -57,6 +57,8 @@ public class ConsoleBillingController {
                 billingService.cycleUsage(tenantId),
                 billingService.balance(tenantId),
                 paymentService.channels(),
+                properties.mockEnabled(),
+                properties.paymentEnv(),
                 properties.manual()));
     }
 
@@ -89,6 +91,13 @@ public class ConsoleBillingController {
     @PutMapping("/subscription/auto-renew")
     public ApiResponse<Void> autoRenew(@Valid @RequestBody AutoRenewRequest request) {
         billingService.setAutoRenew(ConsolePrincipal.tenantId(), request.enabled());
+        return ApiResponse.ok(null);
+    }
+
+    @Operation(summary = "到期取消/恢复订阅", description = "只标记到期不续订，当前周期继续可用；到期后由任务降档到 FREE")
+    @PutMapping("/subscription/cancel")
+    public ApiResponse<Void> cancelSubscription(@Valid @RequestBody CancelRequest request) {
+        billingService.setCancelAtPeriodEnd(ConsolePrincipal.tenantId(), request.cancel());
         return ApiResponse.ok(null);
     }
 
@@ -130,38 +139,17 @@ public class ConsoleBillingController {
     @Operation(summary = "沙箱模拟支付", description = "仅 MOCK 通道可用，等价于渠道回调；生产环境关闭沙箱通道后自动 404")
     @PostMapping("/orders/{outTradeNo}/mock-pay")
     public ApiResponse<PaymentService.OrderView> mockPay(@PathVariable String outTradeNo) {
-        if (!properties.mockEnabled()) {
-            throw new BizException(ErrorCode.NOT_FOUND, "沙箱支付未开启");
-        }
-        PaymentService.OrderView order = paymentService
-                .find(ConsolePrincipal.tenantId(), outTradeNo)
-                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
-        if (!"MOCK".equals(order.channel())) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "该订单不是沙箱通道");
-        }
-        paymentService.notify(
-                "MOCK",
-                java.util.Map.of(),
-                "{\"outTradeNo\":\"" + outTradeNo + "\",\"amountCent\":" + order.amountCent() + ",\"paid\":true}");
-        return ApiResponse.ok(
-                paymentService.find(ConsolePrincipal.tenantId(), outTradeNo).orElseThrow());
+        return ApiResponse.ok(paymentService.settleMockOrder(ConsolePrincipal.tenantId(), outTradeNo));
     }
 
     /**
      * @param amountCent 充值金额（分），100 ~ 100000000
-     * @param channel    MANUAL/MOCK；不传时优先沙箱，其次人工
+     * @param channel    MANUAL/WECHAT/ALIPAY；开发环境可显式传 MOCK
      */
     public record RechargeRequest(
             @Min(value = 100, message = "充值金额至少 1 元") @Max(value = 100_000_000, message = "单笔充值不超过 100 万元")
                     long amountCent,
-            String channel) {
-
-        public RechargeRequest {
-            if (channel == null || channel.isBlank()) {
-                channel = "MOCK";
-            }
-        }
-    }
+            @NotBlank(message = "支付通道不能为空") String channel) {}
 
     /**
      * @param months 购买月数，1 ~ 36
@@ -169,19 +157,14 @@ public class ConsoleBillingController {
     public record SubscribeRequest(
             @NotBlank(message = "planCode 不能为空") String planCode,
             @Min(value = 1, message = "至少购买 1 个月") @Max(value = 36, message = "单次最多购买 36 个月") int months,
-            String channel) {
-
-        public SubscribeRequest {
-            if (channel == null || channel.isBlank()) {
-                channel = "MOCK";
-            }
-        }
-    }
+            @NotBlank(message = "支付通道不能为空") String channel) {}
 
     /**
      * @param enabled true 开启自动续订，false 关闭
      */
     public record AutoRenewRequest(boolean enabled) {}
+
+    public record CancelRequest(boolean cancel) {}
 
     public record OverviewView(
             List<BillingService.PlanView> plans,
@@ -189,5 +172,7 @@ public class ConsoleBillingController {
             BillingService.CycleUsage usage,
             long balanceCent,
             List<String> channels,
+            boolean mockEnabled,
+            String paymentEnv,
             BillingProperties.Manual manual) {}
 }

@@ -45,6 +45,7 @@ class PaymentServiceTest {
                 Duration.ofHours(2),
                 "https://console.example.com",
                 true,
+                "SANDBOX",
                 new BillingProperties.Manual("示例银行", "示例公司", "1234", "附言填订单号"));
         List<PaymentGateway> gateways =
                 List.of(new ManualPaymentGateway(), new MockPaymentGateway("https://console.example.com"));
@@ -52,14 +53,13 @@ class PaymentServiceTest {
     }
 
     @Test
-    void rechargeNotifyCreditsOnce() {
+    void rechargeMockSettlesOnce() {
         PaymentService.OrderView order = payment.createRecharge(1L, 10000L, "MOCK");
         assertThat(order.status()).isEqualTo("PENDING");
         assertThat(order.payUrl()).contains(order.outTradeNo());
 
-        String body = "{\"outTradeNo\":\"" + order.outTradeNo() + "\",\"amountCent\":10000,\"paid\":true}";
-        assertThat(payment.notify("MOCK", Map.of(), body)).isTrue();
-        assertThat(payment.notify("MOCK", Map.of(), body)).isTrue();
+        assertThat(payment.settleMockOrder(1L, order.outTradeNo()).status()).isEqualTo("PAID");
+        assertThat(payment.settleMockOrder(1L, order.outTradeNo()).status()).isEqualTo("PAID");
 
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM ledger_entry WHERE tenant_id = 1", Integer.class))
                 .isEqualTo(1);
@@ -69,12 +69,44 @@ class PaymentServiceTest {
     }
 
     @Test
-    void notifyRejectsAmountMismatch() {
+    void notifyRejectsPublicMockCallback() {
         PaymentService.OrderView order = payment.createRecharge(1L, 10000L, "MOCK");
-        String body = "{\"outTradeNo\":\"" + order.outTradeNo() + "\",\"amountCent\":1,\"paid\":true}";
+        String body = "{\"outTradeNo\":\"" + order.outTradeNo() + "\",\"amountCent\":10000,\"paid\":true}";
 
         assertThat(payment.notify("MOCK", Map.of(), body)).isFalse();
         assertThat(payment.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("PENDING");
+    }
+
+    @Test
+    void notifyRejectsAmountMismatch() {
+        String[] outTradeNo = new String[1];
+        PaymentGateway stub = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "STUB";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                outTradeNo[0] = request.outTradeNo();
+                return new CreateResult("https://pay.example.com/" + request.outTradeNo(), "STUB-1");
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("PENDING", null, 0L, "pending");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(true, true, outTradeNo[0], "STUB-1", 1L, "ok");
+            }
+        };
+        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService.OrderView order = withStub.createRecharge(1L, 10000L, "STUB");
+
+        assertThat(withStub.notify("STUB", Map.of(), "{}")).isFalse();
+        assertThat(withStub.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("PENDING");
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM ledger_entry", Integer.class))
                 .isZero();
     }
@@ -84,8 +116,7 @@ class PaymentServiceTest {
         PaymentService.OrderView order = payment.createSubscribe(1L, "BASIC", 1, "MOCK");
         assertThat(order.amountCent()).isEqualTo(9900L);
 
-        String body = "{\"outTradeNo\":\"" + order.outTradeNo() + "\",\"amountCent\":9900,\"paid\":true}";
-        assertThat(payment.notify("MOCK", Map.of(), body)).isTrue();
+        assertThat(payment.settleMockOrder(1L, order.outTradeNo()).status()).isEqualTo("PAID");
 
         assertThat(jdbc.queryForObject(
                         "SELECT plan_code FROM subscription WHERE tenant_id = 1 AND status = 'ACTIVE'", String.class))
@@ -190,8 +221,8 @@ class PaymentServiceTest {
                         + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
                         + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
         jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
-                + "plan_code VARCHAR(32), status VARCHAR(16), start_at TIMESTAMP, end_at TIMESTAMP NULL, "
-                + "auto_renew BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "plan_code VARCHAR(32), status VARCHAR(16), active_flag TINYINT NULL, start_at TIMESTAMP, end_at TIMESTAMP NULL, "
+                + "auto_renew BOOLEAN DEFAULT FALSE, cancel_at_period_end BOOLEAN DEFAULT FALSE, canceled_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, deleted TINYINT DEFAULT 0)");
         jdbc.execute(
                 "CREATE TABLE ledger_entry (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, type VARCHAR(16), "

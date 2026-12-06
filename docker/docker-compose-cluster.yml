@@ -49,6 +49,8 @@ services:
         condition: service_healthy
     environment: &app-env
       TZ: Asia/Shanghai
+      # 集群示例默认按生产 profile 启动：默认凭据、沙箱支付、mock 短信都会在启动期被拒绝
+      SPRING_PROFILES_ACTIVE: prod
       FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       FAQ_DB_USER: faq
       FAQ_DB_PASSWORD: faq123456
@@ -60,14 +62,20 @@ services:
       FAQ_REDIS_HEALTH: "true"
       # 停用租户在多实例下的生效延迟
       FAQ_TENANT_CACHE_TTL: 5s
-      FAQ_ADMIN_TOKEN: local-admin-token
-      FAQ_DEMO_APP_SECRET: demo-secret-please-change
+      # 以下密钥必须由 .env 或部署平台注入，不提供仓库默认值
+      FAQ_ADMIN_TOKEN: ${FAQ_ADMIN_TOKEN:?FAQ_ADMIN_TOKEN is required}
+      FAQ_PLATFORM_TOKEN: ${FAQ_PLATFORM_TOKEN:?FAQ_PLATFORM_TOKEN is required}
+      FAQ_DEMO_APP_SECRET: ${FAQ_DEMO_APP_SECRET:?FAQ_DEMO_APP_SECRET is required}
+      FAQ_CONSOLE_PHONE_PEPPER: ${FAQ_CONSOLE_PHONE_PEPPER:?FAQ_CONSOLE_PHONE_PEPPER is required}
+      FAQ_CONSOLE_SECRET_KEY: ${FAQ_CONSOLE_SECRET_KEY:?FAQ_CONSOLE_SECRET_KEY is required}
       # 凭据加密主密钥（64 位 hex）：配置后平台端才能签发/轮换接入凭据；留空则只能用配置文件凭据
-      FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
+      FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:?FAQ_APP_SECRET_KEY is required}
+      FAQ_BILLING_MOCK_ENABLED: "false"
+      FAQ_CONSOLE_COOKIE_SECURE: "true"
       # 凭据缓存：轮换/停用的生效延迟，多实例下调小
       FAQ_APP_CREDENTIAL_CACHE_TTL: 5s
       # 管理台页面开关：生产默认关闭时对外不可见
-      FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-true}
+      FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-false}
       # 节点号 1（app2 覆盖为 2）；不配置时回退为「主机名-PID」，节点号不可预测
       FAQ_INSTANCE_ID: "1"
     expose:

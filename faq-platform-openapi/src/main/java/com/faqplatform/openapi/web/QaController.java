@@ -1,5 +1,6 @@
 package com.faqplatform.openapi.web;
 
+import com.faqplatform.core.billing.UsageMeterPort;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.context.TraceIds;
@@ -36,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
@@ -73,6 +75,9 @@ public class QaController {
     private final ApplicationEventPublisher eventPublisher;
     private final IdempotencyStore idempotencyStore;
     private final ObjectMapper objectMapper;
+    /** 计费计量端口；未启用计费模块时为 null，问答保持可用。 */
+    private final UsageMeterPort usageMeter;
+
     private final Duration idempotencyTtl;
     /** 流式生成专用线程池：不能用请求线程，否则 SseEmitter 返回后无法继续写。 */
     private final ExecutorService streamExecutor;
@@ -82,6 +87,7 @@ public class QaController {
             ApplicationEventPublisher eventPublisher,
             IdempotencyStore idempotencyStore,
             ObjectMapper objectMapper,
+            ObjectProvider<UsageMeterPort> usageMeterProvider,
             @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
             @Value("${faq.openapi.stream-threads:4}") int streamThreads,
             @Value("${faq.openapi.stream-queue:64}") int streamQueue) {
@@ -89,6 +95,7 @@ public class QaController {
         this.eventPublisher = eventPublisher;
         this.idempotencyStore = idempotencyStore;
         this.objectMapper = objectMapper;
+        this.usageMeter = usageMeterProvider == null ? null : usageMeterProvider.getIfAvailable();
         this.idempotencyTtl = idempotencyTtl;
         AtomicInteger seq = new AtomicInteger();
         // 有界队列 + 拒绝策略：模型变慢时排队会无限增长，最终先到的请求在 60s 超时后拿到空响应。
@@ -199,6 +206,11 @@ public class QaController {
                 TraceIds.put(traceId);
                 StringBuilder emitted = new StringBuilder();
                 try {
+                    if (!reserveUsage(info)) {
+                        send(emitter, closed, "error", Map.of("message", "可用额度不足，请充值后重试"));
+                        emitter.complete();
+                        return;
+                    }
                     send(emitter, closed, "start", Map.of("traceId", info.traceId()));
                     AnswerResult result = pipeline.streamAnswer(
                             new AskCommand(
@@ -216,6 +228,7 @@ public class QaController {
                         // 命中 FAQ 或走兜底：没有增量，整段补发一次
                         send(emitter, closed, "delta", Map.of("text", result.answer()));
                     }
+                    recordUsage(info, result);
                     send(emitter, closed, "done", result);
                     eventPublisher.publishEvent(
                             new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
@@ -311,6 +324,9 @@ public class QaController {
     }
 
     private AnswerResult answer(TenantInfo info, AskRequest request) {
+        if (!reserveUsage(info)) {
+            throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "可用额度不足，请充值后重试");
+        }
         AnswerResult result = pipeline.answer(new AskCommand(
                 info.tenantId(),
                 info.appId(),
@@ -318,9 +334,54 @@ public class QaController {
                 request.topK(),
                 request.sessionId(),
                 info.traceId()));
+        recordUsage(info, result);
         eventPublisher.publishEvent(
                 new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
         return result;
+    }
+
+    /**
+     * 生成前预授权。返回 false 表示可用额度不足；基础设施异常向上抛出，不静默放行。
+     */
+    private boolean reserveUsage(TenantInfo info) {
+        if (usageMeter == null) {
+            return true;
+        }
+        try {
+            return usageMeter.tryReserve(info.tenantId(), info.traceId());
+        } catch (RuntimeException ex) {
+            log.error("[tenant={}][trace={}] 计费预授权失败", info.tenantId(), info.traceId(), ex);
+            throw new BizException(ErrorCode.SYSTEM_ERROR, "计费预授权暂不可用，请稍后重试");
+        }
+    }
+
+    /**
+     * 返回答案前同步记账。失败向上抛出，调用方收到错误而不是“答了但没计费”。
+     * 幂等回放不再重复记账；同一 trace 重复写由唯一键兜底。
+     */
+    private void recordUsage(TenantInfo info, AnswerResult result) {
+        if (usageMeter == null) {
+            return;
+        }
+        long calls = result.source() == AnswerResult.Source.REJECTED ? 0 : 1;
+        long promptTokens = result.usage() == null || result.usage().promptTokens() == null
+                ? 0
+                : result.usage().promptTokens();
+        long completionTokens = result.usage() == null || result.usage().completionTokens() == null
+                ? 0
+                : result.usage().completionTokens();
+        try {
+            usageMeter.record(new UsageMeterPort.UsageEvent(
+                    info.tenantId(),
+                    info.traceId(),
+                    calls,
+                    promptTokens,
+                    completionTokens,
+                    result.source() == null ? "UNKNOWN" : result.source().name()));
+        } catch (RuntimeException ex) {
+            log.error("[tenant={}][trace={}] 计费计量写入失败，拒绝返回未计费答案", info.tenantId(), info.traceId(), ex);
+            throw new BizException(ErrorCode.BIL_METER_UNAVAILABLE, "计费计量暂不可用，请稍后重试");
+        }
     }
 
     /** 幂等键按「应用 + 端点」隔离：同一串 key 在两个应用、或 ask 与 feedback 之间互不影响。 */

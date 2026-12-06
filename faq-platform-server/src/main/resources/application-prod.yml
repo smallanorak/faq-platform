@@ -1,6 +1,9 @@
 # 生产 profile：收紧默认值，避免演示开关被带进生产。
 # 启动时请显式指定 --spring.profiles.active=prod（或 SPRING_PROFILES_ACTIVE=prod）。
 faq:
+  # 生产关闭管理台页面与 OpenAPI 文档，只保留 API
+  admin-ui:
+    enabled: false
   console:
     sms:
       # 生产必须走真实网关；AccountAutoConfiguration 也会在 prod 下拒绝 mock
@@ -10,3 +13,9 @@ faq:
     cookie-secure: true
   billing:
     mock-enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false
