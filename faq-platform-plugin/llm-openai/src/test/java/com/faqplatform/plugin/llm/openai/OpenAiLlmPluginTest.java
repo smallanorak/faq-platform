@@ -9,6 +9,7 @@ import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.LlmCompletion;
 import com.faqplatform.core.model.LlmRequest;
 import com.faqplatform.core.model.LlmTurn;
+import com.faqplatform.core.spi.TenantLlmConfigStore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sun.net.httpserver.HttpServer;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 
 /**
  * 生成插件：SSE 增量解析、提示词构造、非 200 降级。
@@ -116,6 +118,35 @@ class OpenAiLlmPluginTest {
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
         assertTrue(ex.getMessage().contains("401"));
+    }
+
+    @Test
+    void tenantOverrideRedirectsModelAndKey() throws Exception {
+        List<String> seenAuth = new ArrayList<>();
+        List<String> seenBody = new ArrayList<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            seenAuth.add(exchange.getRequestHeaders().getFirst("Authorization"));
+            seenBody.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] body = "data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        TenantLlmConfigStore store = tenantId -> tenantId != null && tenantId == 9L
+                ? java.util.Optional.of(new TenantLlmConfigStore.LlmOverride(baseUrl(), "tenant-model", "tenant-key"))
+                : java.util.Optional.empty();
+        ObjectProvider<TenantLlmConfigStore> provider = org.mockito.Mockito.mock(ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(store);
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(properties("http://127.0.0.1:1/v1"), provider);
+
+        plugin.generate(new LlmRequest(null, 9L, "如何退款", List.of(), List.of(), 64));
+
+        assertEquals("Bearer tenant-key", seenAuth.get(0));
+        assertTrue(seenBody.get(0).contains("\"model\":\"tenant-model\""));
     }
 
     private OpenAiLlmPlugin pluginWith(String sse) throws Exception {

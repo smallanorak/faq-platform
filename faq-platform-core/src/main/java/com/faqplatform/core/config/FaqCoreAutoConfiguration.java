@@ -8,6 +8,7 @@ import com.faqplatform.core.spi.FaqPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.spi.TokenQuotaGuard;
+import com.faqplatform.core.tenant.GenerationGate;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import com.faqplatform.core.web.TraceIdFilter;
 import jakarta.servlet.Filter;
@@ -43,7 +44,8 @@ public class FaqCoreAutoConfiguration {
             ObjectProvider<FallbackPhraseResolver> fallbackPhraseResolver,
             ObjectProvider<SessionTurnStore> sessionTurnStore,
             ObjectProvider<SystemPromptStore> systemPromptStore,
-            ObjectProvider<TokenQuotaGuard> tokenQuotaGuard) {
+            ObjectProvider<TokenQuotaGuard> tokenQuotaGuard,
+            ObjectProvider<GenerationGate> generationGate) {
         // 没有业务模块提供实现时 getIfAvailable 返回 null：编排器回落全局兜底话术，按单轮处理
         return new AnswerPipeline(
                 pluginRegistry,
@@ -51,7 +53,8 @@ public class FaqCoreAutoConfiguration {
                 fallbackPhraseResolver.getIfAvailable(),
                 sessionTurnStore.getIfAvailable(),
                 systemPromptStore.getIfAvailable(),
-                tokenQuotaGuard.getIfAvailable());
+                tokenQuotaGuard.getIfAvailable(),
+                generationGate.getIfAvailable());
     }
 
     @Bean

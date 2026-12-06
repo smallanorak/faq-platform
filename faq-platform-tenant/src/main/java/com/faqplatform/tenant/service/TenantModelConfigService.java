@@ -1,0 +1,385 @@
+package com.faqplatform.tenant.service;
+
+import com.faqplatform.core.crypto.SecretCipher;
+import com.faqplatform.core.event.FaqAuditEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.spi.TenantLlmConfigStore;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 租户模型配置：平台默认 / 自有 OpenAI 兼容模型。
+ *
+ * <p>一个租户只保留一条有效配置（表允许历史多行，这里按「一行有效 + 软删」处理）。
+ * Key 用 {@link SecretCipher} 加密入库，接口只回掩码；生成插件按租户读覆盖项，
+ * 读不到就继续走平台配置，所以配置异常不会把生成打挂。</p>
+ */
+public class TenantModelConfigService implements TenantLlmConfigStore {
+
+    private static final Logger log = LoggerFactory.getLogger(TenantModelConfigService.class);
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private static final String SOURCE_PLATFORM = "PLATFORM";
+
+    private static final String SOURCE_CUSTOM = "CUSTOM";
+
+    private final JdbcTemplate jdbc;
+
+    private final SecretCipher cipher;
+
+    private final ApplicationEventPublisher events;
+
+    private final Duration cacheTtl;
+
+    private final Duration probeTimeout;
+
+    private final HttpClient httpClient;
+
+    private final Map<Long, CachedOverride> overrides = new ConcurrentHashMap<>();
+
+    public TenantModelConfigService(
+            JdbcTemplate jdbc,
+            SecretCipher cipher,
+            ApplicationEventPublisher events,
+            Duration cacheTtl,
+            Duration probeTimeout) {
+        this.jdbc = jdbc;
+        this.cipher = cipher;
+        this.events = events;
+        this.cacheTtl = cacheTtl;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(probeTimeout)
+                .followRedirects(HttpClient.Redirect.NORMAL)
+                .build();
+        this.probeTimeout = probeTimeout;
+    }
+
+    /** 门户查询：没有有效配置时返回 PLATFORM 视图。 */
+    public ModelView current(long tenantId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, source, provider, base_url, model, api_key_enc, enabled, last_check_at, "
+                        + "last_check_ok, last_check_msg FROM tenant_model_config "
+                        + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 1",
+                tenantId);
+        if (rows.isEmpty()) {
+            return ModelView.platform();
+        }
+        Map<String, Object> row = rows.get(0);
+        return new ModelView(
+                toLong(row.get("id")),
+                String.valueOf(row.get("source")),
+                row.get("provider") == null ? "OPENAI_COMPAT" : String.valueOf(row.get("provider")),
+                row.get("base_url") == null ? "" : String.valueOf(row.get("base_url")),
+                row.get("model") == null ? "" : String.valueOf(row.get("model")),
+                mask(row.get("api_key_enc")),
+                toBoolean(row.get("enabled")),
+                toInstant(row.get("last_check_at")),
+                row.get("last_check_ok") == null ? null : toBoolean(row.get("last_check_ok")),
+                row.get("last_check_msg") == null ? null : String.valueOf(row.get("last_check_msg")));
+    }
+
+    /** 保存配置：PLATFORM 只清掉自有配置；CUSTOM 校验套餐开关与必填项。 */
+    public ModelView save(long tenantId, SaveCommand command, Long operatorId) {
+        String source = command.source() == null
+                ? SOURCE_PLATFORM
+                : command.source().trim().toUpperCase();
+        if (SOURCE_PLATFORM.equals(source)) {
+            jdbc.update("UPDATE tenant_model_config SET deleted = 1 WHERE tenant_id = ? AND deleted = 0", tenantId);
+            invalidate(tenantId);
+            publish("MODEL_CONFIG_RESET", tenantId, "source=PLATFORM", operatorId);
+            return ModelView.platform();
+        }
+        if (!SOURCE_CUSTOM.equals(source)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "source 只能是 PLATFORM 或 CUSTOM");
+        }
+        requireCustomModelAllowed(tenantId);
+        String baseUrl = trimToNull(command.baseUrl());
+        String model = trimToNull(command.model());
+        if (baseUrl == null || model == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "自有模型必须填 baseUrl 与 model");
+        }
+        if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "baseUrl 必须以 http:// 或 https:// 开头");
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, api_key_enc FROM tenant_model_config WHERE tenant_id = ? AND deleted = 0 "
+                        + "ORDER BY id LIMIT 1",
+                tenantId);
+        String encrypted;
+        Long id = rows.isEmpty() ? null : toLong(rows.get(0).get("id"));
+        if (trimToNull(command.apiKey()) != null) {
+            encrypted = requireCipher().encrypt(command.apiKey().trim());
+        } else if (!rows.isEmpty() && rows.get(0).get("api_key_enc") != null) {
+            encrypted = String.valueOf(rows.get(0).get("api_key_enc"));
+        } else {
+            throw new BizException(ErrorCode.PARAM_INVALID, "自有模型必须填 API Key");
+        }
+        String provider = command.provider() == null || command.provider().isBlank()
+                ? "OPENAI_COMPAT"
+                : command.provider().trim().toUpperCase();
+        if (id == null) {
+            jdbc.update(
+                    "INSERT INTO tenant_model_config (tenant_id, source, provider, base_url, model, "
+                            + "api_key_enc, is_default, enabled, created_by, updated_by) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)",
+                    tenantId,
+                    SOURCE_CUSTOM,
+                    provider,
+                    baseUrl,
+                    model,
+                    encrypted,
+                    operatorId,
+                    operatorId);
+        } else {
+            jdbc.update(
+                    "UPDATE tenant_model_config SET source = ?, provider = ?, base_url = ?, model = ?, "
+                            + "api_key_enc = ?, enabled = 1, updated_by = ? WHERE id = ? AND tenant_id = ?",
+                    SOURCE_CUSTOM,
+                    provider,
+                    baseUrl,
+                    model,
+                    encrypted,
+                    operatorId,
+                    id,
+                    tenantId);
+        }
+        invalidate(tenantId);
+        publish("MODEL_CONFIG_SAVE", tenantId, "source=CUSTOM, model=" + model, operatorId);
+        return current(tenantId);
+    }
+
+    /** 连通性探测：发一条最小请求，失败只记录状态，不阻断保存。 */
+    public ProbeResult probe(long tenantId, SaveCommand command) {
+        String baseUrl = trimToNull(command.baseUrl());
+        String model = trimToNull(command.model());
+        if (baseUrl == null || model == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "探测前必须填 baseUrl 与 model");
+        }
+        String apiKey = trimToNull(command.apiKey());
+        if (apiKey == null) {
+            apiKey = storedKey(tenantId).orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "探测前必须填 API Key"));
+        }
+        long start = System.nanoTime();
+        boolean ok;
+        String message;
+        try {
+            ObjectNode body = MAPPER.createObjectNode();
+            body.put("model", model);
+            body.put("max_tokens", 8);
+            body.putArray("messages").addObject().put("role", "user").put("content", "ping");
+            HttpRequest request = HttpRequest.newBuilder(URI.create(resolveEndpoint(baseUrl)))
+                    .timeout(probeTimeout)
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            ok = response.statusCode() >= 200 && response.statusCode() < 300;
+            message = ok ? "连接正常" : "模型服务返回 " + response.statusCode();
+            if (!ok && response.body() != null && response.body().length() > 0) {
+                message = message + "：" + brief(response.body());
+            }
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            ok = false;
+            message = "探测被中断";
+        } catch (Exception ex) {
+            ok = false;
+            message = "连接失败：" + ex.getClass().getSimpleName();
+        }
+        long latencyMs = (System.nanoTime() - start) / 1_000_000;
+        jdbc.update(
+                "UPDATE tenant_model_config SET last_check_at = CURRENT_TIMESTAMP(3), last_check_ok = ?, "
+                        + "last_check_msg = ? WHERE tenant_id = ? AND deleted = 0",
+                ok,
+                brief(message),
+                tenantId);
+        publish("MODEL_CONFIG_PROBE", tenantId, "ok=" + ok + ", latencyMs=" + latencyMs, null);
+        return new ProbeResult(ok, latencyMs, message);
+    }
+
+    /** 生成插件入口：只认启用的 CUSTOM 配置，解不开密文时按无覆盖处理。 */
+    @Override
+    public Optional<LlmOverride> findOverride(Long tenantId) {
+        if (tenantId == null) {
+            return Optional.empty();
+        }
+        CachedOverride cached = overrides.get(tenantId);
+        Instant now = Instant.now();
+        if (cached != null && cached.expiresAt().isAfter(now)) {
+            return Optional.ofNullable(cached.override());
+        }
+        LlmOverride override = loadOverride(tenantId);
+        overrides.put(tenantId, new CachedOverride(now.plus(cacheTtl), override));
+        return Optional.ofNullable(override);
+    }
+
+    public void invalidate(long tenantId) {
+        overrides.remove(tenantId);
+    }
+
+    private LlmOverride loadOverride(long tenantId) {
+        String cipherText;
+        String baseUrl;
+        String model;
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT base_url, model, api_key_enc FROM tenant_model_config "
+                            + "WHERE tenant_id = ? AND deleted = 0 AND enabled = 1 AND source = 'CUSTOM' "
+                            + "ORDER BY id DESC LIMIT 1",
+                    tenantId);
+            if (rows.isEmpty()) {
+                return null;
+            }
+            Map<String, Object> row = rows.get(0);
+            cipherText = row.get("api_key_enc") == null ? null : String.valueOf(row.get("api_key_enc"));
+            baseUrl = row.get("base_url") == null ? null : String.valueOf(row.get("base_url"));
+            model = row.get("model") == null ? null : String.valueOf(row.get("model"));
+        } catch (RuntimeException ex) {
+            log.debug("读取租户模型配置失败，回落平台默认：tenantId={}", tenantId, ex);
+            return null;
+        }
+        if (cipherText == null || baseUrl == null || model == null) {
+            return null;
+        }
+        try {
+            return new LlmOverride(baseUrl, model, requireCipher().decrypt(cipherText));
+        } catch (RuntimeException ex) {
+            log.warn("租户模型 Key 解密失败，回落平台默认：tenantId={}", tenantId);
+            return null;
+        }
+    }
+
+    private Optional<String> storedKey(long tenantId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT api_key_enc FROM tenant_model_config WHERE tenant_id = ? AND deleted = 0 "
+                        + "ORDER BY id DESC LIMIT 1",
+                tenantId);
+        if (rows.isEmpty() || rows.get(0).get("api_key_enc") == null) {
+            return Optional.empty();
+        }
+        return Optional.of(requireCipher().decrypt(String.valueOf(rows.get(0).get("api_key_enc"))));
+    }
+
+    private void requireCustomModelAllowed(long tenantId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT p.allow_custom_model FROM tenant t JOIN plan p ON p.code = t.plan_code "
+                        + "WHERE t.id = ? AND t.deleted = 0",
+                tenantId);
+        boolean allowed = !rows.isEmpty() && toBoolean(rows.get(0).get("allow_custom_model"));
+        if (!allowed) {
+            throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "当前套餐不支持自有模型，请升级到专业版");
+        }
+    }
+
+    private SecretCipher requireCipher() {
+        if (cipher == null) {
+            throw new BizException(ErrorCode.PLUGIN_UNAVAILABLE, "未配置主密钥（faq.openapi.secret-key），无法保存或读取模型 Key");
+        }
+        return cipher;
+    }
+
+    private void publish(String action, long tenantId, String detail, Long operatorId) {
+        String operator = operatorId == null ? "system" : "user:" + operatorId;
+        events.publishEvent(new FaqAuditEvent(tenantId, action, "tenant:" + tenantId, detail, operator));
+    }
+
+    private static String resolveEndpoint(String baseUrl) {
+        String base = baseUrl.trim();
+        while (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+    }
+
+    private static String brief(String body) {
+        String oneLine = body.replaceAll("\\s+", " ").trim();
+        return oneLine.length() <= 180 ? oneLine : oneLine.substring(0, 180);
+    }
+
+    private static String trimToNull(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private static String mask(Object cipherValue) {
+        if (cipherValue == null) {
+            return null;
+        }
+        String stored = String.valueOf(cipherValue);
+        return SecretCipher.isCipher(stored) ? "sk-****" : "****";
+    }
+
+    private static Long toLong(Object value) {
+        return value instanceof Number number ? number.longValue() : null;
+    }
+
+    private static boolean toBoolean(Object value) {
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        return value instanceof Number number && number.intValue() != 0;
+    }
+
+    private static Instant toInstant(Object value) {
+        if (value instanceof Timestamp timestamp) {
+            return timestamp.toInstant();
+        }
+        if (value instanceof Instant instant) {
+            return instant;
+        }
+        return null;
+    }
+
+    private record CachedOverride(Instant expiresAt, LlmOverride override) {}
+
+    /**
+     * @param source  PLATFORM / CUSTOM
+     * @param baseUrl OpenAI 兼容版本段，如 {@code https://api.deepseek.com/v1}
+     * @param model   模型名
+     * @param apiKey  明文 Key；CUSTOM 且已有配置时可留空表示不换 Key
+     */
+    public record SaveCommand(String source, String provider, String baseUrl, String model, String apiKey) {}
+
+    /** @param keyMasked Key 永不回明文，只给一个固定掩码提示「已配置」 */
+    public record ModelView(
+            Long id,
+            String source,
+            String provider,
+            String baseUrl,
+            String model,
+            String keyMasked,
+            boolean enabled,
+            Instant lastCheckAt,
+            Boolean lastCheckOk,
+            String lastCheckMsg) {
+
+        public static ModelView platform() {
+            return new ModelView(null, "PLATFORM", "OPENAI_COMPAT", "", "", null, true, null, null, null);
+        }
+    }
+
+    /** @param latencyMs 探测耗时（毫秒），失败时也返回，便于前端展示 */
+    public record ProbeResult(boolean ok, long latencyMs, String message) {}
+}

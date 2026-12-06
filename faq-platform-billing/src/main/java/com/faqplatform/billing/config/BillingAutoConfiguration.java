@@ -1,0 +1,112 @@
+package com.faqplatform.billing.config;
+
+import com.faqplatform.billing.payment.AlipayPaymentGateway;
+import com.faqplatform.billing.payment.ManualPaymentGateway;
+import com.faqplatform.billing.payment.MockPaymentGateway;
+import com.faqplatform.billing.payment.WeChatPaymentGateway;
+import com.faqplatform.billing.schedule.BillGenerationJob;
+import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.service.BillingQuotaGate;
+import com.faqplatform.billing.service.BillingService;
+import com.faqplatform.billing.service.PaymentChannelConfigService;
+import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.core.crypto.SecretCipher;
+import com.faqplatform.core.spi.PaymentGateway;
+import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * 计费模块装配：默认只开 MANUAL，沙箱通道需要显式允许。
+ *
+ * <p>真实微信/支付宝实现属于「换商户号即上线」的适配层，P0 先留出 SPI；
+ * 没有实现时下单接口直接报「通道未接入」，不会产生脏订单。</p>
+ */
+@AutoConfiguration(after = DataSourceAutoConfiguration.class)
+@EnableConfigurationProperties(BillingProperties.class)
+@ConditionalOnProperty(prefix = "faq.billing", name = "enabled", matchIfMissing = true)
+public class BillingAutoConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BillingService billingService(JdbcTemplate jdbcTemplate) {
+        return new BillingService(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "manualPaymentGateway")
+    public PaymentGateway manualPaymentGateway() {
+        return new ManualPaymentGateway();
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "mockPaymentGateway")
+    @ConditionalOnProperty(prefix = "faq.billing", name = "mock-enabled", matchIfMissing = true)
+    public PaymentGateway mockPaymentGateway(BillingProperties properties) {
+        return new MockPaymentGateway(properties.payBaseUrl());
+    }
+
+    /**
+     * 渠道配置服务：密钥加密依赖主密钥 Bean；未配置主密钥时列表仍可读、保存密钥会明确报错。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public PaymentChannelConfigService paymentChannelConfigService(
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<SecretCipher> cipher,
+            @Value("${faq.billing.payment-env:SANDBOX}") String env) {
+        return new PaymentChannelConfigService(jdbcTemplate, cipher.getIfAvailable(), env);
+    }
+
+    /** 微信/支付宝按行配置自检：没有启用行时 available=false，不出现在门户可选通道里。 */
+    @Bean
+    @ConditionalOnMissingBean(name = "weChatPaymentGateway")
+    public PaymentGateway weChatPaymentGateway(PaymentChannelConfigService configs) {
+        return new WeChatPaymentGateway(configs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(name = "alipayPaymentGateway")
+    public PaymentGateway alipayPaymentGateway(PaymentChannelConfigService configs) {
+        return new AlipayPaymentGateway(configs);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "quota-gate-enabled", matchIfMissing = true)
+    public BillingQuotaGate billingQuotaGate(BillingService billingService) {
+        return new BillingQuotaGate(billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PaymentService paymentService(
+            JdbcTemplate jdbcTemplate,
+            BillingService billingService,
+            BillingProperties properties,
+            List<PaymentGateway> gateways) {
+        return new PaymentService(jdbcTemplate, billingService, properties, gateways);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "bill-job-enabled", matchIfMissing = true)
+    public BillGenerationJob billGenerationJob(BillingService billingService) {
+        return new BillGenerationJob(billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
+    public PaymentMaintenanceJob paymentMaintenanceJob(PaymentService paymentService) {
+        return new PaymentMaintenanceJob(paymentService);
+    }
+}

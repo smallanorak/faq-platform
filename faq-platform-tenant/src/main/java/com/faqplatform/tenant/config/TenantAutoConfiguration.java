@@ -7,6 +7,8 @@ import com.faqplatform.tenant.registry.JdbcSystemPromptStore;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.faqplatform.tenant.service.AdminTokenService;
 import com.faqplatform.tenant.service.TenantAdminService;
+import com.faqplatform.tenant.service.TenantModeGate;
+import com.faqplatform.tenant.service.TenantModelConfigService;
 import com.faqplatform.tenant.web.AdminAuthFilter;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.AdminTokenStore;
@@ -65,11 +67,46 @@ public class TenantAutoConfiguration {
         return new JdbcSystemPromptStore(new JdbcTemplate(dataSource), cacheTtl);
     }
 
+    /**
+     * 接入模式闸门：Pipeline 问一次「这个租户能不能生成」。
+     * 缓存时长可配 {@code faq.tenant.mode-cache-ttl}，门户改模式会主动失效本机缓存。
+     */
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public TenantAdminService tenantAdminService(DataSource dataSource, ObjectProvider<JdbcTenantRegistry> registry) {
-        return new TenantAdminService(new JdbcTemplate(dataSource), registry.getIfAvailable());
+    public TenantModeGate tenantModeGate(
+            DataSource dataSource,
+            @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl,
+            ObjectProvider<com.faqplatform.core.tenant.QuotaGate> quotaGate) {
+        return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl, quotaGate.getIfAvailable());
+    }
+
+    /**
+     * 租户模型配置：Key 加密依赖主密钥 Bean，未配置时仍注册服务（查询可用、保存 Key 报错），
+     * 避免开发环境不配密钥就起不来。
+     */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public TenantModelConfigService tenantModelConfigService(
+            DataSource dataSource,
+            ObjectProvider<com.faqplatform.core.crypto.SecretCipher> cipher,
+            ApplicationEventPublisher events,
+            @Value("${faq.tenant.model-cache-ttl:60s}") Duration modelCacheTtl,
+            @Value("${faq.tenant.model-probe-timeout:8s}") Duration probeTimeout) {
+        return new TenantModelConfigService(
+                new JdbcTemplate(dataSource), cipher.getIfAvailable(), events, modelCacheTtl, probeTimeout);
+    }
+
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public TenantAdminService tenantAdminService(
+            DataSource dataSource,
+            ObjectProvider<JdbcTenantRegistry> registry,
+            ObjectProvider<TenantModeGate> modeGate) {
+        return new TenantAdminService(
+                new JdbcTemplate(dataSource), registry.getIfAvailable(), modeGate.getIfAvailable());
     }
 
     /**

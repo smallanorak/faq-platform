@@ -1,0 +1,433 @@
+package com.faqplatform.billing.service;
+
+import com.faqplatform.billing.config.BillingProperties;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.spi.PaymentGateway;
+import java.security.SecureRandom;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * 下单、查单、回调与核销。
+ *
+ * <p>所有通道最终都汇到 {@link #settle}：先 CAS 把 PENDING 改 PAID，只有改成功的那一次才入账，
+ * 因此「微信重复回调」「运营重复点核销」「用户点两次同步」都不会重复加钱。</p>
+ */
+public class PaymentService {
+
+    private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
+
+    private static final DateTimeFormatter TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS");
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static final RowMapper<OrderRow> ORDER_MAPPER = (rs, i) -> new OrderRow(
+            rs.getLong("id"),
+            rs.getLong("tenant_id"),
+            rs.getString("scene"),
+            rs.getString("plan_code"),
+            rs.getInt("period_months"),
+            rs.getString("channel"),
+            rs.getLong("amount_cent"),
+            rs.getString("status"),
+            rs.getString("out_trade_no"),
+            rs.getString("channel_trade_no"),
+            rs.getString("pay_url"),
+            rs.getTimestamp("expire_at") == null ? null : rs.getTimestamp("expire_at").toInstant(),
+            rs.getTimestamp("paid_at") == null ? null : rs.getTimestamp("paid_at").toInstant(),
+            rs.getObject("bill_id") == null ? null : rs.getLong("bill_id"));
+
+    private final JdbcTemplate jdbc;
+
+    private final BillingService billing;
+
+    private final BillingProperties properties;
+
+    private final Map<String, PaymentGateway> gateways;
+
+    private final List<PaymentGateway> availableGateways;
+
+    public PaymentService(
+            JdbcTemplate jdbc, BillingService billing, BillingProperties properties, List<PaymentGateway> gateways) {
+        this.jdbc = jdbc;
+        this.billing = billing;
+        this.properties = properties;
+        this.availableGateways = gateways;
+        this.gateways = new LinkedHashMap<>();
+        gateways.forEach(g -> this.gateways.put(g.channel(), g));
+    }
+
+    public List<String> channels() {
+        return gateways.values().stream()
+                .filter(PaymentGateway::available)
+                .map(PaymentGateway::channel)
+                .toList();
+    }
+
+    public OrderView createRecharge(long tenantId, long amountCent, String channel) {
+        if (amountCent < 100 || amountCent > 100_000_000L) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "充值金额需在 1 元到 100 万元之间");
+        }
+        return create(tenantId, "RECHARGE", null, 1, amountCent, channel, "账户充值");
+    }
+
+    public OrderView createSubscribe(long tenantId, String planCode, int months, String channel) {
+        BillingService.PlanView plan = billing.plan(planCode)
+                .orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "套餐不存在"));
+        if (!"TIME".equals(plan.billingMode())) {
+            throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "按量付费套餐无需订阅，请直接充值");
+        }
+        if (plan.priceCent() <= 0) {
+            throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "该套餐不支持自助下单");
+        }
+        int m = Math.min(Math.max(months, 1), 36);
+        return create(tenantId, "SUBSCRIBE", plan.code(), m, plan.priceCent() * m, channel, plan.name() + " 订阅 " + m + " 个月");
+    }
+
+    private OrderView create(
+            long tenantId, String scene, String planCode, int months, long amountCent, String channel, String subject) {
+        PaymentGateway gateway = gateway(channel);
+        String outTradeNo = newOutTradeNo();
+        LocalDateTime expireAt = LocalDateTime.now().plus(properties.orderTtl());
+        String notifyBase = properties.payBaseUrl();
+        String notifyUrl = notifyBase.isBlank() ? null : notifyBase + "/api/v1/pay/notify/" + gateway.channel();
+        PaymentGateway.CreateResult result =
+                gateway.create(new PaymentGateway.CreateRequest(outTradeNo, amountCent, subject, notifyUrl));
+        jdbc.update(
+                "INSERT INTO payment_order (tenant_id, scene, plan_code, period_months, channel, amount_cent, status, "
+                        + "out_trade_no, channel_trade_no, pay_url, expire_at) VALUES (?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?)",
+                tenantId,
+                scene,
+                planCode,
+                months,
+                gateway.channel(),
+                amountCent,
+                outTradeNo,
+                result.channelTradeNo(),
+                result.payUrl(),
+                Timestamp.valueOf(expireAt));
+        return find(tenantId, outTradeNo).orElseThrow();
+    }
+
+    public Optional<OrderView> find(long tenantId, String outTradeNo) {
+        List<OrderRow> rows = jdbc.query(
+                "SELECT * FROM payment_order WHERE tenant_id = ? AND out_trade_no = ?", ORDER_MAPPER, tenantId, outTradeNo);
+        return rows.stream().findFirst().map(this::toView);
+    }
+
+    /** 用户点「我已完成支付」：主动查单，查到已付就入账。 */
+    public OrderView sync(long tenantId, String outTradeNo) {        OrderRow order = requireOrder(tenantId, outTradeNo);
+        if ("PENDING".equals(order.status())) {
+            PaymentGateway gateway = gateways.get(order.channel());
+            if (gateway != null) {
+                PaymentGateway.QueryResult q = gateway.query(outTradeNo);
+                if (q.paid() && q.amountCent() > 0 && q.amountCent() != order.amountCent()) {
+                    log.warn("订单 {} 查单金额不一致：应付 {}，实付 {}", outTradeNo, order.amountCent(), q.amountCent());
+                } else if (q.paid()) {
+                    settle(order, q.channelTradeNo(), "QUERY");
+                }
+            }
+        }
+        return find(tenantId, outTradeNo).orElseThrow();
+    }
+
+    /**
+     * 补偿回调丢失：扫创建超过 {@code olderThanMinutes} 的 PENDING 单主动查单。
+     *
+     * <p>单笔失败只记日志，不阻断同批其它订单；返回本次由 PENDING 转为 PAID 的笔数。</p>
+     */
+    public int syncStalePending(int olderThanMinutes, int limit) {
+        LocalDateTime cutoff = LocalDateTime.now().minusMinutes(Math.max(olderThanMinutes, 1));
+        List<PendingRef> rows = jdbc.query(
+                "SELECT tenant_id, out_trade_no FROM payment_order WHERE status = 'PENDING' AND created_at < ? "
+                        + "ORDER BY id LIMIT ?",
+                (rs, i) -> new PendingRef(rs.getLong(1), rs.getString(2)),
+                Timestamp.valueOf(cutoff),
+                Math.min(Math.max(limit, 1), 200));
+        int paid = 0;
+        for (PendingRef row : rows) {
+            try {
+                if ("PAID".equals(sync(row.tenantId(), row.outTradeNo()).status())) {
+                    paid++;
+                }
+            } catch (RuntimeException ex) {
+                log.warn("订单 {} 补偿查单失败：{}", row.outTradeNo(), ex.getMessage());
+            }
+        }
+        if (paid > 0) {
+            log.info("补偿查单完成：扫描 {} 笔，入账 {} 笔", rows.size(), paid);
+        }
+        return paid;
+    }
+
+    /** 关闭已过期仍挂起的订单，返回关闭笔数。 */
+    public int closeExpired() {
+        int closed = jdbc.update(
+                "UPDATE payment_order SET status = 'CLOSED' "
+                        + "WHERE status = 'PENDING' AND expire_at IS NOT NULL AND expire_at < ?",
+                Timestamp.valueOf(LocalDateTime.now()));
+        if (closed > 0) {
+            log.info("关闭过期支付订单 {} 笔", closed);
+        }
+        return closed;
+    }
+
+    /**
+     * 每日对账：订单、流水两边的缺口计数。
+     *
+     * <p>只读统计，不改账；出现非零时由运维按输出单号人工核，避免自动补账写错方向。</p>
+     */
+    public ReconcileReport reconcile() {
+        int rechargeMissingLedger = count(
+                "SELECT COUNT(1) FROM payment_order o WHERE o.status = 'PAID' AND o.scene = 'RECHARGE' "
+                        + "AND NOT EXISTS (SELECT 1 FROM ledger_entry l WHERE l.idempotency_key = o.out_trade_no)");
+        int subscribeMissingLedger = count(
+                "SELECT COUNT(1) FROM payment_order o WHERE o.status = 'PAID' AND o.scene = 'SUBSCRIBE' "
+                        + "AND NOT EXISTS (SELECT 1 FROM ledger_entry l WHERE l.idempotency_key = CONCAT('sub:', o.out_trade_no))");
+        int ledgerWithoutOrder = count(
+                "SELECT COUNT(1) FROM ledger_entry l WHERE l.type = 'RECHARGE' AND l.ref_type = 'ORDER' "
+                        + "AND NOT EXISTS (SELECT 1 FROM payment_order o WHERE o.out_trade_no = l.ref_id AND o.status = 'PAID')");
+        int expiredPending = count("SELECT COUNT(1) FROM payment_order "
+                + "WHERE status = 'PENDING' AND expire_at IS NOT NULL AND expire_at < CURRENT_TIMESTAMP");
+        return new ReconcileReport(rechargeMissingLedger, subscribeMissingLedger, ledgerWithoutOrder, expiredPending);
+    }
+
+    private int count(String sql) {
+        Integer value = jdbc.queryForObject(sql, Integer.class);
+        return value == null ? 0 : value;
+    }
+
+    private record PendingRef(long tenantId, String outTradeNo) {}
+
+    /**
+     * 渠道回调入口。返回体由渠道协议决定，控制器只认 {@code true} 代表「已处理，请停止重试」。
+     */
+    @Transactional
+    public boolean notify(String channel, Map<String, String> headers, String body) {
+        PaymentGateway gateway = gateways.get(channel);
+        if (gateway == null) {
+            log.warn("未知支付通道回调: {}", channel);
+            return false;
+        }
+        PaymentGateway.NotifyResult result = gateway.verifyNotify(headers, body);
+        Long logId = insertNotifyLog(channel, result.outTradeNo(), body, result.verified(), false, result.message());
+        if (!result.verified()) {
+            return false;
+        }
+        List<OrderRow> rows = jdbc.query(
+                "SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, result.outTradeNo());
+        if (rows.isEmpty()) {
+            updateNotifyLog(logId, false, "订单不存在");
+            return false;
+        }
+        OrderRow order = rows.get(0);
+        if (!result.paid()) {
+            updateNotifyLog(logId, true, null);
+            return true;
+        }
+        if (result.amountCent() > 0 && result.amountCent() != order.amountCent()) {
+            log.warn("回调金额不一致，拒绝入账：{} 应付 {} 实付 {}", order.outTradeNo(), order.amountCent(), result.amountCent());
+            updateNotifyLog(logId, false, "金额不一致");
+            return false;
+        }
+        settle(order, result.channelTradeNo(), "NOTIFY");
+        updateNotifyLog(logId, true, null);
+        return true;
+    }
+
+    /** 平台运营线下核销：金额以订单为准，渠道单号记 {@code MANUAL-<订单号>}。 */
+    @Transactional
+    public OrderView confirmManual(String outTradeNo, String operator) {
+        List<OrderRow> rows = jdbc.query(
+                "SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo);
+        OrderRow order = rows.stream()
+                .findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if (!"PENDING".equals(order.status())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "订单状态为 " + order.status() + "，不能核销");
+        }
+        settle(order, "MANUAL-" + outTradeNo, "MANUAL");
+        jdbc.update(
+                "INSERT INTO payment_notify_log (channel, out_trade_no, body, signature_ok, processed, error_msg) "
+                        + "VALUES ('MANUAL', ?, ?, 1, 1, ?)",
+                outTradeNo,
+                "operator=" + operator,
+                "线下核销");
+        return jdbc.query("SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo).stream()
+                .findFirst()
+                .map(this::toView)
+                .orElseThrow();
+    }
+
+    /**
+     * 唯一入账口。CAS 失败说明已被别的路径处理过，直接返回 false。
+     */
+    private boolean settle(OrderRow order, String channelTradeNo, String source) {
+        int rows = jdbc.update(
+                "UPDATE payment_order SET status = 'PAID', paid_at = CURRENT_TIMESTAMP, channel_trade_no = ? "
+                        + "WHERE out_trade_no = ? AND status = 'PENDING'",
+                channelTradeNo,
+                order.outTradeNo());
+        if (rows == 0) {
+            log.info("订单 {} 已处理过，忽略重复入账（来源 {}）", order.outTradeNo(), source);
+            return false;
+        }
+        if ("SUBSCRIBE".equals(order.scene())) {
+            BillingService.PlanView plan = billing.plan(order.planCode())
+                    .orElseThrow(() -> new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "订单套餐已下架"));
+            billing.activate(order.tenantId(), plan, order.periodMonths());
+            Integer booked = jdbc.queryForObject(
+                    "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, "sub:" + order.outTradeNo());
+            if (booked == null || booked == 0) {
+                jdbc.update(
+                        "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                                + "idempotency_key, remark) VALUES (?, 'ADJUST', 0, ?, 'ORDER', ?, ?, ?)",
+                        order.tenantId(),
+                        billing.balance(order.tenantId()),
+                    order.outTradeNo(),
+                    "sub:" + order.outTradeNo(),
+                    "订阅 " + plan.code() + " " + order.periodMonths() + " 个月");
+            }
+        } else {
+            billing.credit(
+                    order.tenantId(),
+                    order.amountCent(),
+                    order.outTradeNo(),
+                    "ORDER",
+                    order.outTradeNo(),
+                    "在线充值");
+        }
+        billing.markBillPaid(order.tenantId(), order.billId());
+        log.info("订单 {} 入账完成：{} 分，来源 {}", order.outTradeNo(), order.amountCent(), source);
+        return true;
+    }
+
+    private OrderRow requireOrder(long tenantId, String outTradeNo) {
+        return jdbc.query(
+                        "SELECT * FROM payment_order WHERE tenant_id = ? AND out_trade_no = ?",
+                        ORDER_MAPPER,
+                        tenantId,
+                        outTradeNo)
+                .stream()
+                .findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+    }
+
+    private PaymentGateway gateway(String channel) {
+        PaymentGateway gateway = gateways.get(channel == null ? "" : channel.trim().toUpperCase());
+        if (gateway == null) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "支付通道未接入：" + channel);
+        }
+        if (!gateway.available()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "支付通道未配置或未启用：" + channel);
+        }
+        return gateway;
+    }
+
+    private Long insertNotifyLog(String channel, String outTradeNo, String body, boolean verified, boolean processed, String error) {
+        org.springframework.jdbc.support.GeneratedKeyHolder keys = new org.springframework.jdbc.support.GeneratedKeyHolder();
+        String sql = "INSERT INTO payment_notify_log (channel, out_trade_no, body, signature_ok, processed, error_msg) "
+                + "VALUES (?, ?, ?, ?, ?, ?)";
+        jdbc.update(
+                connection -> {
+                    var ps = connection.prepareStatement(sql, new String[] {"id"});
+                    ps.setString(1, channel);
+                    ps.setString(2, outTradeNo == null ? "" : outTradeNo);
+                    ps.setString(3, body != null && body.length() > 4000 ? body.substring(0, 4000) : body);
+                    ps.setBoolean(4, verified);
+                    ps.setBoolean(5, processed);
+                    ps.setString(6, error);
+                    return ps;
+                },
+                keys);
+        Number key = keys.getKey();
+        return key == null ? 0L : key.longValue();
+    }
+
+    private void updateNotifyLog(Long id, boolean processed, String error) {
+        jdbc.update(
+                "UPDATE payment_notify_log SET processed = ?, error_msg = ? WHERE id = ?",
+                processed,
+                error != null && error.length() > 250 ? error.substring(0, 250) : error,
+                id);
+    }
+
+    private OrderView toView(OrderRow row) {
+        return new OrderView(
+                row.outTradeNo(),
+                row.scene(),
+                row.planCode(),
+                row.periodMonths(),
+                row.channel(),
+                row.amountCent(),
+                row.status(),
+                row.payUrl(),
+                row.expireAt(),
+                row.paidAt(),
+                "SUBSCRIBE".equals(row.scene()) ? "套餐订阅" : "账户充值",
+                "MANUAL".equals(row.channel()) ? properties.manual() : null);
+    }
+
+    private static String newOutTradeNo() {
+        return "P" + LocalDateTime.now().format(TS) + String.format("%04d", RANDOM.nextInt(10000));
+    }
+
+    private record OrderRow(
+            long id,
+            long tenantId,
+            String scene,
+            String planCode,
+            int periodMonths,
+            String channel,
+            long amountCent,
+            String status,
+            String outTradeNo,
+            String channelTradeNo,
+            String payUrl,
+            Instant expireAt,
+            Instant paidAt,
+            Long billId) {}
+
+    /**
+     * @param manual 人工通道才有对公信息，前端据此渲染转账指引
+     */
+    public record OrderView(
+            String outTradeNo,
+            String scene,
+            String planCode,
+            int periodMonths,
+            String channel,
+            long amountCent,
+            String status,
+            String payUrl,
+            Instant expireAt,
+            Instant paidAt,
+            String subject,
+            BillingProperties.Manual manual) {}
+
+    /**
+     * @param rechargeMissingLedger 已付充值单缺余额流水
+     * @param subscribeMissingLedger 已付订阅单缺零额流水
+     * @param ledgerWithoutOrder     余额流水找不到对应已付订单
+     * @param expiredPending         已过期仍为 PENDING 的订单
+     */
+    public record ReconcileReport(
+            int rechargeMissingLedger, int subscribeMissingLedger, int ledgerWithoutOrder, int expiredPending) {
+
+        public boolean healthy() {
+            return rechargeMissingLedger == 0 && subscribeMissingLedger == 0 && ledgerWithoutOrder == 0 && expiredPending == 0;
+        }
+    }
+}

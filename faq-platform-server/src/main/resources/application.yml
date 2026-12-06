@@ -149,6 +149,8 @@ faq:
     trace-header: X-Trace-Id
     # 租户信息本地缓存时长；多实例下「停用租户」的生效延迟就是这个值，可调小到 5s
     cache-ttl: ${FAQ_TENANT_CACHE_TTL:60s}
+    # 接入模式（FAQ/BOT/BOTH）闸门缓存：门户改模式后本机会主动失效，这个值只影响多实例的传播延迟
+    mode-cache-ttl: ${FAQ_TENANT_MODE_CACHE_TTL:30s}
   # 管理端鉴权：身份只认令牌，令牌绑定租户；请求头租户仅做一致性校验
   # 生产环境必须通过 FAQ_ADMIN_TOKEN 覆盖默认值，或替换为 OAuth2 / OIDC
   admin:
@@ -168,6 +170,55 @@ faq:
     tokens:
       - name: local-platform
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
+  # 门户账号（自助注册 / 登录 / 会话）：关闭后 /api/v1/console/** 不再提供
+  console:
+    enabled: ${FAQ_CONSOLE_ENABLED:true}
+    # 每租户可持有的接入凭据上限；超出后需先停用/删除旧凭据
+    max-apps-per-tenant: ${FAQ_CONSOLE_MAX_APPS:3}
+    cookie-name: faq_console_session
+    csrf-cookie-name: faq_console_csrf
+    session-ttl: ${FAQ_CONSOLE_SESSION_TTL:7d}
+    session-renew-every: 10m
+    sms-ttl: 5m
+    sms-cooldown: 60s
+    sms-max-attempts: 5
+    sms-per-ip-per-hour: 8
+    login-max-failures: 5
+    login-lock-duration: 15m
+    # 手机号哈希 pepper 与密文主密钥：生产必须用环境变量注入；
+    # 两者都留空时哈希退化为开发默认值并打 WARN，密文不落库（只存掩码）
+    phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}
+    secret-key: ${FAQ_CONSOLE_SECRET_KEY:}
+    trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
+    trial-plan: TRIAL
+    # 本机联调设为 true 可在日志/发码接口看到验证码；生产必须 false
+    log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
+    # https 部署必须打开
+    cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
+  # 计费与支付：商户号/密钥/证书在 payment_channel_config 表里维护，这里只放总开关与线下收款信息
+  billing:
+    enabled: ${FAQ_BILLING_ENABLED:true}
+    # 订单有效期，过期后前端应重新下单
+    order-ttl: ${FAQ_BILLING_ORDER_TTL:2h}
+    # 沙箱收银台地址前缀；同源部署留空即可。生产必须把 mock-enabled 设为 false
+    pay-base-url: ${FAQ_BILLING_PAY_BASE_URL:}
+    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:true}
+    # 月结账单生成任务：默认每月 1 日 02:00
+    bill-job-enabled: ${FAQ_BILLING_BILL_JOB_ENABLED:true}
+    # 额度闸门：套餐次数用尽且余额为 0 时，生成降级为兜底（FAQ 召回不受影响）
+    quota-gate-enabled: ${FAQ_BILLING_QUOTA_GATE_ENABLED:true}
+    # 支付补偿与对账：默认每 2 分钟查一次超 5 分钟的挂起单，每日 03:00 对账
+    payment-job-enabled: ${FAQ_BILLING_PAYMENT_JOB_ENABLED:true}
+    pending-sync-interval-ms: ${FAQ_BILLING_PENDING_SYNC_INTERVAL_MS:120000}
+    pending-sync-initial-delay-ms: ${FAQ_BILLING_PENDING_SYNC_INITIAL_DELAY_MS:60000}
+    reconcile-cron: "${FAQ_BILLING_RECONCILE_CRON:0 0 3 * * ?}"
+    # 微信/支付宝通道环境：SANDBOX 走沙箱默认网关，PROD 走生产；具体网关地址仍可在配置行覆盖
+    payment-env: ${FAQ_BILLING_PAYMENT_ENV:SANDBOX}
+    manual:
+      bank-name: ${FAQ_BILLING_MANUAL_BANK:示例银行青岛分行}
+      account-name: ${FAQ_BILLING_MANUAL_ACCOUNT_NAME:示例科技有限公司}
+      account-no: ${FAQ_BILLING_MANUAL_ACCOUNT_NO:0000 0000 0000 0000}
+      remark: ${FAQ_BILLING_MANUAL_REMARK:转账附言请填写订单号}
   openapi:
     # 签名时间戳容差（秒）：跨时区或时钟漂移大的客户现场需要放宽
     timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}

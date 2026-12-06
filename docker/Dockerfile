@@ -10,6 +10,7 @@ COPY docker/maven-settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 COPY faq-platform-core/pom.xml faq-platform-core/
 COPY faq-platform-tenant/pom.xml faq-platform-tenant/
+COPY faq-platform-account/pom.xml faq-platform-account/
 COPY faq-platform-faq/pom.xml faq-platform-faq/
 COPY faq-platform-filter/pom.xml faq-platform-filter/
 COPY faq-platform-plugin/pom.xml faq-platform-plugin/
@@ -21,6 +22,7 @@ COPY faq-platform-plugin/rerank-openai/pom.xml faq-platform-plugin/rerank-openai
 COPY faq-platform-statistic/pom.xml faq-platform-statistic/
 COPY faq-platform-admin/pom.xml faq-platform-admin/
 COPY faq-platform-openapi/pom.xml faq-platform-openapi/
+COPY faq-platform-billing/pom.xml faq-platform-billing/
 COPY faq-platform-server/pom.xml faq-platform-server/
 RUN mvn -B -q -pl faq-platform-server -am dependency:go-offline
 

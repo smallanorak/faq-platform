@@ -3,6 +3,37 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
+- 开通引导：`GET /api/v1/console/onboarding` 回接入模式/套餐/试用到期/凭据数，`PUT /mode` 选模式，`PUT /complete` 标记完成（限租户 OWNER）。
+- 核心 `GenerationGate` SPI：Pipeline 在生成前询问「该租户能否生成」，默认实现放行；`tenant` 模块提供 `TenantModeGate`，读 `tenant.mode`，带短 TTL 缓存，门户改模式时主动失效（`faq.tenant.mode-cache-ttl`）。
+- 门户用量看板：`GET /api/v1/console/usage/overview|trend|top-missed`。今日指标走明细、本月计费口径走 `qa_stat_daily`，命中率与平均耗时剔除被拒绝请求；全部按会话租户取数。
+- 新增 `faq-platform-billing` 模块（第 17 个 reactor 模块）：套餐、订阅、余额流水、账单与支付订单。核心新增 `PaymentGateway` SPI，内置 MANUAL（线下列转）与 MOCK（沙箱）两个实现。
+- 门户计费接口：`GET /api/v1/console/billing/overview|plans|bills|bills/{id}|ledger|orders/{no}`、`POST /api/v1/console/billing/recharge|subscribe|orders/{no}/sync|orders/{no}/mock-pay`。金额一律用分，充值 1 元起，订阅仅 TIME 套餐、单次 1–36 个月。
+- 支付回调与核销：`POST /api/v1/pay/notify/{channel}` 公开验签入口；`POST /api/v1/platform/billing/orders/{no}/confirm` 供运营核销线下转账。回调先记 `payment_notify_log`，再 CAS `PENDING→PAID`，只有 CAS 成功的那一次入账。
+- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费，TIME 收套餐费并对超出部分计超额费；重复执行不覆盖已有账单。
+- 门户 FAQ 编辑：`GET/POST /api/v1/console/faq`、`GET/PUT/DELETE /api/v1/console/faq/{id}`、`POST /api/v1/console/faq/{id}/status`、`GET /api/v1/console/faq/categories`，复用租户 FAQ 状态机与分类树。
+- 文档拆解入库：`POST /api/v1/console/faq/doc/preview|commit`，支持按空行/Markdown 标题/字数/Q&A 直读四种纯规则策略，预览可编辑，确认后统一落草稿并记 `FAQ_DOC_COMMIT` 审计。
+- 自助门户前端（`web/console`，Vue3 + TS + Vite + Element Plus + Pinia + ECharts）：登录/注册、开通引导、概览、接入、FAQ、文档导入、模型、敏感词、用量、计费、设置共 11 个页面，hash 路由，产物直接落 `static/console/`。`GET /console` 302 到 `static/console/index.html`，与 `faq.console.enabled` 联动。
+- 额度闸门：核心新增 `QuotaGate` SPI，`TenantModeGate` 在模式之外再问一次额度；billing 提供 `BillingQuotaGate`，TRAFFIC 余额为 0、TIME 超额且余额为 0 时拒绝生成，只降级生成、召回照常（`faq.billing.quota-gate-enabled`，默认开）。
+- 支付补偿与对账：`PaymentMaintenanceJob` 每 2 分钟扫超过 5 分钟的 `PENDING` 单主动查单，顺带关闭已过期订单；每日 03:00 对账，统计充值缺流水、订阅缺流水、流水无已付订单、过期未关单四类差异并 WARN 输出（`faq.billing.payment-job-enabled`、`pending-sync-interval-ms`、`reconcile-cron`）。
+- 微信/支付宝网关：`WeChatPaymentGateway`（APIv3 Native 下单/查单/回调验签+资源解密）与 `AlipayPaymentGateway`（电脑网站支付 RSA2 下单/查单/表单回调验签），配置全部读 `payment_channel_config`；未配置的通道不出现在 `channels()`，下单直接报「未配置或未启用」。
+- 平台支付配置接口：`GET/PUT /api/v1/platform/payment-channel`、`DELETE /api/v1/platform/payment-channel/{id}`，apiKey 只写不读（列表回 `******`），留空表示沿用旧密文。
+
+### Changed
+
+- V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
+- V24 迁移给 `payment_channel_config` 补 `gateway_url` / `serial_no` / `private_key_path` / `platform_cert_path`：网关地址与证书只存路径，密钥仍只存 AES-GCM 密文。
+- 订阅支付不加余额，直接激活订阅并对齐 `tenant.plan_code/max_qps/max_faq/expire_at`；否则 TIME 套餐会同时拥一笔可提现余额。
+- 计费与支付配置新增 `faq.billing.*`（总开关、订单有效期、沙箱开关与收银台前缀、线下对公信息）；生产必须关闭 `mock-enabled`。商户号/密钥/证书仍只从 `payment_channel_config` 读取。
+
+- 接入模式真正生效：`mode=FAQ` 时只走召回与兜底，不再调用生成；`BOT`/`BOTH` 才允许生成与闲聊。闸门读库异常一律放行，避免把问答打成大面积兜底。
+- appId 校验放宽为小写字母/数字/下划线/中划线，门户签发的 `faq_` 前缀凭据可直接用于轮换、启停与删除。
+- 门户轮换密钥后旧密钥立即失效；方案中的 24h 双活窗口需新增列，留待后续批次。
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

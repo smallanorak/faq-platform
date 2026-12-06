@@ -14,14 +14,20 @@ public final class ErrorCodeStatus {
     public static HttpStatus of(ErrorCode code) {
         return switch (code) {
             case OK -> HttpStatus.OK;
-            case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING -> HttpStatus.BAD_REQUEST;
+            case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING, USR_CODE_INVALID -> HttpStatus.BAD_REQUEST;
             case PAYLOAD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case NOT_FOUND, FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
-            case TENANT_DISABLED, ACCESS_DENIED -> HttpStatus.FORBIDDEN;
-            case TENANT_QUOTA_EXCEEDED, RATE_LIMITED -> HttpStatus.TOO_MANY_REQUESTS;
-            case AUTH_SIGN_INVALID, AUTH_TIMESTAMP_EXPIRED, AUTH_NONCE_REPLAY -> HttpStatus.UNAUTHORIZED;
-            case FAQ_CONFLICT, FAQ_STATUS_INVALID, IDEMPOTENT_IN_PROGRESS -> HttpStatus.CONFLICT;
+            case TENANT_DISABLED, ACCESS_DENIED, USR_DISABLED, BIL_PLAN_UNSUPPORTED -> HttpStatus.FORBIDDEN;
+            case TENANT_QUOTA_EXCEEDED, RATE_LIMITED, USR_LOCKED, USR_SMS_TOO_FREQUENT, BIL_QUOTA_EXCEEDED -> HttpStatus
+                    .TOO_MANY_REQUESTS;
+            case AUTH_SIGN_INVALID,
+                    AUTH_TIMESTAMP_EXPIRED,
+                    AUTH_NONCE_REPLAY,
+                    USR_BAD_CREDENTIALS,
+                    USR_LOGIN_REQUIRED -> HttpStatus.UNAUTHORIZED;
+            case BIL_BALANCE_INSUFFICIENT -> HttpStatus.PAYMENT_REQUIRED;
+            case FAQ_CONFLICT, FAQ_STATUS_INVALID, IDEMPOTENT_IN_PROGRESS, USR_PHONE_REGISTERED -> HttpStatus.CONFLICT;
             case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

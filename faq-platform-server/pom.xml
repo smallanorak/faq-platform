@@ -23,6 +23,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-tenant</artifactId>
         </dependency>
+        <!-- 门户账号：注册/登录/会话，默认开启；faq.console.enabled=false 可关闭 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-account</artifactId>
+        </dependency>
         <dependency>
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-faq</artifactId>
@@ -65,6 +70,10 @@
         <dependency>
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-openapi</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-billing</artifactId>
         </dependency>
 
         <dependency>

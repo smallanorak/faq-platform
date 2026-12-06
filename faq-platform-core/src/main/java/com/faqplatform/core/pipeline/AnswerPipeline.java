@@ -22,6 +22,7 @@ import com.faqplatform.core.spi.SearchPlugin;
 import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.spi.TokenQuotaGuard;
+import com.faqplatform.core.tenant.GenerationGate;
 import com.faqplatform.core.text.TextNormalizer;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -50,6 +51,8 @@ public class AnswerPipeline {
     private final SystemPromptStore systemPromptStore;
     /** 可选：租户 token 配额。为 null 时不限制生成。 */
     private final TokenQuotaGuard tokenQuotaGuard;
+    /** 可选：接入模式闸门。为 null（或返回值异常）时按放行处理。 */
+    private final GenerationGate generationGate;
 
     public AnswerPipeline(PluginRegistry registry, PipelineProperties properties) {
         this(registry, properties, null, null, null, null);
@@ -84,12 +87,24 @@ public class AnswerPipeline {
             SessionTurnStore sessionTurnStore,
             SystemPromptStore systemPromptStore,
             TokenQuotaGuard tokenQuotaGuard) {
+        this(registry, properties, fallbackPhraseResolver, sessionTurnStore, systemPromptStore, tokenQuotaGuard, null);
+    }
+
+    public AnswerPipeline(
+            PluginRegistry registry,
+            PipelineProperties properties,
+            FallbackPhraseResolver fallbackPhraseResolver,
+            SessionTurnStore sessionTurnStore,
+            SystemPromptStore systemPromptStore,
+            TokenQuotaGuard tokenQuotaGuard,
+            GenerationGate generationGate) {
         this.registry = registry;
         this.properties = properties;
         this.fallbackPhraseResolver = fallbackPhraseResolver;
         this.sessionTurnStore = sessionTurnStore;
         this.systemPromptStore = systemPromptStore;
         this.tokenQuotaGuard = tokenQuotaGuard;
+        this.generationGate = generationGate;
     }
 
     /**
@@ -197,6 +212,22 @@ public class AnswerPipeline {
     }
 
     /**
+     * 接入模式闸门是否放行生成。闸门读库异常一律放行：
+     * 它决定的是「能不能生成」，不是安全边界，故障时不应把问答整体降级成兜底。
+     */
+    private boolean generationAllowed(Long tenantId) {
+        if (generationGate == null || tenantId == null) {
+            return true;
+        }
+        try {
+            return generationGate.allowGeneration(tenantId);
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}] 读取接入模式失败，按允许生成处理", tenantId, ex);
+            return true;
+        }
+    }
+
+    /**
      * 按 {@link PipelineProperties.AnswerStrategy} 在 FAQ 直出、模型生成与兜底之间取舍。
      *
      * <p>FAQ_FIRST 下零候选不生成：没有参考资料的生成等于让模型自由发挥，与「答案可追溯到
@@ -211,7 +242,10 @@ public class AnswerPipeline {
             Consumer<String> onDelta) {
         FaqHit top = hits.isEmpty() ? null : hits.get(0);
         boolean direct = top != null && top.score() >= request.threshold();
-        boolean llmReady = properties.steps().generate() && registry.llm().isPresent();
+        boolean generationAllowed = generationAllowed(command.tenantId());
+        boolean llmReady = generationAllowed
+                && properties.steps().generate()
+                && registry.llm().isPresent();
         PipelineProperties.AnswerStrategy strategy = properties.answerStrategy();
 
         if (direct && strategy != PipelineProperties.AnswerStrategy.LLM_FIRST) {
@@ -223,7 +257,8 @@ public class AnswerPipeline {
         if (direct) {
             return new AnswerResult(AnswerResult.Source.FAQ, top.answer(), hits, traceId, 0);
         }
-        AnswerResult chitchat = chitchat(request.question(), command.tenantId(), hits, traceId);
+        AnswerResult chitchat =
+                generationAllowed ? chitchat(request.question(), command.tenantId(), hits, traceId) : null;
         if (chitchat != null) {
             return chitchat;
         }

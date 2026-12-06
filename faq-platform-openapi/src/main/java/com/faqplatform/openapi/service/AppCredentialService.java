@@ -34,9 +34,15 @@ public class AppCredentialService {
 
     private static final Logger log = LoggerFactory.getLogger(AppCredentialService.class);
 
-    private static final Pattern APP_ID_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9-]{1,63}$");
+    private static final Pattern APP_ID_PATTERN = Pattern.compile("^[a-z0-9][a-z0-9_-]{1,63}$");
 
     private static final int MIN_SECRET_LENGTH = 16;
+
+    private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
+
+    private static final String SQL_INSERT_SELF = "INSERT INTO tenant_app (tenant_id, app_id, app_secret_cipher, "
+            + "name, status, max_qps, expires_at, remark, created_by, secret_rotated_at) "
+            + "VALUES (?, ?, ?, ?, 'ENABLED', 0, NULL, ?, ?, CURRENT_TIMESTAMP(3))";
 
     private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, max_qps, expires_at, "
             + "app_secret, app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app "
@@ -54,6 +60,13 @@ public class AppCredentialService {
             + "secret_rotated_at = CURRENT_TIMESTAMP(3) WHERE app_id = ? AND deleted = 0";
 
     private static final String SQL_DELETE = "UPDATE tenant_app SET deleted = 1 WHERE app_id = ? AND deleted = 0";
+
+    private static final String SQL_LIST_TENANT = "SELECT app_id, name, status, max_qps, expires_at, created_at, "
+            + "last_used_at, remark, app_secret, app_secret_cipher FROM tenant_app "
+            + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id";
+
+    private static final String SQL_COUNT_TENANT =
+            "SELECT COUNT(*) FROM tenant_app WHERE tenant_id = ? AND deleted = 0";
 
     private final JdbcTemplate jdbc;
 
@@ -115,6 +128,164 @@ public class AppCredentialService {
                             null));
         }
         return new ArrayList<>(merged.values());
+    }
+
+    // ------------------------------------------------------------------
+    // 门户自助：租户只能看见、只能改自己的凭据。租户身份来自会话，不由请求参数决定。
+    // ------------------------------------------------------------------
+
+    /** 本租户的凭据列表（含配置文件声明的只读凭据），密钥一律掩码。 */
+    public List<ConsoleAppView> listForTenant(long tenantId) {
+        List<ConsoleAppView> views = new ArrayList<>();
+        for (Map<String, Object> row : jdbc.queryForList(SQL_LIST_TENANT, tenantId)) {
+            views.add(new ConsoleAppView(
+                    String.valueOf(row.get("app_id")),
+                    row.get("name") == null ? null : row.get("name").toString(),
+                    row.get("status") == null ? null : row.get("status").toString(),
+                    maskedSecret(row),
+                    "DB",
+                    toInt(row.get("max_qps")),
+                    toInstant(row.get("expires_at")),
+                    toInstant(row.get("created_at")),
+                    toInstant(row.get("last_used_at")),
+                    row.get("remark") == null ? null : row.get("remark").toString()));
+        }
+        for (OpenApiProperties.AppCredential app : properties.apps()) {
+            if (app.tenantId() == null || app.tenantId() != tenantId) {
+                continue;
+            }
+            views.add(new ConsoleAppView(
+                    app.appId(),
+                    null,
+                    "ENABLED",
+                    mask(app.appSecret()),
+                    "CONFIG",
+                    app.maxQps(),
+                    null,
+                    null,
+                    null,
+                    "由配置文件 faq.openapi.apps 管理"));
+        }
+        return views;
+    }
+
+    public int countForTenant(long tenantId) {
+        Integer count = jdbc.queryForObject(SQL_COUNT_TENANT, Integer.class, tenantId);
+        return count == null ? 0 : count;
+    }
+
+    /**
+     * 门户申请凭据：appId 与 secret 全部服务端生成，明文只在本次响应出现。
+     *
+     * <p>没有配置主密钥时直接拒绝：签发了也存不下密文，宁可当场报错也不给一个用不了的凭据。</p>
+     */
+    public IssuedApp createForTenant(long tenantId, String name, String remark, Long createdBy, String operator) {
+        requireCipherConfigured();
+        String appId = generateAppId();
+        String secret = generateSecret();
+        String displayName = name == null || name.isBlank() ? "默认应用" : name.trim();
+        jdbc.update(SQL_INSERT_SELF, tenantId, appId, cipher.encrypt(secret), displayName, remark, createdBy);
+        store.invalidate(appId);
+        publish("APP_SELF_CREATE", appId, tenantId, "name=" + nullToDash(displayName) + ", source=CONSOLE", operator);
+        log.info("门户申请接入应用：appId={}, tenantId={}, operator={}", appId, tenantId, operator);
+        return new IssuedApp(findConsoleView(tenantId, appId), secret);
+    }
+
+    /** 门户轮换密钥：旧密钥立即失效（双活窗口见方案，需新增列，放到后续批次）。 */
+    public IssuedApp rotateForTenant(long tenantId, String appId, String operator) {
+        requireOwned(tenantId, appId);
+        requireCipherConfigured();
+        String secret = generateSecret();
+        jdbc.update(SQL_ROTATE, cipher.encrypt(secret), appId);
+        store.invalidate(appId);
+        publish("APP_SELF_ROTATE", appId, tenantId, "secret=rotated", operator);
+        log.info("门户轮换接入密钥：appId={}, tenantId={}, operator={}", appId, tenantId, operator);
+        return new IssuedApp(findConsoleView(tenantId, appId), secret);
+    }
+
+    /** 门户启停/改名/改过期时间；密钥轮换走独立接口，这里忽略 secret。 */
+    public ConsoleAppView updateForTenant(long tenantId, String appId, SelfUpdateCommand command, String operator) {
+        Map<String, Object> current = requireOwned(tenantId, appId);
+        String name = command.name() != null
+                ? command.name()
+                : (current.get("name") == null ? null : current.get("name").toString());
+        String status = command.enabled() == null
+                ? String.valueOf(current.get("status"))
+                : (command.enabled() ? "ENABLED" : "DISABLED");
+        int maxQps = command.maxQps() == null ? toInt(current.get("max_qps")) : Math.max(command.maxQps(), 0);
+        Object expiresAt;
+        if (Boolean.TRUE.equals(command.clearExpiresAt())) {
+            expiresAt = null;
+        } else if (command.expiresAt() != null) {
+            expiresAt = toTimestamp(command.expiresAt());
+        } else {
+            expiresAt = toTimestamp(toInstant(current.get("expires_at")));
+        }
+        jdbc.update(
+                "UPDATE tenant_app SET name = ?, status = ?, max_qps = ?, expires_at = ? "
+                        + "WHERE app_id = ? AND tenant_id = ? AND deleted = 0",
+                name,
+                status,
+                maxQps,
+                expiresAt,
+                appId,
+                tenantId);
+        store.invalidate(appId);
+        publish("APP_SELF_UPDATE", appId, tenantId, "status=" + status + ", maxQps=" + maxQps, operator);
+        return findConsoleView(tenantId, appId);
+    }
+
+    /** 门户删除：软删，历史调用日志仍能解析 appId。 */
+    public void deleteForTenant(long tenantId, String appId, String operator) {
+        requireOwned(tenantId, appId);
+        jdbc.update(
+                "UPDATE tenant_app SET deleted = 1 WHERE app_id = ? AND tenant_id = ? AND deleted = 0",
+                appId,
+                tenantId);
+        store.invalidate(appId);
+        publish("APP_SELF_DELETE", appId, tenantId, "deleted=1", operator);
+        log.info("门户删除接入应用：appId={}, tenantId={}, operator={}", appId, tenantId, operator);
+    }
+
+    /** 归属校验：不属于本租户一律按「不存在」处理，不泄露别家 appId 是否存在。 */
+    private Map<String, Object> requireOwned(long tenantId, String rawAppId) {
+        String appId = normalizeAppId(rawAppId);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT tenant_id, name, status, max_qps, expires_at FROM tenant_app WHERE app_id = ? AND deleted = 0",
+                appId);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        Long owner = toLong(rows.get(0).get("tenant_id"));
+        if (owner == null || owner != tenantId) {
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        return rows.get(0);
+    }
+
+    private ConsoleAppView findConsoleView(long tenantId, String appId) {
+        return listForTenant(tenantId).stream()
+                .filter(view -> view.appId().equals(appId))
+                .findFirst()
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId));
+    }
+
+    /** 门户 appId：{@code faq_} + 16 位 [a-z0-9]，天然满足全局唯一与签名串友好。 */
+    private static String generateAppId() {
+        String alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+        java.security.SecureRandom random = RANDOM;
+        StringBuilder builder = new StringBuilder("faq_");
+        for (int i = 0; i < 16; i++) {
+            builder.append(alphabet.charAt(random.nextInt(alphabet.length())));
+        }
+        return builder.toString();
+    }
+
+    /** 32 字节随机数转 base64url（43 位），满足签名密钥的最小长度与熵要求。 */
+    private static String generateSecret() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     public AppView create(CreateCommand command, String operator) {
@@ -271,7 +442,7 @@ public class AppCredentialService {
     private String normalizeAppId(String rawAppId) {
         String appId = rawAppId == null ? null : rawAppId.trim();
         if (appId == null || !APP_ID_PATTERN.matcher(appId).matches()) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "appId 只能是小写字母、数字与中划线，长度 2-64，且以字母或数字开头");
+            throw new BizException(ErrorCode.PARAM_INVALID, "appId 只能是小写字母、数字、下划线与中划线，长度 2-64，且以字母或数字开头");
         }
         return appId;
     }
@@ -340,7 +511,7 @@ public class AppCredentialService {
     }
 
     /**
-     * @param appId     应用标识：小写字母/数字/中划线，2-64 位
+     * @param appId     应用标识：小写字母/数字/下划线/中划线，2-64 位
      * @param tenantId  绑定租户
      * @param name      应用名称，可空
      * @param secret    签名密钥明文，≥16 位
@@ -418,4 +589,46 @@ public class AppCredentialService {
             this(appId, tenantId, name, status, secretMasked, source, secretRotatedAt, 0, null);
         }
     }
+
+    /**
+     * 门户视角的凭据：不带 tenantId（会话已经固定了租户），补上创建时间、最近调用与备注。
+     *
+     * @param appId        应用标识
+     * @param name         应用名称
+     * @param status       ENABLED / DISABLED
+     * @param secretMasked 掩码后的密钥
+     * @param source       DB / CONFIG
+     * @param maxQps       应用级 QPS 上限，0 表示跟随租户配额
+     * @param expiresAt    凭据到期时间
+     * @param createdAt    创建时间
+     * @param lastUsedAt   最近一次签名调用时间
+     * @param remark       备注
+     */
+    public record ConsoleAppView(
+            String appId,
+            String name,
+            String status,
+            String secretMasked,
+            String source,
+            int maxQps,
+            Instant expiresAt,
+            Instant createdAt,
+            Instant lastUsedAt,
+            String remark) {}
+
+    /**
+     * @param app    刚签发/轮换后的凭据视图
+     * @param secret 明文密钥，只在本次响应出现一次，之后无法再取
+     */
+    public record IssuedApp(ConsoleAppView app, String secret) {}
+
+    /**
+     * @param name           新名称，null 不改
+     * @param enabled        启停，null 不改
+     * @param maxQps         应用级 QPS，null 不改；0 取消覆盖
+     * @param expiresAt      新过期时间，null 不改
+     * @param clearExpiresAt true 表示清成永不过期
+     */
+    public record SelfUpdateCommand(
+            String name, Boolean enabled, Integer maxQps, Instant expiresAt, Boolean clearExpiresAt) {}
 }

@@ -36,10 +36,40 @@ public class TenantAdminService {
             + "(id, code, name, isolation, status, max_faq, max_qps, daily_token_limit) "
             + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?)";
 
+    /** 自助注册开通：多带接入模式、套餐、归属账号与试用到期。 */
+    private static final String SQL_INSERT_SELF_SERVICE = "INSERT INTO tenant "
+            + "(id, code, name, isolation, status, mode, plan_code, owner_user_id, trial_ends_at, "
+            + "max_faq, max_qps, daily_token_limit, onboarded) "
+            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?, ?, ?, ?, 0, 0)";
+
     private static final String SQL_UPDATE_QUOTA =
             "UPDATE tenant SET max_faq = ?, max_qps = ?, daily_token_limit = ? " + "WHERE id = ? AND deleted = 0";
 
     private static final String SQL_UPDATE_STATUS = "UPDATE tenant SET status = ? WHERE id = ? AND deleted = 0";
+
+    private static final String SQL_FIND_BY_OWNER = "SELECT id, code, name, mode, plan_code, status, trial_ends_at, "
+            + "expire_at, max_faq, max_qps, onboarded FROM tenant "
+            + "WHERE owner_user_id = ? AND deleted = 0 ORDER BY id LIMIT 1";
+
+    private static final String SQL_FIND_SELF_SERVICE = "SELECT id, code, name, mode, plan_code, status, "
+            + "trial_ends_at, expire_at, max_faq, max_qps, onboarded FROM tenant WHERE id = ? AND deleted = 0";
+
+    private static final RowMapper<SelfServiceTenant> SELF_SERVICE_MAPPER = (rs, rowNum) -> {
+        Timestamp trialEndsAt = rs.getTimestamp("trial_ends_at");
+        Timestamp expireAt = rs.getTimestamp("expire_at");
+        return new SelfServiceTenant(
+                rs.getLong("id"),
+                rs.getString("code"),
+                rs.getString("name"),
+                rs.getString("mode"),
+                rs.getString("plan_code"),
+                rs.getString("status"),
+                trialEndsAt == null ? null : trialEndsAt.toInstant(),
+                expireAt == null ? null : expireAt.toInstant(),
+                rs.getInt("max_faq"),
+                rs.getInt("max_qps"),
+                rs.getBoolean("onboarded"));
+    };
 
     private static final RowMapper<TenantRow> ROW_MAPPER = (rs, rowNum) -> {
         Timestamp expireAt = rs.getTimestamp("expire_at");
@@ -56,10 +86,17 @@ public class TenantAdminService {
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcTenantRegistry registry;
+    /** 可选：改了接入模式就顺手失效闸门缓存，避免门户切完还要等一个 TTL。 */
+    private final TenantModeGate modeGate;
 
     public TenantAdminService(JdbcTemplate jdbcTemplate, JdbcTenantRegistry registry) {
+        this(jdbcTemplate, registry, null);
+    }
+
+    public TenantAdminService(JdbcTemplate jdbcTemplate, JdbcTenantRegistry registry, TenantModeGate modeGate) {
         this.jdbcTemplate = jdbcTemplate;
         this.registry = registry;
+        this.modeGate = modeGate;
     }
 
     public List<TenantRow> list() {
@@ -93,6 +130,56 @@ public class TenantAdminService {
         return find(id);
     }
 
+    /**
+     * 自助注册开通租户：由门户在注册事务里调用，不经过平台令牌。
+     *
+     * <p>与平台端 {@link #create} 的差别只在多写模式、套餐、归属账号与试用到期；
+     * 配额仍走同一套校验，避免"自助注册绕过配额下限"的口子。</p>
+     *
+     * @return 新租户 ID
+     */
+    public Long createSelfService(
+            String code,
+            String name,
+            String mode,
+            String planCode,
+            long ownerUserId,
+            Instant trialEndsAt,
+            int maxFaq,
+            int maxQps) {
+        if (code == null || code.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "code 不能为空");
+        }
+        if (name == null || name.isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "name 不能为空");
+        }
+        if (maxFaq <= 0 || maxQps <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "maxFaq / maxQps 必须大于 0");
+        }
+        String normalizedMode = mode == null || mode.isBlank() ? "FAQ" : mode.trim();
+        if (!List.of("FAQ", "BOT", "BOTH").contains(normalizedMode)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "接入模式只能是 FAQ / BOT / BOTH");
+        }
+        long id = SnowflakeIds.next();
+        try {
+            jdbcTemplate.update(
+                    SQL_INSERT_SELF_SERVICE,
+                    id,
+                    code.trim(),
+                    name.trim(),
+                    normalizedMode,
+                    planCode,
+                    ownerUserId,
+                    trialEndsAt == null ? null : Timestamp.from(trialEndsAt),
+                    maxFaq,
+                    maxQps);
+        } catch (DuplicateKeyException ex) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "租户编码已存在：" + code.trim());
+        }
+        log.info("[tenant={}] 自助注册开通租户：code={} mode={} owner={}", id, code.trim(), normalizedMode, ownerUserId);
+        return id;
+    }
+
     public TenantRow updateQuota(Long id, int maxFaq, int maxQps, long dailyTokenLimit) {
         if (maxFaq <= 0 || maxQps <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "maxFaq / maxQps 必须大于 0");
@@ -121,6 +208,64 @@ public class TenantAdminService {
         log.info("[tenant={}] 平台端变更租户状态：{}", id, status);
         return find(id);
     }
+
+    /** 门户按归属账号查租户：P0 一人一租户，取最早的一条。 */
+    public java.util.Optional<SelfServiceTenant> findByOwner(long ownerUserId) {
+        List<SelfServiceTenant> rows = jdbcTemplate.query(SQL_FIND_BY_OWNER, SELF_SERVICE_MAPPER, ownerUserId);
+        return rows.stream().findFirst();
+    }
+
+    /** 门户按会话里的租户 ID 查（成员在自己租户下也走这里，不再依赖 owner）。 */
+    public java.util.Optional<SelfServiceTenant> findSelfService(long id) {
+        List<SelfServiceTenant> rows = jdbcTemplate.query(SQL_FIND_SELF_SERVICE, SELF_SERVICE_MAPPER, id);
+        return rows.stream().findFirst();
+    }
+
+    /** 引导向导第一步：切接入模式。 */
+    public void updateMode(Long id, String mode) {
+        if (mode == null || !List.of("FAQ", "BOT", "BOTH").contains(mode.trim())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "接入模式只能是 FAQ / BOT / BOTH");
+        }
+        int updated = jdbcTemplate.update("UPDATE tenant SET mode = ? WHERE id = ? AND deleted = 0", mode.trim(), id);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.TENANT_MISSING, "租户不存在：" + id);
+        }
+        invalidate(id);
+        if (modeGate != null) {
+            modeGate.invalidate(id);
+        }
+    }
+
+    /** 引导向导完成标记，只影响门户的提示，不影响鉴权。 */
+    public void markOnboarded(Long id) {
+        jdbcTemplate.update("UPDATE tenant SET onboarded = 1 WHERE id = ? AND deleted = 0", id);
+    }
+
+    /**
+     * @param id         租户 ID
+     * @param code       租户编码
+     * @param name       租户名称
+     * @param mode       接入模式 FAQ/BOT/BOTH
+     * @param planCode   套餐编码
+     * @param status     ENABLED/DISABLED
+     * @param trialEndsAt 试用到期
+     * @param expireAt   正式到期
+     * @param maxFaq     FAQ 上限
+     * @param maxQps     QPS 上限
+     * @param onboarded  引导是否完成
+     */
+    public record SelfServiceTenant(
+            @JsonSerialize(using = ToStringSerializer.class) Long id,
+            String code,
+            String name,
+            String mode,
+            String planCode,
+            String status,
+            Instant trialEndsAt,
+            Instant expireAt,
+            int maxFaq,
+            int maxQps,
+            boolean onboarded) {}
 
     /** 主动失效本地缓存：多实例部署时其他实例仍要等缓存 TTL 过期。 */
     public void invalidate(Long id) {

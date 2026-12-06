@@ -1,0 +1,72 @@
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
+import { request } from '@/utils/request'
+import { useUserStore } from '@/stores/user'
+
+const router = useRouter()
+const userStore = useUserStore()
+
+const form = reactive({ oldPassword: '', newPassword: '', confirm: '' })
+const saving = ref(false)
+
+async function changePassword() {
+  if (form.newPassword.length < 8) {
+    ElMessage.warning('新口令至少 8 位')
+    return
+  }
+  if (form.newPassword !== form.confirm) {
+    ElMessage.warning('两次输入不一致')
+    return
+  }
+  saving.value = true
+  try {
+    await request({ url: '/auth/password', method: 'put', data: { oldPassword: form.oldPassword, newPassword: form.newPassword } })
+    ElMessage.success('口令已修改，请重新登录')
+    await userStore.logout()
+    router.replace('/login')
+  } finally {
+    saving.value = false
+  }
+}
+</script>
+
+<template>
+  <div>
+    <h2 class="page-title">账号设置</h2>
+    <p class="page-sub">一个账号对应一个租户；租户下所有凭据共享同一份额度与词库。</p>
+
+    <el-row :gutter="18">
+      <el-col :span="10">
+        <el-card>
+          <template #header><b>账号信息</b></template>
+          <el-descriptions :column="1" border>
+            <el-descriptions-item label="租户">{{ userStore.me?.tenantName }}</el-descriptions-item>
+            <el-descriptions-item label="租户编码">{{ userStore.me?.tenantCode }}</el-descriptions-item>
+            <el-descriptions-item label="手机号">{{ userStore.me?.maskedPhone }}</el-descriptions-item>
+            <el-descriptions-item label="使用模式">{{ userStore.me?.mode }}</el-descriptions-item>
+            <el-descriptions-item label="当前套餐">{{ userStore.me?.planCode }}</el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+      </el-col>
+      <el-col :span="14">
+        <el-card>
+          <template #header><b>修改口令</b></template>
+          <el-form label-position="top" style="max-width: 420px">
+            <el-form-item label="原口令">
+              <el-input v-model="form.oldPassword" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="新口令（8-64 位）">
+              <el-input v-model="form.newPassword" type="password" show-password />
+            </el-form-item>
+            <el-form-item label="确认新口令">
+              <el-input v-model="form.confirm" type="password" show-password />
+            </el-form-item>
+          </el-form>
+          <el-button type="primary" :loading="saving" @click="changePassword">保存并重新登录</el-button>
+        </el-card>
+      </el-col>
+    </el-row>
+  </div>
+</template>

@@ -12,6 +12,7 @@ import com.faqplatform.statistic.QaStatAggregationJob;
 import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
 import com.faqplatform.statistic.QaStatTrend;
+import com.faqplatform.statistic.TenantUsageQuery;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -90,6 +91,13 @@ public class StatisticAutoConfiguration {
     @ConditionalOnMissingBean
     public QaStatTrend qaStatTrend(JdbcTemplate jdbcTemplate) {
         return new QaStatTrend(jdbcTemplate);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    public TenantUsageQuery tenantUsageQuery(JdbcTemplate jdbcTemplate, QaStatTrend qaStatTrend) {
+        return new TenantUsageQuery(jdbcTemplate, qaStatTrend);
     }
 
     @Bean

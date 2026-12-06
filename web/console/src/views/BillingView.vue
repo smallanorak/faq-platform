@@ -1,0 +1,366 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import { request } from '@/utils/request'
+
+interface Plan {
+  code: string
+  name: string
+  billingMode: string
+  priceCent: number
+  period: string
+  includedCalls: number
+  includedTokens: number
+  overageCallsCent: number
+  overageTokensCent: number
+  maxQps: number
+  maxFaq: number
+  allowCustomModel: boolean
+  trialDays: number
+}
+interface Subscription {
+  planCode: string
+  status: string
+  startAt: string
+  endAt: string
+  autoRenew: boolean
+}
+interface CycleUsage {
+  plan: Plan
+  usedCalls: number
+  usedTokens: number
+  startAt: string
+  endAt: string
+}
+interface Overview {
+  subscription?: Subscription
+  usage?: CycleUsage
+  balanceCent: number
+  channels: string[]
+}
+interface Bill {
+  id: number
+  period: string
+  billingMode: string
+  calls: number
+  tokens: number
+  amountCent: number
+  status: string
+  issuedAt?: string
+}
+interface Ledger {
+  id: number
+  type: string
+  amountCent: number
+  balanceAfterCent: number
+  refType?: string
+  refId?: string
+  remark?: string
+  createdAt: string
+}
+interface Order {
+  outTradeNo: string
+  scene: string
+  channel: string
+  amountCent: number
+  status: string
+  payUrl?: string
+  expireAt: string
+  subject: string
+  manual: boolean
+}
+
+const overview = ref<Overview | null>(null)
+const plans = ref<Plan[]>([])
+const bills = ref<Bill[]>([])
+const ledger = ref<Ledger[]>([])
+const tab = ref('plans')
+
+const rechargeVisible = ref(false)
+const rechargeForm = reactive({ amountYuan: 100, channel: 'MOCK' })
+const subscribeVisible = ref(false)
+const subscribeForm = reactive({ planCode: '', months: 1, channel: 'MOCK' })
+const order = ref<Order | null>(null)
+const orderVisible = ref(false)
+
+function yuan(cent: number) {
+  return '¥' + (cent / 100).toFixed(2)
+}
+
+async function load() {
+  const [o, p] = await Promise.all([
+    request<Overview>({ url: '/billing/overview', method: 'get' }),
+    request<Plan[]>({ url: '/billing/plans', method: 'get' })
+  ])
+  overview.value = o
+  plans.value = p
+}
+
+async function loadBills() {
+  const data = await request<{ items: Bill[] }>({ url: '/billing/bills', method: 'get' })
+  bills.value = data.items
+}
+
+async function loadLedger() {
+  const data = await request<{ items: Ledger[] }>({ url: '/billing/ledger', method: 'get' })
+  ledger.value = data.items
+}
+
+async function doRecharge() {
+  const cent = Math.round(Number(rechargeForm.amountYuan) * 100)
+  if (cent < 100) {
+    ElMessage.warning('最低充值 ¥1.00')
+    return
+  }
+  order.value = await request<Order>({
+    url: '/billing/recharge',
+    method: 'post',
+    data: { amountCent: cent, channel: rechargeForm.channel }
+  })
+  rechargeVisible.value = false
+  orderVisible.value = true
+}
+
+function openSubscribe(plan: Plan) {
+  if (plan.billingMode === 'TRAFFIC') {
+    ElMessage.info('按量付费无需订阅，充余额即可按次计费')
+    return
+  }
+  subscribeForm.planCode = plan.code
+  subscribeVisible.value = true
+}
+
+async function doSubscribe() {
+  order.value = await request<Order>({
+    url: '/billing/subscribe',
+    method: 'post',
+    data: { planCode: subscribeForm.planCode, months: subscribeForm.months, channel: subscribeForm.channel }
+  })
+  subscribeVisible.value = false
+  orderVisible.value = true
+}
+
+async function simulatePay() {
+  if (!order.value) return
+  await request({ url: `/billing/orders/${order.value.outTradeNo}/mock-pay`, method: 'post' })
+  ElMessage.success('沙箱支付成功')
+  order.value = await request<Order>({ url: `/billing/orders/${order.value.outTradeNo}`, method: 'get' })
+  await load()
+}
+
+async function syncOrder() {
+  if (!order.value) return
+  order.value = await request<Order>({ url: `/billing/orders/${order.value.outTradeNo}/sync`, method: 'get' })
+  await load()
+}
+
+onMounted(async () => {
+  await load()
+  await loadBills()
+  await loadLedger()
+})
+</script>
+
+<template>
+  <div>
+    <h2 class="page-title">计费与账单</h2>
+    <p class="page-sub">订阅套餐按月预付，超出部分按量计费；余额充值只进余额，不自动续订。</p>
+
+    <el-card style="margin-bottom: 18px">
+      <div class="overview">
+        <div>
+          <div class="label">当前套餐</div>
+          <div class="value">{{ overview?.subscription?.planCode || '按量付费' }}</div>
+          <div class="sub" v-if="overview?.subscription?.endAt">到期 {{ overview.subscription.endAt.slice(0, 10) }}</div>
+        </div>
+        <div>
+          <div class="label">本周期已用</div>
+          <div class="value">{{ overview?.usage?.usedCalls ?? 0 }} 次</div>
+          <div class="sub">{{ ((overview?.usage?.usedTokens ?? 0) / 1000).toFixed(1) }}k token</div>
+        </div>
+        <div>
+          <div class="label">账户余额</div>
+          <div class="value">{{ yuan(overview?.balanceCent ?? 0) }}</div>
+          <div class="sub">可用于按量扣费</div>
+        </div>
+        <el-button type="primary" @click="rechargeVisible = true">充值</el-button>
+      </div>
+    </el-card>
+
+    <el-tabs v-model="tab">
+      <el-tab-pane label="套餐" name="plans">
+        <div class="plan-grid">
+          <el-card v-for="plan in plans" :key="plan.code" class="plan" :class="{ active: overview?.subscription?.planCode === plan.code }">
+            <div class="plan-name">{{ plan.name }}</div>
+            <div class="plan-price">
+              <template v-if="plan.billingMode === 'TRAFFIC'">按量计费</template>
+              <template v-else>{{ yuan(plan.priceCent) }}<span class="unit">/{{ plan.period === 'YEAR' ? '年' : '月' }}</span></template>
+            </div>
+            <ul class="plan-list">
+              <li v-if="plan.includedCalls">含 {{ plan.includedCalls.toLocaleString() }} 次请求</li>
+              <li v-if="plan.includedTokens">含 {{ (plan.includedTokens / 1000).toLocaleString() }}k token</li>
+              <li v-if="plan.overageCallsCent">超出 {{ plan.overageCallsCent }} 分/千次</li>
+              <li v-if="plan.overageTokensCent">超出 {{ plan.overageTokensCent }} 分/千 token</li>
+              <li>QPS {{ plan.maxQps }} · FAQ 上限 {{ plan.maxFaq }}</li>
+              <li>{{ plan.allowCustomModel ? '支持自有模型' : '仅平台模型' }}</li>
+            </ul>
+            <el-button :type="plan.billingMode === 'TRAFFIC' ? 'default' : 'primary'" style="width: 100%" @click="openSubscribe(plan)">
+              {{ plan.billingMode === 'TRAFFIC' ? '按量使用' : '订阅' }}
+            </el-button>
+          </el-card>
+        </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="账单" name="bills">
+        <el-table :data="bills" empty-text="还没有出账">
+          <el-table-column prop="period" label="账期" width="120" />
+          <el-table-column prop="billingMode" label="计费方式" width="120" />
+          <el-table-column prop="calls" label="调用次数" width="120" />
+          <el-table-column label="token" width="120">
+            <template #default="{ row }">{{ row.tokens.toLocaleString() }}</template>
+          </el-table-column>
+          <el-table-column label="金额" width="120">
+            <template #default="{ row }">{{ yuan(row.amountCent) }}</template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column prop="issuedAt" label="出账时间" min-width="170" />
+        </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="流水" name="ledger">
+        <el-table :data="ledger" empty-text="还没有资金变动">
+          <el-table-column prop="createdAt" label="时间" min-width="170" />
+          <el-table-column prop="type" label="类型" width="130" />
+          <el-table-column label="金额" width="120">
+            <template #default="{ row }">{{ yuan(row.amountCent) }}</template>
+          </el-table-column>
+          <el-table-column label="余额" width="120">
+            <template #default="{ row }">{{ yuan(row.balanceAfterCent) }}</template>
+          </el-table-column>
+          <el-table-column prop="remark" label="备注" min-width="220" />
+        </el-table>
+      </el-tab-pane>
+    </el-tabs>
+
+    <el-dialog v-model="rechargeVisible" title="余额充值" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="金额（元）">
+          <el-input-number v-model="rechargeForm.amountYuan" :min="1" :max="1000000" :step="100" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="支付通道">
+          <el-select v-model="rechargeForm.channel" style="width: 100%">
+            <el-option label="沙箱支付（演示）" value="MOCK" />
+            <el-option label="人工转账（对公）" value="MANUAL" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="rechargeVisible = false">取消</el-button>
+        <el-button type="primary" @click="doRecharge">创建订单</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="subscribeVisible" title="订阅套餐" width="420px">
+      <el-form label-position="top">
+        <el-form-item label="套餐"><el-input :model-value="subscribeForm.planCode" disabled /></el-form-item>
+        <el-form-item label="时长（月）">
+          <el-input-number v-model="subscribeForm.months" :min="1" :max="36" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="支付通道">
+          <el-select v-model="subscribeForm.channel" style="width: 100%">
+            <el-option label="沙箱支付（演示）" value="MOCK" />
+            <el-option label="人工转账（对公）" value="MANUAL" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="subscribeVisible = false">取消</el-button>
+        <el-button type="primary" @click="doSubscribe">创建订单</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="orderVisible" title="支付订单" width="480px">
+      <el-descriptions v-if="order" :column="1" border>
+        <el-descriptions-item label="订单号">{{ order.outTradeNo }}</el-descriptions-item>
+        <el-descriptions-item label="商品">{{ order.subject }}</el-descriptions-item>
+        <el-descriptions-item label="金额">{{ yuan(order.amountCent) }}</el-descriptions-item>
+        <el-descriptions-item label="通道">{{ order.channel }}</el-descriptions-item>
+        <el-descriptions-item label="状态">{{ order.status }}</el-descriptions-item>
+        <el-descriptions-item label="失效时间">{{ order.expireAt }}</el-descriptions-item>
+      </el-descriptions>
+      <el-alert
+        v-if="order?.manual"
+        type="info"
+        :closable="false"
+        style="margin-top: 12px"
+        title="人工转账：请按方案文档中的对公账户汇款，并在备注填写订单号；平台确认后自动入账。"
+      />
+      <template #footer>
+        <el-button @click="orderVisible = false">关闭</el-button>
+        <el-button v-if="order && order.status === 'PENDING' && order.channel === 'MOCK'" type="success" @click="simulatePay">
+          模拟支付成功
+        </el-button>
+        <el-button @click="syncOrder">刷新状态</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.overview {
+  display: flex;
+  align-items: center;
+  gap: 48px;
+}
+.overview .label {
+  color: #6b7280;
+  font-size: 12px;
+}
+.overview .value {
+  font-size: 22px;
+  font-weight: 600;
+  color: #1f2937;
+  margin-top: 6px;
+}
+.overview .sub {
+  color: #9aa4b2;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.plan-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 16px;
+}
+.plan {
+  border: 1px solid #e5e7eb;
+}
+.plan.active {
+  border-color: #2f5fd0;
+  box-shadow: 0 0 0 1px #2f5fd0 inset;
+}
+.plan-name {
+  font-size: 16px;
+  font-weight: 600;
+}
+.plan-price {
+  font-size: 24px;
+  font-weight: 700;
+  color: #2f5fd0;
+  margin: 10px 0;
+}
+.plan-price .unit {
+  font-size: 12px;
+  font-weight: 400;
+  color: #6b7280;
+}
+.plan-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 16px;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.9;
+  min-height: 120px;
+}
+</style>
