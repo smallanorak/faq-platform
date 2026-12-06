@@ -32,8 +32,8 @@ class BillingServiceTest {
                         + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
                         + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
         jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
-                + "plan_code VARCHAR(32), status VARCHAR(16), start_at TIMESTAMP, end_at TIMESTAMP NULL, "
-                + "auto_renew BOOLEAN DEFAULT FALSE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "plan_code VARCHAR(32), status VARCHAR(16), active_flag TINYINT NULL, start_at TIMESTAMP, end_at TIMESTAMP NULL, "
+                + "auto_renew BOOLEAN DEFAULT FALSE, cancel_at_period_end BOOLEAN DEFAULT FALSE, canceled_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, deleted TINYINT DEFAULT 0)");
         jdbc.execute(
                 "CREATE TABLE ledger_entry (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, type VARCHAR(16), "
@@ -52,6 +52,9 @@ class BillingServiceTest {
                         + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
                         + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
                         + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
+        jdbc.execute("CREATE TABLE billing_account (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNIQUE, "
+                + "credit_limit_cent BIGINT DEFAULT 0, spend_cap_cent BIGINT DEFAULT 0, reserved_cent BIGINT DEFAULT 0, "
+                + "status VARCHAR(16) DEFAULT 'ENABLED')");
         jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
                 + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "
                 + "VALUES ('PAYG','按量付费','TRAFFIC',0,NULL,0,0,150,200,20,5000,0,0,'ENABLED',20)");
@@ -212,6 +215,18 @@ class BillingServiceTest {
         billing.generateBills(YearMonth.of(2026, 11));
         long billId = billing.bills(1L, 1, 10).items().get(0).id();
         assertThatThrownBy(() -> billing.billItems(2L, billId)).isInstanceOf(BizException.class);
+    }
+
+    @Test
+    void accountUpdateIsUpsertAndStatusIsVisible() {
+        billing.updateAccount(1L, 5000, 20000, "ENABLED");
+        billing.updateAccount(1L, 8000, 30000, "SUSPENDED");
+
+        BillingService.AccountView account = billing.account(1L);
+        assertThat(account.creditLimitCent()).isEqualTo(8000);
+        assertThat(account.spendCapCent()).isEqualTo(30000);
+        assertThat(account.status()).isEqualTo("SUSPENDED");
+        assertThat(billing.accountStatus(1L)).isEqualTo("SUSPENDED");
     }
 
     private void insertUsage(Date date, long calls, long prompt, long completion, long billable) {

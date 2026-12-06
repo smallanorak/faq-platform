@@ -27,6 +27,7 @@ public final class ErrorCodeStatus {
                     USR_BAD_CREDENTIALS,
                     USR_LOGIN_REQUIRED -> HttpStatus.UNAUTHORIZED;
             case BIL_BALANCE_INSUFFICIENT -> HttpStatus.PAYMENT_REQUIRED;
+            case BIL_METER_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case FAQ_CONFLICT, FAQ_STATUS_INVALID, IDEMPOTENT_IN_PROGRESS, USR_PHONE_REGISTERED -> HttpStatus.CONFLICT;
             case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;

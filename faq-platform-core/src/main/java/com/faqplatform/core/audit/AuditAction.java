@@ -67,7 +67,9 @@ public enum AuditAction {
     /** 租户确认文档拆解结果并入库为 FAQ 草稿 */
     FAQ_DOC_COMMIT,
     /** 平台端以只读方式查看某个租户的 FAQ 内容（列表或详情），用于排障与内容审计 */
-    PLATFORM_VIEW_FAQ;
+    PLATFORM_VIEW_FAQ,
+    /** 平台端调整租户计费账户：授信、消费上限或启停 */
+    PLATFORM_BILLING_UPDATE;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

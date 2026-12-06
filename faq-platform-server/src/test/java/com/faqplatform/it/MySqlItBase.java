@@ -25,6 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
             "faq.admin.tokens[0].tenant-id=9001",
             "faq.admin.tokens[0].role=TENANT_ADMIN",
             "faq.openapi.store=memory",
+            "faq.billing.mock-enabled=true",
             "faq.webhook.enabled=false",
             "faq.stat.aggregation.enabled=false",
             "faq.cluster.enabled=false",

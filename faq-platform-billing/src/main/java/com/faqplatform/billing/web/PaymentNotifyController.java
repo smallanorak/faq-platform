@@ -4,6 +4,7 @@ import com.faqplatform.billing.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -44,7 +45,14 @@ public class PaymentNotifyController {
             })
     @Operation(summary = "支付结果回调", description = "验签通过且金额一致时置订单 PAID 并入账；重复回调幂等")
     public String notify(
-            @PathVariable String channel, @RequestBody(required = false) String body, HttpServletRequest request) {
+            @PathVariable String channel,
+            @RequestBody(required = false) String body,
+            HttpServletRequest request,
+            HttpServletResponse response) {
+        if ("MOCK".equalsIgnoreCase(channel)) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return "FAIL";
+        }
         Map<String, String> headers = new LinkedHashMap<>();
         Collections.list(request.getHeaderNames())
                 .forEach(name -> headers.put(name.toLowerCase(), request.getHeader(name)));

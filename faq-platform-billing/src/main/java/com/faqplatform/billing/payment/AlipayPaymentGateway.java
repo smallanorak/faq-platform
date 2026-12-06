@@ -123,6 +123,64 @@ public class AlipayPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean close(String outTradeNo) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, String> params = common(cfg, "alipay.trade.close");
+        params.put("biz_content", write(Map.of("out_trade_no", outTradeNo)));
+        PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
+        params.put("sign", ChannelCrypto.sign(content(params), key));
+        try {
+            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(gateway(cfg)))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(form(params), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode node = mapper.readTree(response.body()).path("alipay_trade_close_response");
+            if ("10000".equals(node.path("code").asText())) {
+                return true;
+            }
+            return "ACQ.TRADE_NOT_EXIST".equals(node.path("sub_code").asText());
+        } catch (Exception e) {
+            throw new IllegalStateException("调用支付宝关单失败：" + e.getMessage(), e);
+        }
+    }
+
+    @Override
+    public RefundResult refund(RefundRequest request) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, String> params = common(cfg, "alipay.trade.refund");
+        Map<String, Object> biz = new LinkedHashMap<>();
+        biz.put("out_trade_no", request.outTradeNo());
+        biz.put("refund_amount", yuan(request.amountCent()));
+        biz.put("out_request_no", request.outRefundNo());
+        if (request.reason() != null && !request.reason().isBlank()) {
+            biz.put("refund_reason", truncate(request.reason(), 120));
+        }
+        params.put("biz_content", write(biz));
+        PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
+        params.put("sign", ChannelCrypto.sign(content(params), key));
+        try {
+            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(gateway(cfg)))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(form(params), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode node = mapper.readTree(response.body()).path("alipay_trade_refund_response");
+            if (!"10000".equals(node.path("code").asText())) {
+                return new RefundResult(false, null, node.path("sub_msg").asText("退款失败"));
+            }
+            return new RefundResult(
+                    true, node.path("trade_no").asText(null), node.path("msg").asText("OK"));
+        } catch (Exception e) {
+            throw new IllegalStateException("调用支付宝退款失败：" + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {

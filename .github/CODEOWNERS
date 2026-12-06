@@ -1,0 +1,9 @@
+# 默认由仓库维护者审核；模块边界变化、数据库迁移与安全配置必须由维护者过目。
+* @smallanorak
+
+/faq-platform-server/src/main/resources/db/migration/ @smallanorak
+/faq-platform-core/src/main/java/com/faqplatform/core/ @smallanorak
+/deploy/ @smallanorak
+/docker/ @smallanorak
+/.github/workflows/ @smallanorak
+/SECURITY.md @smallanorak

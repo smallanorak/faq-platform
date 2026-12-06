@@ -39,6 +39,7 @@ public enum ErrorCode {
     BIL_QUOTA_EXCEEDED("BIL2001", "套餐额度已用尽"),
     BIL_PLAN_UNSUPPORTED("BIL2002", "当前套餐不支持该能力"),
     BIL_BALANCE_INSUFFICIENT("BIL2003", "余额不足"),
+    BIL_METER_UNAVAILABLE("BIL2004", "计费计量暂不可用"),
 
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
     IMPORT_FAILED("IMPORT400", "导入失败"),

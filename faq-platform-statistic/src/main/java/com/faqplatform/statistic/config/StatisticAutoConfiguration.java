@@ -4,6 +4,7 @@ import com.faqplatform.core.context.TraceTaskDecorator;
 import com.faqplatform.statistic.AuditLogQuery;
 import com.faqplatform.statistic.AuditLogRecorder;
 import com.faqplatform.statistic.CallLogQuery;
+import com.faqplatform.statistic.DataRetentionJob;
 import com.faqplatform.statistic.FeedbackTodoQuery;
 import com.faqplatform.statistic.JdbcTokenQuotaGuard;
 import com.faqplatform.statistic.PlatformUsageQuery;
@@ -13,8 +14,11 @@ import com.faqplatform.statistic.QaStatAggregator;
 import com.faqplatform.statistic.QaStatOverview;
 import com.faqplatform.statistic.QaStatTrend;
 import com.faqplatform.statistic.TenantUsageQuery;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
@@ -42,7 +46,7 @@ public class StatisticAutoConfiguration {
 
     @Bean(name = "qaEventListener")
     @ConditionalOnMissingBean(name = "qaEventListener")
-    public ThreadPoolTaskExecutor qaEventListener() {
+    public ThreadPoolTaskExecutor qaEventListener(ObjectProvider<MeterRegistry> meterRegistry) {
         ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
         executor.setCorePoolSize(2);
         executor.setMaxPoolSize(4);
@@ -50,8 +54,16 @@ public class StatisticAutoConfiguration {
         executor.setThreadNamePrefix("qa-event-");
         // 埋点在线程池里执行，traceId 必须从请求线程带过来，否则落库日志对不上请求
         executor.setTaskDecorator(new TraceTaskDecorator());
-        executor.setRejectedExecutionHandler((task, pool) ->
-                log.warn("问答埋点队列已满（容量 {}），丢弃该次事件", pool.getQueue().size()));
+        AtomicLong dropped = new AtomicLong();
+        executor.setRejectedExecutionHandler((task, pool) -> {
+            long total = dropped.incrementAndGet();
+            meterRegistry.ifAvailable(registry -> registry.counter("faq.stat.event.dropped", "reason", "queue_full")
+                    .increment());
+            // 队列满时每个事件都打日志会放大故障；每 100 条提示一次即可
+            if (total == 1 || total % 100 == 0) {
+                log.warn("问答埋点队列已满（容量 {}），累计丢弃 {} 次事件", pool.getQueue().size(), total);
+            }
+        });
         executor.setWaitForTasksToCompleteOnShutdown(true);
         executor.setAwaitTerminationSeconds(5);
         executor.initialize();
@@ -141,5 +153,13 @@ public class StatisticAutoConfiguration {
     public QaStatAggregationJob qaStatAggregationJob(
             QaStatAggregator aggregator, @Value("${faq.stat.aggregation.backfill-days:2}") int backfillDays) {
         return new QaStatAggregationJob(aggregator, backfillDays);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.retention", name = "enabled", havingValue = "true")
+    public DataRetentionJob dataRetentionJob(JdbcTemplate jdbcTemplate) {
+        return new DataRetentionJob(jdbcTemplate);
     }
 }

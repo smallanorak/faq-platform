@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,7 +48,9 @@ public class BillingService {
             rs.getString("status"),
             toInstant(rs.getTimestamp("start_at")),
             toInstant(rs.getTimestamp("end_at")),
-            rs.getBoolean("auto_renew"));
+            rs.getBoolean("auto_renew"),
+            rs.getBoolean("cancel_at_period_end"),
+            toInstant(rs.getTimestamp("canceled_at")));
 
     private static final RowMapper<BillView> BILL_MAPPER = (rs, i) -> new BillView(
             rs.getLong("id"),
@@ -129,20 +132,157 @@ public class BillingService {
             start = LocalDate.now().withDayOfMonth(1).atStartOfDay();
             end = start.plusMonths(1);
         }
-        List<long[]> rows = jdbc.query(
-                "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
-                        + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
-                (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
-                tenantId,
-                Date.valueOf(start.toLocalDate()),
-                Date.valueOf(end.toLocalDate()));
-        long[] used = rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
+        long[] used = usageTotals(tenantId, start.toLocalDate(), end.toLocalDate());
         return new CycleUsage(
                 plan,
                 used[0],
                 used[1],
                 start.toInstant(java.time.ZoneOffset.UTC),
                 end.toInstant(java.time.ZoneOffset.UTC));
+    }
+
+    /**
+     * 读计费日汇总；旧库没有 meter 表时回落 qa_stat_daily，保证升级期与单测可运行。
+     */
+    private long[] usageTotals(long tenantId, LocalDate start, LocalDate end) {
+        try {
+            List<long[]> rows = jdbc.query(
+                    "SELECT COALESCE(SUM(calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
+                            + "FROM billing_meter_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
+                    (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
+                    tenantId,
+                    Date.valueOf(start),
+                    Date.valueOf(end));
+            return rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
+        } catch (DataAccessException missingMeter) {
+            List<long[]> rows = jdbc.query(
+                    "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
+                            + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
+                    (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
+                    tenantId,
+                    Date.valueOf(start),
+                    Date.valueOf(end));
+            return rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
+        }
+    }
+
+    private List<Long> billedTenantIds(YearMonth period) {
+        Date start = Date.valueOf(period.atDay(1));
+        Date end = Date.valueOf(period.plusMonths(1).atDay(1));
+        try {
+            return jdbc.queryForList(
+                    "SELECT DISTINCT tenant_id FROM billing_meter_daily WHERE stat_date >= ? AND stat_date < ?",
+                    Long.class,
+                    start,
+                    end);
+        } catch (DataAccessException missingMeter) {
+            return jdbc.queryForList(
+                    "SELECT DISTINCT tenant_id FROM qa_stat_daily WHERE stat_date >= ? AND stat_date < ?",
+                    Long.class,
+                    start,
+                    end);
+        }
+    }
+
+    /** 计费账户授信额度；未建账户/旧库返回 0。 */
+    public long creditLimit(long tenantId) {
+        return queryLong("SELECT COALESCE(credit_limit_cent,0) FROM billing_account WHERE tenant_id = ?", 0L, tenantId);
+    }
+
+    /** 单周期消费上限；0 表示不额外限制。 */
+    public long spendCap(long tenantId) {
+        return queryLong("SELECT COALESCE(spend_cap_cent,0) FROM billing_account WHERE tenant_id = ?", 0L, tenantId);
+    }
+
+    /** 当前有效预授权总额。 */
+    public long reservedCent(long tenantId) {
+        return queryLong(
+                "SELECT COALESCE(SUM(reserved_cent),0) FROM billing_reservation "
+                        + "WHERE tenant_id = ? AND status = 'RESERVED' AND expires_at > CURRENT_TIMESTAMP",
+                0L,
+                tenantId);
+    }
+
+    /** 当前周期实时未出账金额，按套餐单价估算。 */
+    public long unbilledCent(long tenantId) {
+        CycleUsage usage = cycleUsage(tenantId);
+        PlanView plan = usage.plan();
+        if (plan == null) {
+            return 0L;
+        }
+        if ("TIME".equals(plan.billingMode())) {
+            long overCalls = Math.max(usage.usedCalls() - plan.includedCalls(), 0);
+            long overTokens = Math.max(usage.usedTokens() - plan.includedTokens(), 0);
+            return ceilDiv(overCalls, 1000) * plan.overageCallsCent()
+                    + ceilDiv(overTokens, 1000) * plan.overageTokensCent();
+        }
+        return ceilDiv(usage.usedCalls(), 1000) * plan.overageCallsCent()
+                + ceilDiv(usage.usedTokens(), 1000) * plan.overageTokensCent();
+    }
+
+    /**
+     * 可用额度 = 余额 + 授信 - 实时未出账 - 预授权。
+     * 该值只用于闸门判断，不直接改余额；真正扣款仍走 {@link #consume}。
+     */
+    public long availableCent(long tenantId) {
+        return balance(tenantId) + creditLimit(tenantId) - unbilledCent(tenantId) - reservedCent(tenantId);
+    }
+
+    public boolean spendCapExceeded(long tenantId) {
+        long cap = spendCap(tenantId);
+        return cap > 0 && unbilledCent(tenantId) >= cap;
+    }
+
+    /** 计费账户状态；未建账户按 ENABLED 处理，避免存量租户被误停。 */
+    public String accountStatus(long tenantId) {
+        try {
+            List<String> rows = jdbc.query(
+                    "SELECT status FROM billing_account WHERE tenant_id = ?", (rs, i) -> rs.getString(1), tenantId);
+            return rows.isEmpty() || rows.get(0) == null ? "ENABLED" : rows.get(0);
+        } catch (DataAccessException missingTable) {
+            return "ENABLED";
+        }
+    }
+
+    /** 运营查看计费账户：额度、实时未出账与可用额度一并返回，避免多处口径。 */
+    public AccountView account(long tenantId) {
+        return new AccountView(
+                tenantId,
+                balance(tenantId),
+                creditLimit(tenantId),
+                spendCap(tenantId),
+                reservedCent(tenantId),
+                unbilledCent(tenantId),
+                availableCent(tenantId),
+                accountStatus(tenantId));
+    }
+
+    /** 运营调整授信、消费上限与账户状态；全部走 upsert，不改余额与流水。 */
+    @Transactional
+    public void updateAccount(long tenantId, long creditLimitCent, long spendCapCent, String status) {
+        if (creditLimitCent < 0 || spendCapCent < 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "授信与消费上限不能为负数");
+        }
+        if (!"ENABLED".equals(status) && !"SUSPENDED".equals(status)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账户状态只支持 ENABLED / SUSPENDED");
+        }
+        jdbc.update(
+                "INSERT INTO billing_account (tenant_id, credit_limit_cent, spend_cap_cent, status) "
+                        + "VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE credit_limit_cent = VALUES(credit_limit_cent), "
+                        + "spend_cap_cent = VALUES(spend_cap_cent), status = VALUES(status)",
+                tenantId,
+                creditLimitCent,
+                spendCapCent,
+                status);
+    }
+
+    private long queryLong(String sql, long fallback, Object... args) {
+        try {
+            Long value = jdbc.queryForObject(sql, Long.class, args);
+            return value == null ? fallback : value;
+        } catch (DataAccessException missingTable) {
+            return fallback;
+        }
     }
 
     public long balance(long tenantId) {
@@ -169,6 +309,11 @@ public class BillingService {
                 s,
                 (p - 1) * s);
         return new Page<>(items, total == null ? 0 : total, p, s);
+    }
+
+    /** 导出用全量流水，按时间倒序；仅用于租户自助导出，调用方自行限制频率。 */
+    public List<LedgerView> allLedger(long tenantId) {
+        return jdbc.query("SELECT * FROM ledger_entry WHERE tenant_id = ? ORDER BY id DESC", LEDGER_MAPPER, tenantId);
     }
 
     /**
@@ -240,11 +385,14 @@ public class BillingService {
     public void activate(long tenantId, PlanView plan, int months) {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime end = now.plusMonths(Math.max(months, 1));
+        lockTenant(tenantId);
         jdbc.update(
-                "UPDATE subscription SET status = 'EXPIRED' WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                "UPDATE subscription SET status = 'EXPIRED', active_flag = NULL "
+                        + "WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE','PAST_DUE')",
                 tenantId);
         jdbc.update(
-                "INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) VALUES (?, ?, 'ACTIVE', ?, ?)",
+                "INSERT INTO subscription (tenant_id, plan_code, status, active_flag, start_at, end_at) "
+                        + "VALUES (?, ?, 'ACTIVE', 1, ?, ?)",
                 tenantId,
                 plan.code(),
                 Timestamp.valueOf(now),
@@ -266,7 +414,8 @@ public class BillingService {
     @Transactional
     public void downgradeToFree(long tenantId, PlanView free) {
         jdbc.update(
-                "UPDATE subscription SET status = 'EXPIRED' WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                "UPDATE subscription SET status = 'EXPIRED', active_flag = NULL "
+                        + "WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE','PAST_DUE')",
                 tenantId);
         jdbc.update(
                 "UPDATE tenant SET plan_code = ?, max_qps = ?, max_faq = ?, expire_at = NULL WHERE id = ?",
@@ -279,8 +428,25 @@ public class BillingService {
     /** 开关自动续订；没有生效订阅时报错，避免用户以为开了实际没生效。 */
     public void setAutoRenew(long tenantId, boolean enabled) {
         int rows = jdbc.update(
-                "UPDATE subscription SET auto_renew = ? WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE')",
+                "UPDATE subscription SET auto_renew = ? WHERE tenant_id = ? "
+                        + "AND status IN ('TRIAL','ACTIVE','PAST_DUE')",
                 enabled,
+                tenantId);
+        if (rows == 0) {
+            throw new BizException(ErrorCode.NOT_FOUND, "当前没有生效中的订阅");
+        }
+    }
+
+    /**
+     * 到期取消：只标记 cancel_at_period_end，不立即停服；到期后由订阅到期任务降档。
+     * 恢复时清空标记与取消时间，订阅继续按原到期时间续费。
+     */
+    public void setCancelAtPeriodEnd(long tenantId, boolean cancel) {
+        int rows = jdbc.update(
+                "UPDATE subscription SET cancel_at_period_end = ?, canceled_at = ? "
+                        + "WHERE tenant_id = ? AND status IN ('TRIAL','ACTIVE','PAST_DUE')",
+                cancel,
+                cancel ? Timestamp.valueOf(LocalDateTime.now()) : null,
                 tenantId);
         if (rows == 0) {
             throw new BizException(ErrorCode.NOT_FOUND, "当前没有生效中的订阅");
@@ -297,6 +463,7 @@ public class BillingService {
     public int autoRenewDue(int days, int limit) {
         List<Long> ids = jdbc.queryForList(
                 "SELECT id FROM subscription WHERE deleted = 0 AND status = 'ACTIVE' AND auto_renew = 1 "
+                        + "AND cancel_at_period_end = 0 "
                         + "AND end_at IS NOT NULL AND end_at <= ? ORDER BY end_at LIMIT ?",
                 Long.class,
                 Timestamp.valueOf(LocalDateTime.now().plusDays(Math.max(days, 1))),
@@ -354,7 +521,10 @@ public class BillingService {
         }
         LocalDateTime base = row.endAt().isBefore(LocalDateTime.now()) ? LocalDateTime.now() : row.endAt();
         LocalDateTime newEnd = base.plusMonths(1);
-        jdbc.update("UPDATE subscription SET end_at = ? WHERE id = ?", Timestamp.valueOf(newEnd), row.id());
+        jdbc.update(
+                "UPDATE subscription SET end_at = ?, cancel_at_period_end = 0, canceled_at = NULL WHERE id = ?",
+                Timestamp.valueOf(newEnd),
+                row.id());
         jdbc.update(
                 "UPDATE tenant SET plan_code = ?, max_qps = ?, max_faq = ?, expire_at = ? WHERE id = ?",
                 row.planCode(),
@@ -377,6 +547,11 @@ public class BillingService {
                 s,
                 (p - 1) * s);
         return new Page<>(items, total == null ? 0 : total, p, s);
+    }
+
+    /** 导出用全量账单，按账期倒序。 */
+    public List<BillView> allBills(long tenantId) {
+        return jdbc.query("SELECT * FROM bill WHERE tenant_id = ? ORDER BY period DESC", BILL_MAPPER, tenantId);
     }
 
     /** 是否存在未结清账单：月结后未付、或只付了一部分。 */
@@ -486,6 +661,121 @@ public class BillingService {
     }
 
     /**
+     * 在线支付账单入账：只核销账单剩余金额，超出部分退回余额。
+     *
+     * <p>账单可能在订单创建后被余额支付或另一笔在线订单结清，因此这里必须按结算时的剩余额重新计算，
+     * 不能直接把账单置为全额已付，否则会吞掉重复支付的钱。</p>
+     */
+    @Transactional
+    public void settleBillPayment(long tenantId, Long billId, long amountCent, String outTradeNo) {
+        if (billId == null || amountCent <= 0) {
+            return;
+        }
+        lockTenant(tenantId);
+        List<BillSettlementRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillSettlementRow(
+                        rs.getLong("amount_cent"), rs.getLong("paid_cent"), rs.getString("status")),
+                billId,
+                tenantId);
+        long applied = 0;
+        if (!rows.isEmpty()) {
+            BillSettlementRow bill = rows.get(0);
+            if (!"PAID".equals(bill.status()) && !"VOID".equals(bill.status())) {
+                long remaining = Math.max(0, bill.amountCent() - bill.paidCent());
+                applied = Math.min(remaining, amountCent);
+                if (applied > 0) {
+                    long paid = bill.paidCent() + applied;
+                    String status = paid >= bill.amountCent() ? "PAID" : "PARTIAL";
+                    jdbc.update(
+                            "UPDATE bill SET paid_cent = ?, status = ?, paid_at = CASE WHEN ? = 'PAID' "
+                                    + "THEN CURRENT_TIMESTAMP ELSE paid_at END WHERE id = ? AND tenant_id = ?",
+                            paid,
+                            status,
+                            status,
+                            billId,
+                            tenantId);
+                }
+            }
+        }
+        long overpaid = amountCent - applied;
+        if (overpaid > 0) {
+            credit(tenantId, overpaid, "bill-overpay:" + outTradeNo, "ORDER", outTradeNo, "账单重复或超额支付退回余额");
+            log.warn("订单 {} 账单 {} 仅核销 {} 分，超付 {} 分已退回余额", outTradeNo, billId, applied, overpaid);
+        }
+    }
+
+    /**
+     * 余额退款：把已充值的余额原路退回，余额不足说明已被消费，拒绝退款。
+     *
+     * <p>幂等键由调用方按退款单号传入；同一笔退款重复执行不会重复扣余额。</p>
+     */
+    @Transactional
+    public void refundBalance(long tenantId, long amountCent, String idempotencyKey, String outTradeNo, String reason) {
+        if (amountCent <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "退款金额必须大于 0");
+        }
+        lockTenant(tenantId);
+        long balance = balance(tenantId);
+        if (balance < amountCent) {
+            throw new BizException(
+                    ErrorCode.BIL_BALANCE_INSUFFICIENT, "余额不足，无法退款：需 " + amountCent + " 分，当前 " + balance + " 分");
+        }
+        Integer exists = jdbc.queryForObject(
+                "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?", Integer.class, idempotencyKey);
+        if (exists != null && exists > 0) {
+            return;
+        }
+        jdbc.update(
+                "INSERT INTO ledger_entry (tenant_id, type, amount_cent, balance_after_cent, ref_type, ref_id, "
+                        + "idempotency_key, remark) VALUES (?, 'REFUND', ?, ?, 'ORDER', ?, ?, ?)",
+                tenantId,
+                -amountCent,
+                balance - amountCent,
+                outTradeNo,
+                idempotencyKey,
+                reason == null || reason.isBlank() ? "订单退款" : reason);
+    }
+
+    /**
+     * 在线账单退款回退：按账单当前已付金额回退，不允许超过已付金额。
+     *
+     * @return 实际回退金额；账单在退款前已不是已付状态时返回 0
+     */
+    @Transactional
+    public long reverseBillPayment(long tenantId, Long billId, long amountCent) {
+        if (billId == null || amountCent <= 0) {
+            return 0;
+        }
+        lockTenant(tenantId);
+        List<BillSettlementRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillSettlementRow(
+                        rs.getLong("amount_cent"), rs.getLong("paid_cent"), rs.getString("status")),
+                billId,
+                tenantId);
+        if (rows.isEmpty()) {
+            return 0;
+        }
+        BillSettlementRow bill = rows.get(0);
+        if ("VOID".equals(bill.status()) || bill.paidCent() <= 0) {
+            return 0;
+        }
+        long reversed = Math.min(bill.paidCent(), amountCent);
+        long paid = bill.paidCent() - reversed;
+        String status = paid <= 0 ? "ISSUED" : "PARTIAL";
+        jdbc.update(
+                "UPDATE bill SET paid_cent = ?, status = ?, paid_at = CASE WHEN ? = 0 THEN NULL ELSE paid_at END "
+                        + "WHERE id = ? AND tenant_id = ?",
+                paid,
+                status,
+                paid,
+                billId,
+                tenantId);
+        return reversed;
+    }
+
+    /**
      * 月结账单：按套餐模式把上月用量折成金额，写入 bill/bill_item。
      * 已存在的账单不覆盖（uk_bill_tenant_period），允许重复执行。
      *
@@ -494,11 +784,7 @@ public class BillingService {
     @Transactional
     public int generateBills(YearMonth period) {
         String p = period.toString();
-        List<Long> tenantIds = jdbc.queryForList(
-                "SELECT DISTINCT tenant_id FROM qa_stat_daily WHERE stat_date >= ? AND stat_date < ?",
-                Long.class,
-                Date.valueOf(period.atDay(1)),
-                Date.valueOf(period.plusMonths(1).atDay(1)));
+        List<Long> tenantIds = billedTenantIds(period);
         int created = 0;
         for (Long tenantId : tenantIds) {
             PlanView plan = currentPlan(tenantId).orElse(null);
@@ -506,14 +792,8 @@ public class BillingService {
             if (plan == null || "FREE".equals(plan.code())) {
                 continue;
             }
-            long[] used = jdbc.query(
-                            "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
-                                    + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
-                            (rs, i) -> new long[] {rs.getLong(1), rs.getLong(2)},
-                            tenantId,
-                            Date.valueOf(period.atDay(1)),
-                            Date.valueOf(period.plusMonths(1).atDay(1)))
-                    .get(0);
+            long[] used =
+                    usageTotals(tenantId, period.atDay(1), period.plusMonths(1).atDay(1));
             long calls = used[0];
             long tokens = used[1];
             List<BillItemView> items = new ArrayList<>();
@@ -612,7 +892,24 @@ public class BillingService {
             boolean allowCustomModel,
             int trialDays) {}
 
-    public record SubscriptionView(String planCode, String status, Instant startAt, Instant endAt, boolean autoRenew) {}
+    public record AccountView(
+            long tenantId,
+            long balanceCent,
+            long creditLimitCent,
+            long spendCapCent,
+            long reservedCent,
+            long unbilledCent,
+            long availableCent,
+            String status) {}
+
+    public record SubscriptionView(
+            String planCode,
+            String status,
+            Instant startAt,
+            Instant endAt,
+            boolean autoRenew,
+            boolean cancelAtPeriodEnd,
+            Instant canceledAt) {}
 
     public record BillView(
             long id,

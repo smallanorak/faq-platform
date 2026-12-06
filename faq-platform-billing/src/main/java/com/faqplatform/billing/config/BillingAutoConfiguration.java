@@ -6,12 +6,18 @@ import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.payment.WeChatPaymentGateway;
 import com.faqplatform.billing.schedule.BillGenerationJob;
 import com.faqplatform.billing.schedule.BillingAutoRenewJob;
+import com.faqplatform.billing.schedule.BillingDunningJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
+import com.faqplatform.billing.schedule.PaymentReconcileJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
+import com.faqplatform.billing.service.BillingMeterBackfillService;
+import com.faqplatform.billing.service.BillingMeterService;
+import com.faqplatform.billing.service.BillingNoticeService;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentChannelConfigService;
+import com.faqplatform.billing.service.PaymentReconcileService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.billing.service.PlanAdminService;
 import com.faqplatform.core.crypto.SecretCipher;
@@ -24,6 +30,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -45,6 +52,33 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public BillingMeterService billingMeterService(JdbcTemplate jdbcTemplate, BillingService billingService) {
+        return new BillingMeterService(jdbcTemplate, billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BillingMeterBackfillService billingMeterBackfillService(
+            JdbcTemplate jdbcTemplate,
+            BillingMeterService billingMeterService,
+            @Value("${faq.billing.meter-cutover-at:}") String cutoverAt) {
+        return new BillingMeterBackfillService(jdbcTemplate, billingMeterService, parseCutover(cutoverAt));
+    }
+
+    private static java.time.LocalDateTime parseCutover(String value) {
+        if (value == null || value.isBlank()) {
+            return java.time.LocalDate.now().atStartOfDay();
+        }
+        String normalized = value.trim();
+        try {
+            return java.time.LocalDateTime.parse(normalized);
+        } catch (java.time.format.DateTimeParseException notDateTime) {
+            return java.time.LocalDate.parse(normalized).atStartOfDay();
+        }
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public PlanAdminService planAdminService(JdbcTemplate jdbcTemplate) {
         return new PlanAdminService(jdbcTemplate);
     }
@@ -57,7 +91,8 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean(name = "mockPaymentGateway")
-    @ConditionalOnProperty(prefix = "faq.billing", name = "mock-enabled", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "faq.billing", name = "mock-enabled", havingValue = "true")
+    @Profile("!prod")
     public PaymentGateway mockPaymentGateway(BillingProperties properties) {
         return new MockPaymentGateway(properties.payBaseUrl());
     }
@@ -74,13 +109,13 @@ public class BillingAutoConfiguration {
             JdbcTemplate jdbcTemplate,
             @Value("${faq.openapi.secret-key:}") String secretKey,
             @Value("${faq.openapi.secret-key-previous:}") String previousKey,
-            @Value("${faq.billing.payment-env:SANDBOX}") String env) {
+            BillingProperties properties) {
         SecretCipher cipher = SecretCipher.fromHex(secretKey)
                 .map(current -> SecretCipher.fromHex(previousKey)
                         .map(current::withPrevious)
                         .orElse(current))
                 .orElse(null);
-        return new PaymentChannelConfigService(jdbcTemplate, cipher, env);
+        return new PaymentChannelConfigService(jdbcTemplate, cipher, properties.paymentEnv());
     }
 
     /** 微信/支付宝按行配置自检：没有启用行时 available=false，不出现在门户可选通道里。 */
@@ -111,6 +146,18 @@ public class BillingAutoConfiguration {
             BillingProperties properties,
             List<PaymentGateway> gateways) {
         return new PaymentService(jdbcTemplate, billingService, properties, gateways);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public PaymentReconcileService paymentReconcileService(JdbcTemplate jdbcTemplate, List<PaymentGateway> gateways) {
+        return new PaymentReconcileService(jdbcTemplate, gateways);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BillingNoticeService billingNoticeService(JdbcTemplate jdbcTemplate) {
+        return new BillingNoticeService(jdbcTemplate);
     }
 
     @Bean
@@ -153,5 +200,19 @@ public class BillingAutoConfiguration {
     @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
     public PaymentMaintenanceJob paymentMaintenanceJob(PaymentService paymentService) {
         return new PaymentMaintenanceJob(paymentService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
+    public PaymentReconcileJob paymentReconcileJob(PaymentReconcileService reconcileService) {
+        return new PaymentReconcileJob(reconcileService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "dunning-enabled", matchIfMissing = true)
+    public BillingDunningJob billingDunningJob(BillingNoticeService noticeService) {
+        return new BillingDunningJob(noticeService);
     }
 }

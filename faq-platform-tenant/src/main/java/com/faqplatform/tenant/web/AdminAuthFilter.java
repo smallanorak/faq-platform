@@ -79,8 +79,8 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         if (!adminProperties.enabled()) {
-            log.warn("管理端鉴权已关闭（faq.admin.enabled=false），当前实例不允许对外暴露");
-            chain.doFilter(request, response);
+            log.warn("管理端鉴权已关闭（faq.admin.enabled=false），管理端接口按未开放处理");
+            writeError(response, ErrorCode.NOT_FOUND, "管理端接口未开放");
             return;
         }
 

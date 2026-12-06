@@ -32,6 +32,8 @@ services:
       mysql:
         condition: service_healthy
     environment:
+      # 单机体验默认 dev：允许沙箱支付与短信 mock，便于 30 秒快速开始
+      SPRING_PROFILES_ACTIVE: dev
       FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       FAQ_DB_USER: faq
       FAQ_DB_PASSWORD: faq123456

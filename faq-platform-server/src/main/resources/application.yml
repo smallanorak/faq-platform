@@ -218,7 +218,10 @@ faq:
     order-ttl: ${FAQ_BILLING_ORDER_TTL:2h}
     # 沙箱收银台地址前缀；同源部署留空即可。生产必须把 mock-enabled 设为 false
     pay-base-url: ${FAQ_BILLING_PAY_BASE_URL:}
-    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:true}
+    # 沙箱通道默认关闭；仅 application-dev.yml 或显式环境变量可开启
+    mock-enabled: ${FAQ_BILLING_MOCK_ENABLED:false}
+    # 计量切换时点：V28 后账单读 billing_meter_daily；上线时填实际切换时间，回填按此拆分
+    meter-cutover-at: ${FAQ_BILLING_METER_CUTOVER_AT:}
     # 月结账单生成任务：默认每月 1 日 02:00
     bill-job-enabled: ${FAQ_BILLING_BILL_JOB_ENABLED:true}
     # 额度闸门：套餐次数用尽且余额为 0 时，生成降级为兜底（FAQ 召回不受影响）
@@ -228,6 +231,11 @@ faq:
     pending-sync-interval-ms: ${FAQ_BILLING_PENDING_SYNC_INTERVAL_MS:120000}
     pending-sync-initial-delay-ms: ${FAQ_BILLING_PENDING_SYNC_INITIAL_DELAY_MS:60000}
     reconcile-cron: "${FAQ_BILLING_RECONCILE_CRON:0 0 3 * * ?}"
+    # 渠道逐笔对账：默认每天 03:30 扫最近两天真实渠道订单，差异只落表不补账
+    channel-reconcile-cron: "${FAQ_BILLING_CHANNEL_RECONCILE_CRON:0 30 3 * * ?}"
+    # 催缴通知：默认每天 04:20 生成到期/逾期/支付失败站内信
+    dunning-enabled: ${FAQ_BILLING_DUNNING_ENABLED:true}
+    dunning-cron: "${FAQ_BILLING_DUNNING_CRON:0 20 4 * * ?}"
     # 试用到期降档：默认每天 01:30 把过期 TRIAL 租户降到 FREE
     trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:true}
     trial-expiry-cron: "${FAQ_BILLING_TRIAL_EXPIRY_CRON:0 30 1 * * ?}"
@@ -282,6 +290,10 @@ faq:
       enabled: ${FAQ_STAT_AGGREGATION:true}
       today-interval: ${FAQ_STAT_TODAY_INTERVAL:PT5M}
       backfill-days: ${FAQ_STAT_BACKFILL_DAYS:2}
+  retention:
+    # 问答明细保留清理：默认关闭，部署方确认合规口径后显式打开；日聚合、账单、流水与审计不受影响
+    enabled: ${FAQ_RETENTION_ENABLED:false}
+    cron: ${FAQ_RETENTION_CRON:0 30 3 * * ?}
   cluster:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}

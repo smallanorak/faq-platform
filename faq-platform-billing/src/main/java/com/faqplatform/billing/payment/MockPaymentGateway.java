@@ -37,6 +37,11 @@ public class MockPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundResult refund(RefundRequest request) {
+        return new RefundResult(true, "MOCK-REFUND-" + request.outRefundNo(), "sandbox");
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         try {
             com.fasterxml.jackson.databind.JsonNode node =
