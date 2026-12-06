@@ -168,6 +168,29 @@ faq:
     tokens:
       - name: local-platform
         token: ${FAQ_PLATFORM_TOKEN:local-platform-token}
+  # 门户账号（自助注册 / 登录 / 会话）：关闭后 /api/v1/console/** 不再提供
+  console:
+    enabled: ${FAQ_CONSOLE_ENABLED:true}
+    cookie-name: faq_console_session
+    csrf-cookie-name: faq_console_csrf
+    session-ttl: ${FAQ_CONSOLE_SESSION_TTL:7d}
+    session-renew-every: 10m
+    sms-ttl: 5m
+    sms-cooldown: 60s
+    sms-max-attempts: 5
+    sms-per-ip-per-hour: 8
+    login-max-failures: 5
+    login-lock-duration: 15m
+    # 手机号哈希 pepper 与密文主密钥：生产必须用环境变量注入；
+    # 两者都留空时哈希退化为开发默认值并打 WARN，密文不落库（只存掩码）
+    phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}
+    secret-key: ${FAQ_CONSOLE_SECRET_KEY:}
+    trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
+    trial-plan: TRIAL
+    # 本机联调设为 true 可在日志/发码接口看到验证码；生产必须 false
+    log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
+    # https 部署必须打开
+    cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
   openapi:
     # 签名时间戳容差（秒）：跨时区或时钟漂移大的客户现场需要放宽
     timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}

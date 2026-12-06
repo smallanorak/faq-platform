@@ -10,6 +10,7 @@ COPY docker/maven-settings.xml /root/.m2/settings.xml
 COPY pom.xml .
 COPY faq-platform-core/pom.xml faq-platform-core/
 COPY faq-platform-tenant/pom.xml faq-platform-tenant/
+COPY faq-platform-account/pom.xml faq-platform-account/
 COPY faq-platform-faq/pom.xml faq-platform-faq/
 COPY faq-platform-filter/pom.xml faq-platform-filter/
 COPY faq-platform-plugin/pom.xml faq-platform-plugin/

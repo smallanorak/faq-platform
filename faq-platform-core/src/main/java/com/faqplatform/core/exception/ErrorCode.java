@@ -1,7 +1,7 @@
 package com.faqplatform.core.exception;
 
 /**
- * 全局错误码。按域编号：SYS / PARAM / TENANT / AUTH / RATE / FAQ / PLUGIN / IMPORT。
+ * 全局错误码。按域编号：SYS / PARAM / TENANT / AUTH / RATE / FAQ / PLUGIN / IMPORT / USR / BIL。
  */
 public enum ErrorCode {
     OK("OK", "success"),
@@ -27,6 +27,18 @@ public enum ErrorCode {
     FAQ_STATUS_INVALID("FAQ409S", "当前状态不允许该操作"),
 
     IDEMPOTENT_IN_PROGRESS("IDEMPOTENT409", "相同 Idempotency-Key 的请求正在处理中，请稍后用同一个键重试"),
+
+    USR_CODE_INVALID("USR1001", "验证码错误或已失效"),
+    USR_LOCKED("USR1002", "账号已锁定，请稍后再试"),
+    USR_PHONE_REGISTERED("USR1003", "手机号已注册，请直接登录"),
+    USR_BAD_CREDENTIALS("USR1004", "手机号或密码不正确"),
+    USR_SMS_TOO_FREQUENT("USR1005", "验证码发送过于频繁，请稍后再试"),
+    USR_DISABLED("USR1006", "账号已被禁用"),
+    USR_LOGIN_REQUIRED("USR1007", "请先登录"),
+
+    BIL_QUOTA_EXCEEDED("BIL2001", "套餐额度已用尽"),
+    BIL_PLAN_UNSUPPORTED("BIL2002", "当前套餐不支持该能力"),
+    BIL_BALANCE_INSUFFICIENT("BIL2003", "余额不足"),
 
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
     IMPORT_FAILED("IMPORT400", "导入失败"),

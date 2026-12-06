@@ -1,0 +1,263 @@
+package com.faqplatform.account.web;
+
+import com.faqplatform.account.config.ConsoleProperties;
+import com.faqplatform.account.crypto.PhoneCodec;
+import com.faqplatform.account.service.SmsCodeService;
+import com.faqplatform.account.service.UserAccountService;
+import com.faqplatform.core.web.ApiResponse;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.time.Duration;
+import java.util.Set;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.ResponseCookie;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * 门户登录注册接口。
+ *
+ * <p>会话令牌只写 Cookie（HttpOnly），不进响应体：前端拿不到令牌，XSS 也偷不走；
+ * 同时下发可读的 CSRF Cookie，写请求由前端放进 X-CSRF-Token 头。</p>
+ *
+ * <p>公开路径只有发码、注册、登录三个，由 {@link ConsoleAuthFilter} 放行；
+ * 其余接口过滤器强制校验会话。</p>
+ */
+@Tag(name = "门户-登录注册", description = "短信验证码、注册、登录、会话与改密")
+@RestController
+@RequestMapping("/api/v1/console/auth")
+public class ConsoleAuthController {
+
+    private static final Set<String> SCENES = Set.of("REGISTER", "LOGIN", "RESET", "BIND");
+
+    private final SmsCodeService smsCodeService;
+    private final UserAccountService userAccountService;
+    private final ConsoleProperties properties;
+
+    public ConsoleAuthController(
+            SmsCodeService smsCodeService, UserAccountService userAccountService, ConsoleProperties properties) {
+        this.smsCodeService = smsCodeService;
+        this.userAccountService = userAccountService;
+        this.properties = properties;
+    }
+
+    @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；开发环境可回显 devCode")
+    @PostMapping("/sms/send")
+    public ApiResponse<SendSmsResult> send(@Valid @RequestBody SendSmsRequest request, HttpServletRequest http) {
+        String scene = request.scene().trim().toUpperCase();
+        if (!SCENES.contains(scene)) {
+            throw new com.faqplatform.core.exception.BizException(
+                    com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
+        }
+        String code = smsCodeService.send(request.phone(), scene, clientIp(http));
+        return ApiResponse.ok(new SendSmsResult(
+                (int) properties.smsTtl().toSeconds(), properties.logSmsCode() ? code : null));
+    }
+
+    @Operation(summary = "注册并开通试用租户", description = "短信验证码必填；password 可空，空表示纯验证码账号")
+    @PostMapping("/register")
+    public ApiResponse<AuthView> register(
+            @Valid @RequestBody RegisterRequest request, HttpServletRequest http, HttpServletResponse response) {
+        UserAccountService.AuthResult result = userAccountService.register(
+                new UserAccountService.RegisterCommand(
+                        request.phone(), request.smsCode(), request.password(), request.tenantName()),
+                clientIp(http),
+                http.getHeader(HttpHeaders.USER_AGENT));
+        issueCookies(response, result.sessionToken());
+        return ApiResponse.ok(AuthView.of(result));
+    }
+
+    @Operation(summary = "登录", description = "password 与 smsCode 二选一")
+    @PostMapping("/login")
+    public ApiResponse<AuthView> login(
+            @Valid @RequestBody LoginRequest request, HttpServletRequest http, HttpServletResponse response) {
+        UserAccountService.AuthResult result = userAccountService.login(
+                new UserAccountService.LoginCommand(request.phone(), request.password(), request.smsCode()),
+                clientIp(http),
+                http.getHeader(HttpHeaders.USER_AGENT));
+        issueCookies(response, result.sessionToken());
+        return ApiResponse.ok(AuthView.of(result));
+    }
+
+    @Operation(summary = "退出登录", description = "吊销当前会话并清 Cookie")
+    @PostMapping("/logout")
+    public ApiResponse<Void> logout(HttpServletRequest http, HttpServletResponse response) {
+        userAccountService.logout(readCookie(http, properties.cookieName()));
+        clearCookies(response);
+        return ApiResponse.ok(null);
+    }
+
+    @Operation(summary = "当前账号与租户", description = "未登录时由过滤器返回 401")
+    @GetMapping("/me")
+    public ApiResponse<MeView> me(HttpServletRequest http) {
+        long userId = (Long) http.getAttribute(ConsoleAuthFilter.USER_ID_ATTR);
+        UserAccountService.MeResult result = userAccountService.me(userId);
+        return ApiResponse.ok(new MeView(
+                result.userId(),
+                result.maskedPhone(),
+                result.nickname(),
+                result.tenantId(),
+                result.tenantCode(),
+                result.tenantName(),
+                result.mode(),
+                result.planCode(),
+                result.onboarded()));
+    }
+
+    @Operation(summary = "修改口令", description = "校验旧口令；成功后吊销全部会话，需重新登录")
+    @PutMapping("/password")
+    public ApiResponse<Void> changePassword(@Valid @RequestBody PasswordRequest request, HttpServletRequest http) {
+        long userId = (Long) http.getAttribute(ConsoleAuthFilter.USER_ID_ATTR);
+        userAccountService.changePassword(userId, request.oldPassword(), request.newPassword());
+        return ApiResponse.ok(null);
+    }
+
+    private void issueCookies(HttpServletResponse response, String sessionToken) {
+        String csrf = PhoneCodec.randomToken();
+        response.addHeader(
+                HttpHeaders.SET_COOKIE, cookie(properties.cookieName(), sessionToken, true, properties.sessionTtl()));
+        response.addHeader(
+                HttpHeaders.SET_COOKIE, cookie(properties.csrfCookieName(), csrf, false, properties.sessionTtl()));
+    }
+
+    private void clearCookies(HttpServletResponse response) {
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie(properties.cookieName(), "", true, Duration.ZERO));
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie(properties.csrfCookieName(), "", false, Duration.ZERO));
+    }
+
+    private String cookie(String name, String value, boolean httpOnly, Duration ttl) {
+        return ResponseCookie.from(name, value)
+                .httpOnly(httpOnly)
+                .secure(properties.cookieSecure())
+                .path("/")
+                .sameSite("Lax")
+                .maxAge(ttl)
+                .build()
+                .toString();
+    }
+
+    private static String readCookie(HttpServletRequest request, String name) {
+        if (request.getCookies() == null) {
+            return null;
+        }
+        for (var cookie : request.getCookies()) {
+            if (name.equals(cookie.getName())) {
+                return cookie.getValue();
+            }
+        }
+        return null;
+    }
+
+    private static String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            return forwarded.split(",")[0].trim();
+        }
+        return request.getRemoteAddr();
+    }
+
+    /**
+     * @param ttlSeconds 验证码有效期（秒）
+     * @param devCode    仅当 faq.console.log-sms-code=true 时返回，生产为 null
+     */
+    public record SendSmsResult(int ttlSeconds, String devCode) {}
+
+    /**
+     * @param phone      手机号
+     * @param scene      REGISTER/LOGIN/RESET/BIND
+     */
+    public record SendSmsRequest(
+            @NotBlank(message = "手机号不能为空")
+                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
+                    String phone,
+            @NotBlank(message = "scene 不能为空") String scene) {}
+
+    /**
+     * @param phone      手机号
+     * @param smsCode    短信验证码
+     * @param password   口令，可空
+     * @param tenantName 租户名，可空
+     */
+    public record RegisterRequest(
+            @NotBlank(message = "手机号不能为空")
+                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
+                    String phone,
+            @NotBlank(message = "验证码不能为空") String smsCode,
+            @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String password,
+            @Size(max = 64, message = "租户名称不能超过 64 字") String tenantName) {}
+
+    /**
+     * @param phone    手机号
+     * @param password 口令
+     * @param smsCode  短信验证码
+     */
+    public record LoginRequest(
+            @NotBlank(message = "手机号不能为空")
+                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
+                    String phone,
+            String password,
+            String smsCode) {}
+
+    /**
+     * @param oldPassword 原口令
+     * @param newPassword 新口令
+     */
+    public record PasswordRequest(
+            @NotBlank(message = "原口令不能为空") String oldPassword,
+            @NotBlank(message = "新口令不能为空") @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间")
+                    String newPassword) {}
+
+    /**
+     * @param userId      账号 ID（字符串下发，避免 JS 精度丢失）
+     * @param tenantId    租户 ID
+     * @param tenantCode  租户编码
+     * @param tenantName  租户名称
+     * @param maskedPhone 掩码手机号
+     */
+    public record AuthView(
+            @JsonSerialize(using = ToStringSerializer.class) Long userId,
+            @JsonSerialize(using = ToStringSerializer.class) Long tenantId,
+            String tenantCode,
+            String tenantName,
+            String maskedPhone) {
+
+        static AuthView of(UserAccountService.AuthResult result) {
+            return new AuthView(
+                    result.userId(), result.tenantId(), result.tenantCode(), result.tenantName(), result.maskedPhone());
+        }
+    }
+
+    /**
+     * @param userId      账号 ID
+     * @param maskedPhone 掩码手机号
+     * @param nickname    昵称
+     * @param tenantId    租户 ID
+     * @param tenantCode  租户编码
+     * @param tenantName  租户名称
+     * @param mode        接入模式
+     * @param planCode    套餐编码
+     * @param onboarded   引导是否完成
+     */
+    public record MeView(
+            @JsonSerialize(using = ToStringSerializer.class) Long userId,
+            String maskedPhone,
+            String nickname,
+            @JsonSerialize(using = ToStringSerializer.class) Long tenantId,
+            String tenantCode,
+            String tenantName,
+            String mode,
+            String planCode,
+            boolean onboarded) {}
+}

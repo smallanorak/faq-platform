@@ -30,6 +30,7 @@
     <modules>
         <module>faq-platform-core</module>
         <module>faq-platform-tenant</module>
+        <module>faq-platform-account</module>
         <module>faq-platform-faq</module>
         <module>faq-platform-filter</module>
         <module>faq-platform-plugin</module>
@@ -72,6 +73,11 @@
             <dependency>
                 <groupId>com.faqplatform</groupId>
                 <artifactId>faq-platform-tenant</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.faqplatform</groupId>
+                <artifactId>faq-platform-account</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

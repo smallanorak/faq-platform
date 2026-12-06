@@ -67,8 +67,12 @@ public class AdminAuthFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String uri = request.getRequestURI();
-        // 平台端接口由 PlatformAuthFilter 独立鉴权，这里让路，避免两套令牌互相要求
-        return uri == null || !uri.startsWith("/api/") || uri.startsWith("/api/v1/platform/");
+        // 平台端接口由 PlatformAuthFilter 独立鉴权，这里让路，避免两套令牌互相要求；
+        // 门户口令由 ConsoleAuthFilter 负责，用的不是运维令牌，同样让路。
+        return uri == null
+                || !uri.startsWith("/api/")
+                || uri.startsWith("/api/v1/platform/")
+                || uri.startsWith("/api/v1/console/");
     }
 
     @Override
