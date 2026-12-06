@@ -96,13 +96,13 @@ class UserAccountServiceTest {
         DriverManagerDataSource dataSource =
                 new DriverManagerDataSource("jdbc:h2:mem:account_service;DB_CLOSE_DELAY=-1", "sa", "");
         jdbc = new JdbcTemplate(dataSource);
-        for (String table :
-                new String[] {"tenant", "plan", "user_account", "user_tenant", "user_session", "sms_code", "user_login_log"}) {
+        for (String table : new String[] {
+            "tenant", "plan", "user_account", "user_tenant", "user_session", "sms_code", "user_login_log"
+        }) {
             jdbc.execute("DROP TABLE IF EXISTS " + table);
         }
-        for (String ddl : new String[] {
-            TENANT_DDL, PLAN_DDL, USER_DDL, USER_TENANT_DDL, SESSION_DDL, SMS_DDL, LOGIN_LOG_DDL
-        }) {
+        for (String ddl :
+                new String[] {TENANT_DDL, PLAN_DDL, USER_DDL, USER_TENANT_DDL, SESSION_DDL, SMS_DDL, LOGIN_LOG_DDL}) {
             jdbc.execute(ddl);
         }
         jdbc.update("INSERT INTO plan (code, max_faq, max_qps) VALUES ('TRIAL', 500, 10)");
@@ -112,8 +112,7 @@ class UserAccountServiceTest {
         sender = new SmsRecord();
         smsCodeService = new SmsCodeService(jdbc, properties, sender, phoneCodec, CLOCK);
         SessionService sessionService = new SessionService(jdbc, properties, CLOCK);
-        TenantAdminService tenantAdminService =
-                new TenantAdminService(jdbc, null);
+        TenantAdminService tenantAdminService = new TenantAdminService(jdbc, null);
         service = new UserAccountService(
                 jdbc,
                 tenantAdminService,
@@ -136,8 +135,8 @@ class UserAccountServiceTest {
         assertThat(result.maskedPhone()).isEqualTo("138****8000");
         assertThat(result.sessionToken()).isNotBlank();
 
-        Long tenantId = jdbc.queryForObject(
-                "SELECT id FROM tenant WHERE owner_user_id = ?", Long.class, result.userId());
+        Long tenantId =
+                jdbc.queryForObject("SELECT id FROM tenant WHERE owner_user_id = ?", Long.class, result.userId());
         assertThat(tenantId).isEqualTo(result.tenantId());
         assertThat(jdbc.queryForObject("SELECT mode FROM tenant WHERE id = ?", String.class, tenantId))
                 .isEqualTo("FAQ");
@@ -147,8 +146,10 @@ class UserAccountServiceTest {
                 .isEqualTo(500);
         assertThat(jdbc.queryForObject("SELECT role FROM user_tenant WHERE user_id = ?", String.class, result.userId()))
                 .isEqualTo("OWNER");
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_session WHERE user_id = ? AND revoked = 0",
-                        Integer.class, result.userId()))
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM user_session WHERE user_id = ? AND revoked = 0",
+                        Integer.class,
+                        result.userId()))
                 .isEqualTo(1);
     }
 
@@ -168,8 +169,8 @@ class UserAccountServiceTest {
     void loginWithPassword() {
         UserAccountService.AuthResult registered = register("13800138000", "Passw0rd!", "测试租户");
 
-        UserAccountService.AuthResult logged = service.login(
-                new UserAccountService.LoginCommand("13800138000", "Passw0rd!", null), "2.2.2.2", "ua");
+        UserAccountService.AuthResult logged =
+                service.login(new UserAccountService.LoginCommand("13800138000", "Passw0rd!", null), "2.2.2.2", "ua");
         assertThat(logged.tenantId()).isEqualTo(registered.tenantId());
         assertThat(logged.sessionToken()).isNotEqualTo(registered.sessionToken());
 
@@ -177,8 +178,8 @@ class UserAccountServiceTest {
                         new UserAccountService.LoginCommand("13800138000", "wrong-pass", null), "2.2.2.2", "ua"))
                 .isInstanceOfSatisfying(
                         BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.USR_BAD_CREDENTIALS));
-        assertThat(jdbc.queryForObject("SELECT failed_count FROM user_account WHERE id = ?", Integer.class,
-                        registered.userId()))
+        assertThat(jdbc.queryForObject(
+                        "SELECT failed_count FROM user_account WHERE id = ?", Integer.class, registered.userId()))
                 .isEqualTo(1);
     }
 
@@ -203,8 +204,10 @@ class UserAccountServiceTest {
 
         service.changePassword(registered.userId(), "Passw0rd!", "NewPassw0rd!");
 
-        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_session WHERE user_id = ? AND revoked = 0",
-                        Integer.class, registered.userId()))
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM user_session WHERE user_id = ? AND revoked = 0",
+                        Integer.class,
+                        registered.userId()))
                 .isZero();
         assertThatThrownBy(() -> service.changePassword(registered.userId(), "Passw0rd!", "AnotherPass1!"))
                 .isInstanceOf(BizException.class);

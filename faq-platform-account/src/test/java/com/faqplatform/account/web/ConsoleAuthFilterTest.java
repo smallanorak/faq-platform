@@ -1,10 +1,8 @@
 package com.faqplatform.account.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.faqplatform.account.config.ConsoleProperties;
-import com.faqplatform.account.crypto.PhoneCodec;
 import com.faqplatform.account.service.AccountTestFactory;
 import com.faqplatform.account.service.SessionService;
 import com.faqplatform.core.context.TenantContext;
@@ -66,8 +64,10 @@ class ConsoleAuthFilterTest {
         ConsoleAuthFilter filter = filter(enabled, null);
 
         assertThat(filter.shouldNotFilter(request("GET", "/api/v1/tenant/faq"))).isTrue();
-        assertThat(filter.shouldNotFilter(request("POST", "/api/v1/console/auth/login"))).isTrue();
-        assertThat(filter.shouldNotFilter(request("GET", "/api/v1/console/auth/me"))).isFalse();
+        assertThat(filter.shouldNotFilter(request("POST", "/api/v1/console/auth/login")))
+                .isTrue();
+        assertThat(filter.shouldNotFilter(request("GET", "/api/v1/console/auth/me")))
+                .isFalse();
     }
 
     @Test
@@ -147,7 +147,8 @@ class ConsoleAuthFilterTest {
 
         filter(enabled, rejecting).doFilter(request, response, new MockFilterChain());
 
-        assertThat(response.getStatus()).isEqualTo(ErrorCodeStatus.of(ErrorCode.TENANT_DISABLED).value());
+        assertThat(response.getStatus())
+                .isEqualTo(ErrorCodeStatus.of(ErrorCode.TENANT_DISABLED).value());
         assertThat(TenantContext.get()).isNull();
     }
 

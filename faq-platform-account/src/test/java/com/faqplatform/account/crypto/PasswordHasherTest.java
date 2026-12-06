@@ -33,7 +33,8 @@ class PasswordHasherTest {
         assertThat(hasher.matches("Passw0rd!", null)).isFalse();
         assertThat(hasher.matches("Passw0rd!", "plain-text")).isFalse();
         assertThat(hasher.matches("Passw0rd!", "bcrypt$1$x$y")).isFalse();
-        assertThat(hasher.matches("Passw0rd!", "pbkdf2$abc$notbase64$notbase64")).isFalse();
+        assertThat(hasher.matches("Passw0rd!", "pbkdf2$abc$notbase64$notbase64"))
+                .isFalse();
     }
 
     @Test

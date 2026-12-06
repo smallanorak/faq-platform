@@ -108,10 +108,9 @@ public class UserAccountService {
         }
         smsCodeService.verify(phoneHash, "REGISTER", command.smsCode());
 
-        String passwordHash =
-                command.password() == null || command.password().isBlank()
-                        ? null
-                        : passwordHasher.hash(command.password());
+        String passwordHash = command.password() == null || command.password().isBlank()
+                ? null
+                : passwordHasher.hash(command.password());
         String tenantName = command.tenantName() == null || command.tenantName().isBlank()
                 ? phoneCodec.mask(phone) + " 的知识库"
                 : command.tenantName().trim();
@@ -152,8 +151,7 @@ public class UserAccountService {
         Long tenantId = firstTenant(userId);
         String token = sessionService.create(userId, tenantId, ip, userAgent);
         log.info("[user={}][tenant={}] 自助注册开通完成", userId, tenantId);
-        return new AuthResult(
-                userId, tenantId, "u" + userId, tenantName, phoneCodec.mask(phone), token);
+        return new AuthResult(userId, tenantId, "u" + userId, tenantName, phoneCodec.mask(phone), token);
     }
 
     public AuthResult login(LoginCommand command, String ip, String userAgent) {
@@ -209,8 +207,7 @@ public class UserAccountService {
                 .findByOwner(account.id())
                 .map(TenantAdminService.SelfServiceTenant::name)
                 .orElse("我的知识库");
-        return new AuthResult(
-                account.id(), tenantId, "u" + account.id(), tenantName, account.maskedPhone(), token);
+        return new AuthResult(account.id(), tenantId, "u" + account.id(), tenantName, account.maskedPhone(), token);
     }
 
     public MeResult me(long userId) {
@@ -283,8 +280,7 @@ public class UserAccountService {
     }
 
     private Long firstTenant(long userId) {
-        Long tenantId = jdbcTemplate.query(
-                SQL_FIRST_TENANT, rs -> rs.next() ? rs.getLong(1) : null, userId);
+        Long tenantId = jdbcTemplate.query(SQL_FIRST_TENANT, rs -> rs.next() ? rs.getLong(1) : null, userId);
         if (tenantId == null) {
             throw new BizException(ErrorCode.TENANT_MISSING, "账号未绑定租户");
         }
@@ -292,9 +288,7 @@ public class UserAccountService {
     }
 
     private java.util.Optional<AccountRow> findByPhoneHash(String phoneHash) {
-        return jdbcTemplate
-                .query(SQL_FIND_BY_PHONE, (rs, rowNum) -> mapAccount(rs), phoneHash)
-                .stream()
+        return jdbcTemplate.query(SQL_FIND_BY_PHONE, (rs, rowNum) -> mapAccount(rs), phoneHash).stream()
                 .findFirst();
     }
 
@@ -356,7 +350,12 @@ public class UserAccountService {
      * @param sessionToken 会话令牌，仅返回给控制器写 Cookie，不进入响应体
      */
     public record AuthResult(
-            long userId, long tenantId, String tenantCode, String tenantName, String maskedPhone, String sessionToken) {}
+            long userId,
+            long tenantId,
+            String tenantCode,
+            String tenantName,
+            String maskedPhone,
+            String sessionToken) {}
 
     /**
      * @param userId      账号 ID

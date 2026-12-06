@@ -128,5 +128,6 @@ public class SessionService {
      * @param lastSeenAt 上次续期时间
      * @param tokenHash  令牌摘要
      */
-    public record SessionRow(long id, long userId, long tenantId, Instant expiresAt, Instant lastSeenAt, String tokenHash) {}
+    public record SessionRow(
+            long id, long userId, long tenantId, Instant expiresAt, Instant lastSeenAt, String tokenHash) {}
 }

@@ -46,8 +46,8 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
     /** 控制器用它取当前登录账号，避免再从会话反查一次。 */
     public static final String USER_ID_ATTR = "console.userId";
 
-    private static final Set<String> PUBLIC_PATHS = Set.of(
-            "/api/v1/console/auth/sms/send", "/api/v1/console/auth/register", "/api/v1/console/auth/login");
+    private static final Set<String> PUBLIC_PATHS =
+            Set.of("/api/v1/console/auth/sms/send", "/api/v1/console/auth/register", "/api/v1/console/auth/login");
 
     private final ConsoleProperties properties;
     private final SessionService sessionService;

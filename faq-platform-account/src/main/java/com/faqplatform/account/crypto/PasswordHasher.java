@@ -65,7 +65,9 @@ public final class PasswordHasher {
     private static byte[] derive(String rawPassword, byte[] salt, int iterations) {
         PBEKeySpec spec = new PBEKeySpec(rawPassword.toCharArray(), salt, iterations, HASH_BITS);
         try {
-            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded();
+            return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                    .generateSecret(spec)
+                    .getEncoded();
         } catch (Exception ex) {
             throw new IllegalStateException("口令哈希失败", ex);
         } finally {

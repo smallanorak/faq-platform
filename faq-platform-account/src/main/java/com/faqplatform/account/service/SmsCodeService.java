@@ -33,8 +33,7 @@ public class SmsCodeService {
     private static final String SQL_LAST_SENT =
             "SELECT MAX(created_at) FROM sms_code WHERE phone_hash = ? AND scene = ?";
 
-    private static final String SQL_IP_COUNT =
-            "SELECT COUNT(*) FROM sms_code WHERE ip = ? AND created_at > ?";
+    private static final String SQL_IP_COUNT = "SELECT COUNT(*) FROM sms_code WHERE ip = ? AND created_at > ?";
 
     private static final String SQL_INSERT = "INSERT INTO sms_code "
             + "(phone_hash, scene, code_hash, expires_at, used, attempts, ip, created_at) "
@@ -50,10 +49,7 @@ public class SmsCodeService {
     private final Clock clock;
 
     public SmsCodeService(
-            JdbcTemplate jdbcTemplate,
-            ConsoleProperties properties,
-            SmsSender smsSender,
-            PhoneCodec phoneCodec) {
+            JdbcTemplate jdbcTemplate, ConsoleProperties properties, SmsSender smsSender, PhoneCodec phoneCodec) {
         this(jdbcTemplate, properties, smsSender, phoneCodec, Clock.systemUTC());
     }
 
@@ -157,8 +153,7 @@ public class SmsCodeService {
     private static String hashCode(String phoneHash, String code) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            return HexFormat.of()
-                    .formatHex(digest.digest((phoneHash + ":" + code).getBytes(StandardCharsets.UTF_8)));
+            return HexFormat.of().formatHex(digest.digest((phoneHash + ":" + code).getBytes(StandardCharsets.UTF_8)));
         } catch (Exception ex) {
             throw new IllegalStateException("验证码哈希失败", ex);
         }

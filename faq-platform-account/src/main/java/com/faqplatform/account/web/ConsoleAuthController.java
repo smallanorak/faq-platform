@@ -62,8 +62,8 @@ public class ConsoleAuthController {
                     com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
         }
         String code = smsCodeService.send(request.phone(), scene, clientIp(http));
-        return ApiResponse.ok(new SendSmsResult(
-                (int) properties.smsTtl().toSeconds(), properties.logSmsCode() ? code : null));
+        return ApiResponse.ok(
+                new SendSmsResult((int) properties.smsTtl().toSeconds(), properties.logSmsCode() ? code : null));
     }
 
     @Operation(summary = "注册并开通试用租户", description = "短信验证码必填；password 可空，空表示纯验证码账号")
@@ -179,9 +179,7 @@ public class ConsoleAuthController {
      * @param scene      REGISTER/LOGIN/RESET/BIND
      */
     public record SendSmsRequest(
-            @NotBlank(message = "手机号不能为空")
-                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
-                    String phone,
+            @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
             @NotBlank(message = "scene 不能为空") String scene) {}
 
     /**
@@ -191,9 +189,7 @@ public class ConsoleAuthController {
      * @param tenantName 租户名，可空
      */
     public record RegisterRequest(
-            @NotBlank(message = "手机号不能为空")
-                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
-                    String phone,
+            @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
             @NotBlank(message = "验证码不能为空") String smsCode,
             @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String password,
             @Size(max = 64, message = "租户名称不能超过 64 字") String tenantName) {}
@@ -204,9 +200,7 @@ public class ConsoleAuthController {
      * @param smsCode  短信验证码
      */
     public record LoginRequest(
-            @NotBlank(message = "手机号不能为空")
-                    @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确")
-                    String phone,
+            @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
             String password,
             String smsCode) {}
 
@@ -216,8 +210,7 @@ public class ConsoleAuthController {
      */
     public record PasswordRequest(
             @NotBlank(message = "原口令不能为空") String oldPassword,
-            @NotBlank(message = "新口令不能为空") @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间")
-                    String newPassword) {}
+            @NotBlank(message = "新口令不能为空") @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String newPassword) {}
 
     /**
      * @param userId      账号 ID（字符串下发，避免 JS 精度丢失）

@@ -11,8 +11,8 @@ import com.faqplatform.account.config.ConsoleProperties;
 import com.faqplatform.account.crypto.PasswordHasher;
 import com.faqplatform.account.crypto.PhoneCodec;
 import com.faqplatform.account.service.AccountTestFactory;
-import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.SessionService;
+import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
 import com.faqplatform.core.spi.SmsSender;
 import com.faqplatform.core.web.GlobalExceptionHandler;
@@ -111,12 +111,17 @@ class ConsoleAuthControllerTest {
         jdbc.update("INSERT INTO plan (code, max_faq, max_qps) VALUES ('TRIAL', 500, 10)");
 
         PhoneCodec phoneCodec = new PhoneCodec("test-pepper", null);
-        smsCodeService = AccountTestFactory.smsCode(jdbc, properties, new SmsSender() {
-            @Override
-            public void send(String phone, String scene, String code) {
-                // 测试只关心返回值
-            }
-        }, phoneCodec, CLOCK);
+        smsCodeService = AccountTestFactory.smsCode(
+                jdbc,
+                properties,
+                new SmsSender() {
+                    @Override
+                    public void send(String phone, String scene, String code) {
+                        // 测试只关心返回值
+                    }
+                },
+                phoneCodec,
+                CLOCK);
         SessionService sessionService = AccountTestFactory.sessions(jdbc, properties, CLOCK);
         UserAccountService userAccountService = AccountTestFactory.userAccounts(
                 jdbc,
@@ -181,15 +186,13 @@ class ConsoleAuthControllerTest {
 
         mockMvc.perform(post("/api/v1/console/auth/login")
                         .contentType("application/json")
-                        .content(json.writeValueAsString(
-                                Map.of("phone", "13800138000", "password", "wrong-pass"))))
+                        .content(json.writeValueAsString(Map.of("phone", "13800138000", "password", "wrong-pass"))))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("USR1004"));
 
         mockMvc.perform(post("/api/v1/console/auth/login")
                         .contentType("application/json")
-                        .content(json.writeValueAsString(
-                                Map.of("phone", "13800138000", "password", "Passw0rd!"))))
+                        .content(json.writeValueAsString(Map.of("phone", "13800138000", "password", "Passw0rd!"))))
                 .andExpect(status().isOk())
                 .andExpect(cookie().exists("faq_console_session"));
     }
@@ -198,8 +201,8 @@ class ConsoleAuthControllerTest {
     @DisplayName("me / 改密 / 退出：读写当前账号")
     void mePasswordAndLogout() throws Exception {
         MvcResult registered = register("13800138000", "Passw0rd!");
-        long userId = Long.parseLong(com.jayway.jsonpath.JsonPath.read(
-                registered.getResponse().getContentAsString(), "$.data.userId"));
+        long userId = Long.parseLong(
+                com.jayway.jsonpath.JsonPath.read(registered.getResponse().getContentAsString(), "$.data.userId"));
 
         mockMvc.perform(get("/api/v1/console/auth/me").requestAttr(ConsoleAuthFilter.USER_ID_ATTR, userId))
                 .andExpect(status().isOk())
