@@ -38,3 +38,7 @@ examples/java-signature/out/
 
 # 数据库备份产物（backup.ps1 生成）
 backups/
+
+# 门户前端依赖与本地构建缓存
+web/console/node_modules/
+web/console/.vite/
