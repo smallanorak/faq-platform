@@ -64,6 +64,8 @@ public enum AuditAction {
     FAQ_RELATED_UPDATE,
     /** 租户导入文档生成 FAQ 草稿（汇总一条） */
     FAQ_DOC_IMPORT,
+    /** 租户确认文档拆解结果并入库为 FAQ 草稿 */
+    FAQ_DOC_COMMIT,
     /** 平台端以只读方式查看某个租户的 FAQ 内容（列表或详情），用于排障与内容审计 */
     PLATFORM_VIEW_FAQ;
 

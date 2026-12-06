@@ -44,6 +44,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-billing</artifactId>
         </dependency>
+        <!-- 文档导入：复用 FAQ 模块的草稿创建与审计 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-faq</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
