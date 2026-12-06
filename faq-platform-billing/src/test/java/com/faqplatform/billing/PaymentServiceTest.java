@@ -216,6 +216,123 @@ class PaymentServiceTest {
     }
 
     @Test
+    void createFailureLeavesTraceableFailedOrder() {
+        PaymentGateway stub = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "STUB";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                throw new IllegalStateException("渠道不可用");
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("UNKNOWN", null, 0L, "unknown");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(false, false, null, null, 0L, "unsupported");
+            }
+        };
+        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+
+        assertThatThrownBy(() -> withStub.createRecharge(1L, 1000L, "STUB")).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM payment_order", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM payment_order", String.class))
+                .isEqualTo("FAILED");
+    }
+
+    @Test
+    void latePaymentAfterCloseStillSettlesAndMarksFlag() {
+        String[] outTradeNo = new String[1];
+        PaymentGateway stub = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "STUB";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                outTradeNo[0] = request.outTradeNo();
+                return new CreateResult("https://pay.example.com/" + request.outTradeNo(), "STUB-1");
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("PAID", "STUB-1", 1000L, "paid");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(true, true, outTradeNo[0], "STUB-1", 1000L, "ok");
+            }
+        };
+        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService.OrderView order = withStub.createRecharge(1L, 1000L, "STUB");
+        jdbc.update(
+                "UPDATE payment_order SET expire_at = ? WHERE out_trade_no = ?",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(1)),
+                order.outTradeNo());
+
+        assertThat(withStub.closeExpired()).isEqualTo(1);
+        assertThat(withStub.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("CLOSED");
+        assertThat(withStub.notify("STUB", Map.of(), "{}")).isTrue();
+        assertThat(withStub.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT late_paid FROM payment_order", Boolean.class))
+                .isTrue();
+        assertThat(jdbc.queryForObject("SELECT balance_after_cent FROM ledger_entry", Long.class))
+                .isEqualTo(1000L);
+    }
+
+    @Test
+    void billCheckoutPaysBillWithoutCreditingBalance() {
+        jdbc.update("INSERT INTO bill (tenant_id, period, billing_mode, calls, tokens, amount_cent, paid_cent, status) "
+                + "VALUES (1, '2026-11', 'TRAFFIC', 1, 0, 1000, 0, 'ISSUED')");
+        long billId = jdbc.queryForObject("SELECT id FROM bill", Long.class);
+
+        PaymentService.OrderView order = payment.createBillPayment(1L, billId, "MOCK");
+        assertThat(order.scene()).isEqualTo("BILL");
+        assertThat(order.amountCent()).isEqualTo(1000L);
+        assertThat(order.subject()).isEqualTo("账单支付");
+
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        assertThat(jdbc.queryForObject("SELECT status FROM bill WHERE id = ?", String.class, billId))
+                .isEqualTo("PAID");
+        assertThat(billing.balance(1L)).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM ledger_entry", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void secondBillCheckoutCreditsOverpaymentToBalance() {
+        jdbc.update("INSERT INTO bill (tenant_id, period, billing_mode, calls, tokens, amount_cent, paid_cent, status) "
+                + "VALUES (1, '2026-11', 'TRAFFIC', 1, 0, 1000, 0, 'ISSUED')");
+        long billId = jdbc.queryForObject("SELECT id FROM bill", Long.class);
+        PaymentService.OrderView first = payment.createBillPayment(1L, billId, "MOCK");
+        PaymentService.OrderView second = payment.createBillPayment(1L, billId, "MOCK");
+
+        payment.settleMockOrder(1L, first.outTradeNo());
+        payment.settleMockOrder(1L, second.outTradeNo());
+
+        assertThat(jdbc.queryForObject("SELECT status FROM bill WHERE id = ?", String.class, billId))
+                .isEqualTo("PAID");
+        assertThat(jdbc.queryForObject("SELECT paid_cent FROM bill WHERE id = ?", Long.class, billId))
+                .isEqualTo(1000L);
+        assertThat(billing.balance(1L)).isEqualTo(1000L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT amount_cent FROM ledger_entry WHERE idempotency_key = ?",
+                        Long.class,
+                        "bill-overpay:" + second.outTradeNo()))
+                .isEqualTo(1000L);
+    }
+
+    @Test
     void reconcileReportsBothSidesOfMissingLinks() {
         jdbc.update("INSERT INTO payment_order (tenant_id, scene, channel, amount_cent, status, out_trade_no) "
                 + "VALUES (1, 'RECHARGE', 'MOCK', 1000, 'PAID', 'P-ORPHAN')");
@@ -258,6 +375,7 @@ class PaymentServiceTest {
                         + "scene VARCHAR(16), plan_code VARCHAR(32) NULL, period_months INT DEFAULT 1, channel VARCHAR(16), "
                         + "amount_cent BIGINT, status VARCHAR(16), out_trade_no VARCHAR(64) UNIQUE, channel_trade_no VARCHAR(64) NULL, "
                         + "pay_url VARCHAR(512) NULL, expire_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
+                        + "late_paid BOOLEAN DEFAULT FALSE, "
                         + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE payment_notify_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, channel VARCHAR(16), "
                 + "out_trade_no VARCHAR(64), body CLOB, signature_ok BOOLEAN, processed BOOLEAN, error_msg VARCHAR(255), "

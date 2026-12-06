@@ -1,5 +1,6 @@
 package com.faqplatform.billing.web;
 
+import com.faqplatform.billing.service.BillingMeterBackfillService;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.audit.AuditAction;
@@ -40,12 +41,17 @@ public class PlatformBillingController {
 
     private final PaymentService paymentService;
     private final BillingService billingService;
+    private final BillingMeterBackfillService backfillService;
     private final ApplicationEventPublisher eventPublisher;
 
     public PlatformBillingController(
-            PaymentService paymentService, BillingService billingService, ApplicationEventPublisher eventPublisher) {
+            PaymentService paymentService,
+            BillingService billingService,
+            BillingMeterBackfillService backfillService,
+            ApplicationEventPublisher eventPublisher) {
         this.paymentService = paymentService;
         this.billingService = billingService;
+        this.backfillService = backfillService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -88,6 +94,34 @@ public class PlatformBillingController {
                         + request.status(),
                 operator()));
         return ApiResponse.ok(billingService.account(tenantId));
+    }
+
+    @Operation(summary = "回填计费计量", description = "按切换日回填旧统计/明细到 billing_meter_daily；dryRun=true 只返回汇总")
+    @PostMapping("/meter/rebuild")
+    public ApiResponse<BillingMeterBackfillService.BackfillSummary> rebuildMeter(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(defaultValue = "false") boolean dryRun) {
+        BillingMeterBackfillService.BackfillSummary summary = backfillService.rebuild(from, to, dryRun);
+        if (!dryRun) {
+            eventPublisher.publishEvent(new FaqAuditEvent(
+                    null,
+                    AuditAction.PLATFORM_BILLING_UPDATE.name(),
+                    "billing-meter-backfill",
+                    "from=" + from + ",to=" + to + ",tenantDays=" + summary.tenantDays() + ",calls="
+                            + summary.calls() + ",promptTokens=" + summary.promptTokens() + ",completionTokens="
+                            + summary.completionTokens(),
+                    operator()));
+        }
+        return ApiResponse.ok(summary);
+    }
+
+    @Operation(summary = "检查计量覆盖", description = "对比切换日前 billing_meter_daily 与旧统计/明细，返回逐租户差异")
+    @GetMapping("/meter/coverage")
+    public ApiResponse<BillingMeterBackfillService.CoverageReport> meterCoverage(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return ApiResponse.ok(backfillService.coverage(from, to));
     }
 
     private String operator() {

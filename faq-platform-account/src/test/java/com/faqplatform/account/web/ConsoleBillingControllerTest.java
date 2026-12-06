@@ -129,6 +129,18 @@ class ConsoleBillingControllerTest {
                 .andExpect(jsonPath("$.data.status").value("PAID"));
     }
 
+    @Test
+    @DisplayName("账单在线支付：透传租户、账单与显式通道")
+    void billCheckoutUsesSessionTenant() throws Exception {
+        when(payment.createBillPayment(11L, 7L, "MOCK")).thenReturn(order("P1", "PENDING"));
+
+        mockMvc.perform(post("/api/v1/console/billing/bills/7/checkout")
+                        .contentType("application/json")
+                        .content("{\"channel\":\"MOCK\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.outTradeNo").value("P1"));
+    }
+
     private static BillingService.PlanView plan() {
         return new BillingService.PlanView(
                 "BASIC", "基础版", "TIME", 9900, "MONTH", 20000, 2000000, 150, 200, 30, 5000, false, 0);

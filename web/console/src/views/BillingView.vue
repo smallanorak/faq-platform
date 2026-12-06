@@ -72,7 +72,7 @@ interface Order {
   payUrl?: string
   expireAt: string
   subject: string
-  manual: boolean
+  manual?: Record<string, string> | null
 }
 
 const overview = ref<Overview | null>(null)
@@ -85,6 +85,8 @@ const rechargeVisible = ref(false)
 const rechargeForm = reactive({ amountYuan: 100, channel: '' })
 const subscribeVisible = ref(false)
 const subscribeForm = reactive({ planCode: '', months: 1, channel: '' })
+const billCheckoutVisible = ref(false)
+const billCheckoutForm = reactive({ billId: 0, period: '', amountCent: 0, channel: '' })
 const order = ref<Order | null>(null)
 const orderVisible = ref(false)
 
@@ -161,6 +163,30 @@ async function payBill(row: Bill) {
   await Promise.all([load(), loadBills(), loadLedger()])
 }
 
+function openBillCheckout(row: Bill) {
+  billCheckoutForm.billId = row.id
+  billCheckoutForm.period = row.period
+  billCheckoutForm.amountCent = Math.max(0, row.amountCent - (row.paidCent ?? 0))
+  if (!channelOptions.value.includes(billCheckoutForm.channel)) {
+    billCheckoutForm.channel = channelOptions.value[0] ?? ''
+  }
+  billCheckoutVisible.value = true
+}
+
+async function doBillCheckout() {
+  if (!billCheckoutForm.channel) {
+    ElMessage.warning('请选择支付通道')
+    return
+  }
+  order.value = await request<Order>({
+    url: `/billing/bills/${billCheckoutForm.billId}/checkout`,
+    method: 'post',
+    data: { channel: billCheckoutForm.channel }
+  })
+  billCheckoutVisible.value = false
+  orderVisible.value = true
+}
+
 async function toggleAutoRenew(value: boolean | string | number) {
   const enabled = Boolean(value)
   await request({ url: '/billing/subscription/auto-renew', method: 'put', data: { enabled } })
@@ -235,7 +261,10 @@ async function simulatePay() {
 
 async function syncOrder() {
   if (!order.value) return
-  order.value = await request<Order>({ url: `/billing/orders/${order.value.outTradeNo}/sync`, method: 'get' })
+  order.value = await request<Order>({
+    url: `/billing/orders/${order.value.outTradeNo}/sync`,
+    method: 'post'
+  })
   await load()
 }
 
@@ -339,7 +368,7 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column prop="status" label="状态" width="110" />
           <el-table-column prop="issuedAt" label="出账时间" min-width="170" />
-          <el-table-column label="操作" width="120" fixed="right">
+          <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
               <el-button
                 v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
@@ -347,7 +376,15 @@ onMounted(async () => {
                 link
                 @click="payBill(row)"
               >
-                支付账单
+                余额支付
+              </el-button>
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="openBillCheckout(row)"
+              >
+                在线支付
               </el-button>
             </template>
           </el-table-column>
@@ -383,6 +420,24 @@ onMounted(async () => {
       <template #footer>
         <el-button @click="rechargeVisible = false">取消</el-button>
         <el-button type="primary" @click="doRecharge">创建订单</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="billCheckoutVisible" title="在线支付账单" width="420px">
+      <el-descriptions :column="1" border>
+        <el-descriptions-item label="账期">{{ billCheckoutForm.period }}</el-descriptions-item>
+        <el-descriptions-item label="待付金额">{{ yuan(billCheckoutForm.amountCent) }}</el-descriptions-item>
+      </el-descriptions>
+      <el-form label-position="top" style="margin-top: 12px">
+        <el-form-item label="支付通道">
+          <el-select v-model="billCheckoutForm.channel" style="width: 100%" placeholder="请选择支付通道">
+            <el-option v-for="channel in channelOptions" :key="channel" :label="channelLabel(channel)" :value="channel" />
+          </el-select>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="billCheckoutVisible = false">取消</el-button>
+        <el-button type="primary" @click="doBillCheckout">创建支付订单</el-button>
       </template>
     </el-dialog>
 

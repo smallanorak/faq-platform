@@ -9,6 +9,7 @@ import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
+import com.faqplatform.billing.service.BillingMeterBackfillService;
 import com.faqplatform.billing.service.BillingMeterService;
 import com.faqplatform.billing.service.BillingQuotaGate;
 import com.faqplatform.billing.service.BillingService;
@@ -49,6 +50,27 @@ public class BillingAutoConfiguration {
     @ConditionalOnMissingBean
     public BillingMeterService billingMeterService(JdbcTemplate jdbcTemplate, BillingService billingService) {
         return new BillingMeterService(jdbcTemplate, billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public BillingMeterBackfillService billingMeterBackfillService(
+            JdbcTemplate jdbcTemplate,
+            BillingMeterService billingMeterService,
+            @Value("${faq.billing.meter-cutover-at:}") String cutoverAt) {
+        return new BillingMeterBackfillService(jdbcTemplate, billingMeterService, parseCutover(cutoverAt));
+    }
+
+    private static java.time.LocalDateTime parseCutover(String value) {
+        if (value == null || value.isBlank()) {
+            return java.time.LocalDate.now().atStartOfDay();
+        }
+        String normalized = value.trim();
+        try {
+            return java.time.LocalDateTime.parse(normalized);
+        } catch (java.time.format.DateTimeParseException notDateTime) {
+            return java.time.LocalDate.parse(normalized).atStartOfDay();
+        }
     }
 
     @Bean

@@ -99,6 +99,15 @@ public class WeChatPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean close(String outTradeNo) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, Object> body = Map.of("mchid", cfg.merchantId());
+        int status = callStatus("POST", "/v3/pay/transactions/out-trade-no/" + outTradeNo + "/close", write(body), cfg);
+        // 204 表示关闭成功；404 表示渠道侧已不存在，按已关闭处理，保证任务幂等。
+        return status == 204 || status == 200 || status == 404;
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {
@@ -135,6 +144,44 @@ public class WeChatPaymentGateway implements PaymentGateway {
         } catch (Exception e) {
             log.warn("微信回调解析失败：{}", e.getMessage());
             return new NotifyResult(false, false, null, null, 0L, "微信回调解析失败");
+        }
+    }
+
+    private int callStatus(
+            String method, String pathAndQuery, String body, PaymentChannelConfigService.ChannelConfig cfg) {
+        try {
+            String gateway = cfg.gatewayUrl() == null || cfg.gatewayUrl().isBlank()
+                    ? DEFAULT_GATEWAY
+                    : trimSlash(cfg.gatewayUrl());
+            String timestamp = String.valueOf(Instant.now().getEpochSecond());
+            String nonce = nonce();
+            PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
+            String message = method + "\n" + pathAndQuery + "\n" + timestamp + "\n" + nonce + "\n" + body + "\n";
+            String signature = ChannelCrypto.sign(message, key);
+            String authorization = "WECHATPAY2-SHA256-RSA2048 mchid=\"" + cfg.merchantId() + "\",nonce_str=\"" + nonce
+                    + "\",signature=\"" + signature + "\",timestamp=\"" + timestamp + "\",serial_no=\"" + cfg.serialNo()
+                    + "\"";
+            HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(gateway + pathAndQuery))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Authorization", authorization)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json");
+            if ("POST".equals(method)) {
+                builder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8));
+            } else {
+                builder.GET();
+            }
+            HttpResponse<String> response =
+                    http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() >= 500) {
+                throw new IllegalStateException(
+                        "微信接口返回 " + response.statusCode() + "：" + truncate(response.body(), 300));
+            }
+            return response.statusCode();
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("调用微信支付失败：" + e.getMessage(), e);
         }
     }
 

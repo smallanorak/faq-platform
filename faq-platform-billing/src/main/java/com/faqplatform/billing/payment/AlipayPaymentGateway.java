@@ -123,6 +123,31 @@ public class AlipayPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public boolean close(String outTradeNo) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, String> params = common(cfg, "alipay.trade.close");
+        params.put("biz_content", write(Map.of("out_trade_no", outTradeNo)));
+        PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
+        params.put("sign", ChannelCrypto.sign(content(params), key));
+        try {
+            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(gateway(cfg)))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(form(params), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode node = mapper.readTree(response.body()).path("alipay_trade_close_response");
+            if ("10000".equals(node.path("code").asText())) {
+                return true;
+            }
+            return "ACQ.TRADE_NOT_EXIST".equals(node.path("sub_code").asText());
+        } catch (Exception e) {
+            throw new IllegalStateException("调用支付宝关单失败：" + e.getMessage(), e);
+        }
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {

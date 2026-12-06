@@ -651,6 +651,51 @@ public class BillingService {
     }
 
     /**
+     * 在线支付账单入账：只核销账单剩余金额，超出部分退回余额。
+     *
+     * <p>账单可能在订单创建后被余额支付或另一笔在线订单结清，因此这里必须按结算时的剩余额重新计算，
+     * 不能直接把账单置为全额已付，否则会吞掉重复支付的钱。</p>
+     */
+    @Transactional
+    public void settleBillPayment(long tenantId, Long billId, long amountCent, String outTradeNo) {
+        if (billId == null || amountCent <= 0) {
+            return;
+        }
+        lockTenant(tenantId);
+        List<BillSettlementRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillSettlementRow(
+                        rs.getLong("amount_cent"), rs.getLong("paid_cent"), rs.getString("status")),
+                billId,
+                tenantId);
+        long applied = 0;
+        if (!rows.isEmpty()) {
+            BillSettlementRow bill = rows.get(0);
+            if (!"PAID".equals(bill.status()) && !"VOID".equals(bill.status())) {
+                long remaining = Math.max(0, bill.amountCent() - bill.paidCent());
+                applied = Math.min(remaining, amountCent);
+                if (applied > 0) {
+                    long paid = bill.paidCent() + applied;
+                    String status = paid >= bill.amountCent() ? "PAID" : "PARTIAL";
+                    jdbc.update(
+                            "UPDATE bill SET paid_cent = ?, status = ?, paid_at = CASE WHEN ? = 'PAID' "
+                                    + "THEN CURRENT_TIMESTAMP ELSE paid_at END WHERE id = ? AND tenant_id = ?",
+                            paid,
+                            status,
+                            status,
+                            billId,
+                            tenantId);
+                }
+            }
+        }
+        long overpaid = amountCent - applied;
+        if (overpaid > 0) {
+            credit(tenantId, overpaid, "bill-overpay:" + outTradeNo, "ORDER", outTradeNo, "账单重复或超额支付退回余额");
+            log.warn("订单 {} 账单 {} 仅核销 {} 分，超付 {} 分已退回余额", outTradeNo, billId, applied, overpaid);
+        }
+    }
+
+    /**
      * 月结账单：按套餐模式把上月用量折成金额，写入 bill/bill_item。
      * 已存在的账单不覆盖（uk_bill_tenant_period），允许重复执行。
      *

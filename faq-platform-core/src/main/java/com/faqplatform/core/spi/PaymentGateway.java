@@ -28,6 +28,14 @@ public interface PaymentGateway {
     QueryResult query(String outTradeNo);
 
     /**
+     * 关闭未支付订单。返回 true 表示渠道已关闭或订单在渠道侧不存在；false 表示暂时无法关闭。
+     * 默认实现兼容人工/沙箱通道，真实通道必须调用渠道关单接口。
+     */
+    default boolean close(String outTradeNo) {
+        return true;
+    }
+
+    /**
      * 回调验签与解析。
      *
      * @return 验签失败返回 {@code verified=false}；成功时给出订单号、渠道单号与实付金额

@@ -87,6 +87,13 @@ public class ConsoleBillingController {
         return ApiResponse.ok(billingService.payBill(ConsolePrincipal.tenantId(), id));
     }
 
+    @Operation(summary = "在线支付账单", description = "按账单剩余未付金额创建 BILL 订单；支付成功只消账，不增加余额")
+    @PostMapping("/bills/{id}/checkout")
+    public ApiResponse<PaymentService.OrderView> checkoutBill(
+            @PathVariable long id, @Valid @RequestBody ChannelRequest request) {
+        return ApiResponse.ok(paymentService.createBillPayment(ConsolePrincipal.tenantId(), id, request.channel()));
+    }
+
     @Operation(summary = "开关自动续订", description = "开启后到期前按余额自动扣月费并延长订阅")
     @PutMapping("/subscription/auto-renew")
     public ApiResponse<Void> autoRenew(@Valid @RequestBody AutoRenewRequest request) {
@@ -165,6 +172,11 @@ public class ConsoleBillingController {
     public record AutoRenewRequest(boolean enabled) {}
 
     public record CancelRequest(boolean cancel) {}
+
+    /**
+     * @param channel MANUAL/WECHAT/ALIPAY；开发环境可显式传 MOCK
+     */
+    public record ChannelRequest(@NotBlank(message = "支付通道不能为空") String channel) {}
 
     public record OverviewView(
             List<BillingService.PlanView> plans,

@@ -101,13 +101,23 @@ public class BillingMeterService implements UsageMeterPort {
     @Override
     @Transactional
     public void record(UsageEvent event) {
+        recordAt(event, LocalDate.now());
+    }
+
+    /**
+     * 指定计费日写入。历史回填必须使用原始统计日，不能让补录数据落到今天。
+     */
+    @Transactional
+    public void recordAt(UsageEvent event, LocalDate statDate) {
         if (event == null || event.tenantId() <= 0) {
             return;
+        }
+        if (statDate == null) {
+            statDate = LocalDate.now();
         }
         String traceId = event.traceId() == null || event.traceId().isBlank()
                 ? "meter-" + java.util.UUID.randomUUID()
                 : event.traceId();
-        LocalDate statDate = LocalDate.now();
         try {
             jdbc.update(
                     SQL_EVENT,
