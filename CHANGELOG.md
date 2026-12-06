@@ -3,6 +3,20 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
+- 开通引导：`GET /api/v1/console/onboarding` 回接入模式/套餐/试用到期/凭据数，`PUT /mode` 选模式，`PUT /complete` 标记完成（限租户 OWNER）。
+- 核心 `GenerationGate` SPI：Pipeline 在生成前询问「该租户能否生成」，默认实现放行；`tenant` 模块提供 `TenantModeGate`，读 `tenant.mode`，带短 TTL 缓存，门户改模式时主动失效（`faq.tenant.mode-cache-ttl`）。
+
+### Changed
+
+- 接入模式真正生效：`mode=FAQ` 时只走召回与兜底，不再调用生成；`BOT`/`BOTH` 才允许生成与闲聊。闸门读库异常一律放行，避免把问答打成大面积兜底。
+- appId 校验放宽为小写字母/数字/下划线/中划线，门户签发的 `faq_` 前缀凭据可直接用于轮换、启停与删除。
+- 门户轮换密钥后旧密钥立即失效；方案中的 24h 双活窗口需新增列，留待后续批次。
+
 ## [0.5.0] - 2026-12-06
 
 ### Added

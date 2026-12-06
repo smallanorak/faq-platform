@@ -149,6 +149,8 @@ faq:
     trace-header: X-Trace-Id
     # 租户信息本地缓存时长；多实例下「停用租户」的生效延迟就是这个值，可调小到 5s
     cache-ttl: ${FAQ_TENANT_CACHE_TTL:60s}
+    # 接入模式（FAQ/BOT/BOTH）闸门缓存：门户改模式后本机会主动失效，这个值只影响多实例的传播延迟
+    mode-cache-ttl: ${FAQ_TENANT_MODE_CACHE_TTL:30s}
   # 管理端鉴权：身份只认令牌，令牌绑定租户；请求头租户仅做一致性校验
   # 生产环境必须通过 FAQ_ADMIN_TOKEN 覆盖默认值，或替换为 OAuth2 / OIDC
   admin:
@@ -171,6 +173,8 @@ faq:
   # 门户账号（自助注册 / 登录 / 会话）：关闭后 /api/v1/console/** 不再提供
   console:
     enabled: ${FAQ_CONSOLE_ENABLED:true}
+    # 每租户可持有的接入凭据上限；超出后需先停用/删除旧凭据
+    max-apps-per-tenant: ${FAQ_CONSOLE_MAX_APPS:3}
     cookie-name: faq_console_session
     csrf-cookie-name: faq_console_csrf
     session-ttl: ${FAQ_CONSOLE_SESSION_TTL:7d}

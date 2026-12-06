@@ -24,6 +24,11 @@
             <groupId>com.faqplatform</groupId>
             <artifactId>faq-platform-tenant</artifactId>
         </dependency>
+        <!-- 门户凭据自助：复用开放接口模块的签发、加密与缓存失效逻辑 -->
+        <dependency>
+            <groupId>com.faqplatform</groupId>
+            <artifactId>faq-platform-openapi</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>

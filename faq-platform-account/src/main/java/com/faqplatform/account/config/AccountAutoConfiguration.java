@@ -9,6 +9,7 @@ import com.faqplatform.account.web.ConsoleAuthFilter;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.SmsSender;
 import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.openapi.config.OpenApiAutoConfiguration;
 import com.faqplatform.tenant.config.TenantAutoConfiguration;
 import com.faqplatform.tenant.service.TenantAdminService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -37,7 +38,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>没有数据源时整块不装配：Lite 形态只跑开放接口，不需要账号体系。</p>
  */
 @AutoConfiguration(
-        after = {DataSourceAutoConfiguration.class, TenantAutoConfiguration.class})
+        after = {DataSourceAutoConfiguration.class, TenantAutoConfiguration.class, OpenApiAutoConfiguration.class})
 @ConditionalOnProperty(prefix = "faq.console", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties(ConsoleProperties.class)
 public class AccountAutoConfiguration {

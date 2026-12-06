@@ -51,6 +51,26 @@ public class TenantAdminService {
             + "expire_at, max_faq, max_qps, onboarded FROM tenant "
             + "WHERE owner_user_id = ? AND deleted = 0 ORDER BY id LIMIT 1";
 
+    private static final String SQL_FIND_SELF_SERVICE = "SELECT id, code, name, mode, plan_code, status, "
+            + "trial_ends_at, expire_at, max_faq, max_qps, onboarded FROM tenant WHERE id = ? AND deleted = 0";
+
+    private static final RowMapper<SelfServiceTenant> SELF_SERVICE_MAPPER = (rs, rowNum) -> {
+        Timestamp trialEndsAt = rs.getTimestamp("trial_ends_at");
+        Timestamp expireAt = rs.getTimestamp("expire_at");
+        return new SelfServiceTenant(
+                rs.getLong("id"),
+                rs.getString("code"),
+                rs.getString("name"),
+                rs.getString("mode"),
+                rs.getString("plan_code"),
+                rs.getString("status"),
+                trialEndsAt == null ? null : trialEndsAt.toInstant(),
+                expireAt == null ? null : expireAt.toInstant(),
+                rs.getInt("max_faq"),
+                rs.getInt("max_qps"),
+                rs.getBoolean("onboarded"));
+    };
+
     private static final RowMapper<TenantRow> ROW_MAPPER = (rs, rowNum) -> {
         Timestamp expireAt = rs.getTimestamp("expire_at");
         return new TenantRow(
@@ -66,10 +86,17 @@ public class TenantAdminService {
 
     private final JdbcTemplate jdbcTemplate;
     private final JdbcTenantRegistry registry;
+    /** 可选：改了接入模式就顺手失效闸门缓存，避免门户切完还要等一个 TTL。 */
+    private final TenantModeGate modeGate;
 
     public TenantAdminService(JdbcTemplate jdbcTemplate, JdbcTenantRegistry registry) {
+        this(jdbcTemplate, registry, null);
+    }
+
+    public TenantAdminService(JdbcTemplate jdbcTemplate, JdbcTenantRegistry registry, TenantModeGate modeGate) {
         this.jdbcTemplate = jdbcTemplate;
         this.registry = registry;
+        this.modeGate = modeGate;
     }
 
     public List<TenantRow> list() {
@@ -153,7 +180,8 @@ public class TenantAdminService {
         return id;
     }
 
-    public TenantRow updateQuota(Long id, int maxFaq, int maxQps, long dailyTokenLimit) {        if (maxFaq <= 0 || maxQps <= 0) {
+    public TenantRow updateQuota(Long id, int maxFaq, int maxQps, long dailyTokenLimit) {
+        if (maxFaq <= 0 || maxQps <= 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "maxFaq / maxQps 必须大于 0");
         }
         if (dailyTokenLimit < 0) {
@@ -183,25 +211,13 @@ public class TenantAdminService {
 
     /** 门户按归属账号查租户：P0 一人一租户，取最早的一条。 */
     public java.util.Optional<SelfServiceTenant> findByOwner(long ownerUserId) {
-        List<SelfServiceTenant> rows = jdbcTemplate.query(
-                SQL_FIND_BY_OWNER,
-                (rs, rowNum) -> {
-                    Timestamp trialEndsAt = rs.getTimestamp("trial_ends_at");
-                    Timestamp expireAt = rs.getTimestamp("expire_at");
-                    return new SelfServiceTenant(
-                            rs.getLong("id"),
-                            rs.getString("code"),
-                            rs.getString("name"),
-                            rs.getString("mode"),
-                            rs.getString("plan_code"),
-                            rs.getString("status"),
-                            trialEndsAt == null ? null : trialEndsAt.toInstant(),
-                            expireAt == null ? null : expireAt.toInstant(),
-                            rs.getInt("max_faq"),
-                            rs.getInt("max_qps"),
-                            rs.getBoolean("onboarded"));
-                },
-                ownerUserId);
+        List<SelfServiceTenant> rows = jdbcTemplate.query(SQL_FIND_BY_OWNER, SELF_SERVICE_MAPPER, ownerUserId);
+        return rows.stream().findFirst();
+    }
+
+    /** 门户按会话里的租户 ID 查（成员在自己租户下也走这里，不再依赖 owner）。 */
+    public java.util.Optional<SelfServiceTenant> findSelfService(long id) {
+        List<SelfServiceTenant> rows = jdbcTemplate.query(SQL_FIND_SELF_SERVICE, SELF_SERVICE_MAPPER, id);
         return rows.stream().findFirst();
     }
 
@@ -215,6 +231,9 @@ public class TenantAdminService {
             throw new BizException(ErrorCode.TENANT_MISSING, "租户不存在：" + id);
         }
         invalidate(id);
+        if (modeGate != null) {
+            modeGate.invalidate(id);
+        }
     }
 
     /** 引导向导完成标记，只影响门户的提示，不影响鉴权。 */
@@ -249,7 +268,8 @@ public class TenantAdminService {
             boolean onboarded) {}
 
     /** 主动失效本地缓存：多实例部署时其他实例仍要等缓存 TTL 过期。 */
-    public void invalidate(Long id) {        if (registry != null) {
+    public void invalidate(Long id) {
+        if (registry != null) {
             registry.invalidate(id);
         }
     }

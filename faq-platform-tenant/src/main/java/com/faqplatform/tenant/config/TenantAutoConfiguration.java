@@ -7,6 +7,7 @@ import com.faqplatform.tenant.registry.JdbcSystemPromptStore;
 import com.faqplatform.tenant.registry.JdbcTenantRegistry;
 import com.faqplatform.tenant.service.AdminTokenService;
 import com.faqplatform.tenant.service.TenantAdminService;
+import com.faqplatform.tenant.service.TenantModeGate;
 import com.faqplatform.tenant.web.AdminAuthFilter;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.AdminTokenStore;
@@ -65,11 +66,27 @@ public class TenantAutoConfiguration {
         return new JdbcSystemPromptStore(new JdbcTemplate(dataSource), cacheTtl);
     }
 
+    /**
+     * 接入模式闸门：Pipeline 问一次「这个租户能不能生成」。
+     * 缓存时长可配 {@code faq.tenant.mode-cache-ttl}，门户改模式会主动失效本机缓存。
+     */
     @Bean
     @ConditionalOnBean(DataSource.class)
     @ConditionalOnMissingBean
-    public TenantAdminService tenantAdminService(DataSource dataSource, ObjectProvider<JdbcTenantRegistry> registry) {
-        return new TenantAdminService(new JdbcTemplate(dataSource), registry.getIfAvailable());
+    public TenantModeGate tenantModeGate(
+            DataSource dataSource, @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl) {
+        return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl);
+    }
+
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public TenantAdminService tenantAdminService(
+            DataSource dataSource,
+            ObjectProvider<JdbcTenantRegistry> registry,
+            ObjectProvider<TenantModeGate> modeGate) {
+        return new TenantAdminService(
+                new JdbcTemplate(dataSource), registry.getIfAvailable(), modeGate.getIfAvailable());
     }
 
     /**
