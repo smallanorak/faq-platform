@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FAQ Platform · 在线演示</title>
+<title>FAQ Platform · FAQ + 智能客服 AI 应用落地平台</title>
 <style>
   :root {
     --bg: #f5f6f8;
@@ -159,13 +159,13 @@
 </header>
 
 <div class="hero">
-  <h1>把散落的 FAQ，变成一个能被任何系统调用的问答接口</h1>
-  <p>500 条企业 IT / 人事 / 财务 FAQ，单字 IDF 余弦 + 字符二元组 Dice 召回，阈值 0.35。输入一个真实问题，看它命中什么、为什么命中、命不中时返回什么。</p>
+  <h1>从 FAQ 知识库，到可落地的 AI 智能客服</h1>
+  <p>这是 FAQ Platform 的知识层演示：500 条企业 IT / 人事 / 财务 FAQ，单字 IDF 余弦 + 字符二元组 Dice 召回，阈值 0.35。先看它如何命中、为什么命中、命不中时返回什么；完整平台再叠加 LLM 补位、多轮会话、流式回答、网页挂件、多租户与计费闭环。</p>
 
 </div>
 
 <div class="notice">
-  <div>本页是前端回放：召回算法与后端 <code>memory-search</code> 插件一致（单字 IDF 余弦 0.55 + 字符二元组 Dice 0.45，阈值 0.35），数据来自仓库的 500 条演示 FAQ。最后一个示例在库里没有对应条目，会走兜底并进入「未命中待办」，属于知识缺口，调阈值解决不了。真实服务还包含签名、限流、租户隔离与审计，见文末命令。</div>
+  <div>本页只回放召回与答案组装：算法与后端 <code>memory-search</code> 插件一致（单字 IDF 余弦 0.55 + 字符二元组 Dice 0.45，阈值 0.35），数据来自仓库的 500 条演示 FAQ。最后一个示例在库里没有对应条目，会走兜底并进入「未命中待办」，属于知识缺口，调阈值解决不了。真实服务还包含签名、限流、租户隔离、智能客服与计费，见文末命令。</div>
 </div>
 
 <main>
@@ -191,10 +191,10 @@
 
 <div class="foot">
   <h2>真实服务怎么调</h2>
-  <p>演示页只回放了召回这一步。完整链路是 HMAC 签名 → 防重放 → 租户上下文 → 限流 → 召回 → 阈值裁决 → 兜底。</p>
+  <p>演示页只回放了知识层。完整平台的链路是 HMAC 签名 → 防重放 → 租户上下文 → 限流 → 召回 → 阈值裁决 → FAQ 直出或 LLM 生成 / 兜底，再叠加多轮、流式、挂件、计量与账单。</p>
 <pre><span class="c"># 下载即用（JDK 17 + MySQL 8）</span>
-curl -LO https://github.com/smallanorak/faq-platform/releases/download/v0.2.1/faq-platform-quickstart-0.2.1.zip
-unzip faq-platform-quickstart-0.2.1.zip &amp;&amp; cd faq-platform-quickstart-0.2.1 &amp;&amp; sh start.sh
+curl -LO https://github.com/smallanorak/faq-platform/releases/download/v0.5.0/faq-platform-quickstart-0.5.0.zip
+unzip faq-platform-quickstart-0.5.0.zip &amp;&amp; cd faq-platform-quickstart-0.5.0 &amp;&amp; sh start.sh
 
 <span class="c"># 开放接口（签名示例见 docs/接入指南-外部系统.md）</span>
 POST /openapi/v1/qa/ask
