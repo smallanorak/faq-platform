@@ -31,6 +31,13 @@ class SmsSenderWiringTest {
     }
 
     @Test
+    void realModeRejectsNonHttpScheme() {
+        assertThatThrownBy(() -> configuration.smsSender(properties(false, "ftp://example.com/sms")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("http/https");
+    }
+
+    @Test
     void realModeWiresHttpSender() {
         assertThat(configuration.smsSender(properties(false, "http://127.0.0.1:9/sms"))
                         .name())

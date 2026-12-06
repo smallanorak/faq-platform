@@ -170,8 +170,10 @@ onMounted(async () => {
       <div class="overview">
         <div>
           <div class="label">当前套餐</div>
-          <div class="value">{{ overview?.subscription?.planCode || '按量付费' }}</div>
+          <div class="value">{{ overview?.usage?.plan?.name || '未开通' }}</div>
           <div class="sub" v-if="overview?.subscription?.endAt">到期 {{ overview.subscription.endAt.slice(0, 10) }}</div>
+          <div class="sub" v-else-if="overview?.usage?.plan?.code === 'TRIAL'">到期后自动降为免费版</div>
+          <div class="sub" v-else-if="overview?.usage?.plan?.code === 'FREE'">免费额度按月重置</div>
         </div>
         <div>
           <div class="label">本周期已用</div>

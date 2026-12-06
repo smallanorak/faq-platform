@@ -22,7 +22,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 短信验证码：发送频控、有效期、尝试次数与一次性消费。
  *
  * <p>验证码本身不落明文，只存 {@code SHA-256(phoneHash:code)}；比对用常量时间比较，
- * 避免按响应时间猜码。频控按「手机号 + 场景」和「IP」两个维度分别计，任一超限即拒绝。</p>
+ * 避免按响应时间猜码。频控按「手机号 + 场景」和「IP」两个维度分别计，任一超限即拒绝。
+ * {@code sms_code.used}：0 未用、1 已用/作废、2 投递失败（不计入手机号冷却，但仍计入 IP 频控）。</p>
  */
 public class SmsCodeService {
 
@@ -31,7 +32,7 @@ public class SmsCodeService {
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private static final String SQL_LAST_SENT =
-            "SELECT MAX(created_at) FROM sms_code WHERE phone_hash = ? AND scene = ?";
+            "SELECT MAX(created_at) FROM sms_code WHERE phone_hash = ? AND scene = ? AND used <> 2";
 
     private static final String SQL_IP_COUNT = "SELECT COUNT(*) FROM sms_code WHERE ip = ? AND created_at > ?";
 
@@ -91,9 +92,9 @@ public class SmsCodeService {
         try {
             smsSender.send(normalizedPhone, scene, code);
         } catch (RuntimeException ex) {
-            // 没投递成功就把这条码删掉：否则 60 秒冷却 + 已有未用码会让用户既收不到也重发不了
+            // used=2 标记投递失败：冷却查询跳过它，用户可以立即重试；IP 频控仍按行计数，挡住刷网关
             jdbcTemplate.update(
-                    "DELETE FROM sms_code WHERE phone_hash = ? AND scene = ? AND used = 0", phoneHash, scene);
+                    "UPDATE sms_code SET used = 2 WHERE phone_hash = ? AND scene = ? AND used = 0", phoneHash, scene);
             log.warn("短信投递失败，已作废本次验证码：scene={} phone={} reason={}",
                     scene,
                     phoneCodec.mask(normalizedPhone),
