@@ -11,6 +11,7 @@ import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.spi.PaymentGateway;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -50,6 +51,22 @@ class PaymentServiceTest {
         List<PaymentGateway> gateways =
                 List.of(new ManualPaymentGateway(), new MockPaymentGateway("https://console.example.com"));
         payment = new PaymentService(jdbc, billing, properties, gateways);
+    }
+
+    @Test
+    void revenueSeparatesRechargeAndSubscription() {
+        PaymentService.OrderView recharge = payment.createRecharge(1L, 10000L, "MOCK");
+        payment.settleMockOrder(1L, recharge.outTradeNo());
+        PaymentService.OrderView subscribe = payment.createSubscribe(1L, "BASIC", 1, "MOCK");
+        payment.settleMockOrder(1L, subscribe.outTradeNo());
+
+        PaymentService.RevenueSummary summary = payment.revenue(LocalDate.now().minusDays(1), LocalDate.now());
+
+        assertThat(summary.rechargeCent()).isEqualTo(10000L);
+        assertThat(summary.subscriptionCent()).isEqualTo(9900L);
+        assertThat(summary.activeSubscriptions())
+                .extracting(PaymentService.PlanCount::planCode)
+                .containsExactly("BASIC");
     }
 
     @Test

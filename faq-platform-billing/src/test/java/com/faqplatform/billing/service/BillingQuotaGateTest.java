@@ -20,6 +20,15 @@ class BillingQuotaGateTest {
     void setUp() {
         billing = mock(BillingService.class);
         gate = new BillingQuotaGate(billing);
+        when(billing.accountStatus(TENANT)).thenReturn("ENABLED");
+    }
+
+    @Test
+    void deniesWhenAccountSuspended() {
+        when(billing.cycleUsage(TENANT)).thenReturn(usage(plan("PAYG", "TRAFFIC", 0), 10));
+        when(billing.accountStatus(TENANT)).thenReturn("SUSPENDED");
+
+        assertThat(gate.allowGeneration(TENANT)).isFalse();
     }
 
     @Test

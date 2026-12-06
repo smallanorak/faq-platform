@@ -233,6 +233,49 @@ public class BillingService {
         return cap > 0 && unbilledCent(tenantId) >= cap;
     }
 
+    /** 计费账户状态；未建账户按 ENABLED 处理，避免存量租户被误停。 */
+    public String accountStatus(long tenantId) {
+        try {
+            List<String> rows = jdbc.query(
+                    "SELECT status FROM billing_account WHERE tenant_id = ?", (rs, i) -> rs.getString(1), tenantId);
+            return rows.isEmpty() || rows.get(0) == null ? "ENABLED" : rows.get(0);
+        } catch (DataAccessException missingTable) {
+            return "ENABLED";
+        }
+    }
+
+    /** 运营查看计费账户：额度、实时未出账与可用额度一并返回，避免多处口径。 */
+    public AccountView account(long tenantId) {
+        return new AccountView(
+                tenantId,
+                balance(tenantId),
+                creditLimit(tenantId),
+                spendCap(tenantId),
+                reservedCent(tenantId),
+                unbilledCent(tenantId),
+                availableCent(tenantId),
+                accountStatus(tenantId));
+    }
+
+    /** 运营调整授信、消费上限与账户状态；全部走 upsert，不改余额与流水。 */
+    @Transactional
+    public void updateAccount(long tenantId, long creditLimitCent, long spendCapCent, String status) {
+        if (creditLimitCent < 0 || spendCapCent < 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "授信与消费上限不能为负数");
+        }
+        if (!"ENABLED".equals(status) && !"SUSPENDED".equals(status)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账户状态只支持 ENABLED / SUSPENDED");
+        }
+        jdbc.update(
+                "INSERT INTO billing_account (tenant_id, credit_limit_cent, spend_cap_cent, status) "
+                        + "VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE credit_limit_cent = VALUES(credit_limit_cent), "
+                        + "spend_cap_cent = VALUES(spend_cap_cent), status = VALUES(status)",
+                tenantId,
+                creditLimitCent,
+                spendCapCent,
+                status);
+    }
+
     private long queryLong(String sql, long fallback, Object... args) {
         try {
             Long value = jdbc.queryForObject(sql, Long.class, args);
@@ -723,6 +766,16 @@ public class BillingService {
             int maxFaq,
             boolean allowCustomModel,
             int trialDays) {}
+
+    public record AccountView(
+            long tenantId,
+            long balanceCent,
+            long creditLimitCent,
+            long spendCapCent,
+            long reservedCent,
+            long unbilledCent,
+            long availableCent,
+            String status) {}
 
     public record SubscriptionView(
             String planCode,

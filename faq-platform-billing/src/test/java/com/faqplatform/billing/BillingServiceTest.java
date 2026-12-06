@@ -52,6 +52,9 @@ class BillingServiceTest {
                         + "total BIGINT DEFAULT 0, faq_hits BIGINT DEFAULT 0, fallbacks BIGINT DEFAULT 0, generated_count BIGINT DEFAULT 0, "
                         + "rejected BIGINT DEFAULT 0, billable_calls BIGINT DEFAULT 0, prompt_tokens BIGINT DEFAULT 0, "
                         + "completion_tokens BIGINT DEFAULT 0, cost_ms_sum BIGINT DEFAULT 0, negative_feedback BIGINT DEFAULT 0)");
+        jdbc.execute("CREATE TABLE billing_account (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNIQUE, "
+                + "credit_limit_cent BIGINT DEFAULT 0, spend_cap_cent BIGINT DEFAULT 0, reserved_cent BIGINT DEFAULT 0, "
+                + "status VARCHAR(16) DEFAULT 'ENABLED')");
         jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
                 + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, status, sort_no) "
                 + "VALUES ('PAYG','按量付费','TRAFFIC',0,NULL,0,0,150,200,20,5000,0,0,'ENABLED',20)");
@@ -212,6 +215,18 @@ class BillingServiceTest {
         billing.generateBills(YearMonth.of(2026, 11));
         long billId = billing.bills(1L, 1, 10).items().get(0).id();
         assertThatThrownBy(() -> billing.billItems(2L, billId)).isInstanceOf(BizException.class);
+    }
+
+    @Test
+    void accountUpdateIsUpsertAndStatusIsVisible() {
+        billing.updateAccount(1L, 5000, 20000, "ENABLED");
+        billing.updateAccount(1L, 8000, 30000, "SUSPENDED");
+
+        BillingService.AccountView account = billing.account(1L);
+        assertThat(account.creditLimitCent()).isEqualTo(8000);
+        assertThat(account.spendCapCent()).isEqualTo(30000);
+        assertThat(account.status()).isEqualTo("SUSPENDED");
+        assertThat(billing.accountStatus(1L)).isEqualTo("SUSPENDED");
     }
 
     private void insertUsage(Date date, long calls, long prompt, long completion, long billable) {

@@ -4,6 +4,7 @@ import com.faqplatform.core.context.TraceTaskDecorator;
 import com.faqplatform.statistic.AuditLogQuery;
 import com.faqplatform.statistic.AuditLogRecorder;
 import com.faqplatform.statistic.CallLogQuery;
+import com.faqplatform.statistic.DataRetentionJob;
 import com.faqplatform.statistic.FeedbackTodoQuery;
 import com.faqplatform.statistic.JdbcTokenQuotaGuard;
 import com.faqplatform.statistic.PlatformUsageQuery;
@@ -152,5 +153,13 @@ public class StatisticAutoConfiguration {
     public QaStatAggregationJob qaStatAggregationJob(
             QaStatAggregator aggregator, @Value("${faq.stat.aggregation.backfill-days:2}") int backfillDays) {
         return new QaStatAggregationJob(aggregator, backfillDays);
+    }
+
+    @Bean
+    @ConditionalOnBean(JdbcTemplate.class)
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.retention", name = "enabled", havingValue = "true")
+    public DataRetentionJob dataRetentionJob(JdbcTemplate jdbcTemplate) {
+        return new DataRetentionJob(jdbcTemplate);
     }
 }

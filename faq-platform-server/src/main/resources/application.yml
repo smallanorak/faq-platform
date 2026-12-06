@@ -283,6 +283,10 @@ faq:
       enabled: ${FAQ_STAT_AGGREGATION:true}
       today-interval: ${FAQ_STAT_TODAY_INTERVAL:PT5M}
       backfill-days: ${FAQ_STAT_BACKFILL_DAYS:2}
+  retention:
+    # 问答明细保留清理：默认关闭，部署方确认合规口径后显式打开；日聚合、账单、流水与审计不受影响
+    enabled: ${FAQ_RETENTION_ENABLED:false}
+    cron: ${FAQ_RETENTION_CRON:0 30 3 * * ?}
   cluster:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}

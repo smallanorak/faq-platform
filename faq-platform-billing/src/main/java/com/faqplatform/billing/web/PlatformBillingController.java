@@ -1,37 +1,100 @@
 package com.faqplatform.billing.web;
 
+import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.core.audit.AuditAction;
+import com.faqplatform.core.context.TenantContext;
+import com.faqplatform.core.event.FaqAuditEvent;
+import com.faqplatform.core.exception.BizException;
+import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.web.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import java.time.LocalDate;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 平台运营侧计费操作：线下转账核销。
+ * 平台运营侧计费操作：线下转账核销与租户计费账户治理。
  *
  * <p>{@code PlatformAuthFilter} 已覆盖 {@code /api/v1/platform/*}，这里不再重复鉴权；
  * 操作人从过滤器写入的 appId 位取（平台令牌名）。</p>
+ *
+ * <p>授信与消费上限不能只躺在表里：运营需要按合同调整，也要能在欠费或风控时暂停生成。
+ * 所有账户写操作都记 {@code PLATFORM_BILLING_UPDATE} 审计。</p>
  */
+@Tag(name = "platform-计费治理", description = "平台端订单核销与计费账户治理")
+@SecurityRequirement(name = "platform-token")
 @RestController
 @RequestMapping("/api/v1/platform/billing")
-@Tag(name = "platform-计费治理", description = "平台端订单核销")
 public class PlatformBillingController {
 
     private final PaymentService paymentService;
+    private final BillingService billingService;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public PlatformBillingController(PaymentService paymentService) {
+    public PlatformBillingController(
+            PaymentService paymentService, BillingService billingService, ApplicationEventPublisher eventPublisher) {
         this.paymentService = paymentService;
+        this.billingService = billingService;
+        this.eventPublisher = eventPublisher;
     }
 
     @PostMapping("/orders/{outTradeNo}/confirm")
     @Operation(summary = "人工核销订单", description = "对 MANUAL 通道订单确认到账；重复核销返回 400，不会重复入账")
     public ApiResponse<PaymentService.OrderView> confirm(@PathVariable String outTradeNo) {
-        String operator = com.faqplatform.core.context.TenantContext.get() == null
-                ? "platform"
-                : com.faqplatform.core.context.TenantContext.get().appId();
-        return ApiResponse.ok(paymentService.confirmManual(outTradeNo, operator));
+        return ApiResponse.ok(paymentService.confirmManual(outTradeNo, operator()));
     }
+
+    @Operation(summary = "平台收入视图", description = "按入账时间统计充值/订阅收入，按开票时间统计账单应收实收；区间含首尾")
+    @GetMapping("/revenue")
+    public ApiResponse<PaymentService.RevenueSummary> revenue(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        if (from.isAfter(to)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "日期区间不合法");
+        }
+        if (from.plusDays(366).isBefore(to)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "单次统计不能超过 366 天");
+        }
+        return ApiResponse.ok(paymentService.revenue(from, to));
+    }
+
+    @Operation(summary = "查看租户计费账户", description = "返回余额、授信、预留、实时未出账与可用额度，口径与额度闸门一致")
+    @GetMapping("/tenants/{tenantId}/account")
+    public ApiResponse<BillingService.AccountView> account(@PathVariable long tenantId) {
+        return ApiResponse.ok(billingService.account(tenantId));
+    }
+
+    @Operation(summary = "调整租户计费账户", description = "只改授信、消费上限与状态；余额变动仍走充值/账单，不在这里改")
+    @PutMapping("/tenants/{tenantId}/account")
+    public ApiResponse<BillingService.AccountView> update(
+            @PathVariable long tenantId, @RequestBody AccountUpdateRequest request) {
+        billingService.updateAccount(tenantId, request.creditLimitCent(), request.spendCapCent(), request.status());
+        eventPublisher.publishEvent(new FaqAuditEvent(
+                tenantId,
+                AuditAction.PLATFORM_BILLING_UPDATE.name(),
+                "billing-account",
+                "creditLimitCent=" + request.creditLimitCent() + ",spendCapCent=" + request.spendCapCent() + ",status="
+                        + request.status(),
+                operator()));
+        return ApiResponse.ok(billingService.account(tenantId));
+    }
+
+    private String operator() {
+        return TenantContext.get() == null || TenantContext.get().appId() == null
+                ? "platform"
+                : TenantContext.get().appId();
+    }
+
+    public record AccountUpdateRequest(long creditLimitCent, long spendCapCent, String status) {}
 }

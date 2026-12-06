@@ -7,6 +7,7 @@ import com.faqplatform.core.spi.PaymentGateway;
 import java.security.SecureRandom;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
@@ -221,7 +222,56 @@ public class PaymentService {
         return value == null ? 0 : value;
     }
 
+    /**
+     * 平台收入视图：按入账时间统计已支付充值/订阅，按开票时间统计账单应收与实收。
+     *
+     * <p>以 {@code payment_order} 与 {@code bill} 为唯一口径，不另建收入表，避免两套账。
+     * 订阅订单支付后不增余额，收入体现在这里而不是余额流水。</p>
+     */
+    public RevenueSummary revenue(LocalDate from, LocalDate to) {
+        Timestamp start = Timestamp.valueOf(from.atStartOfDay());
+        Timestamp end = Timestamp.valueOf(to.plusDays(1).atStartOfDay());
+        long recharge = queryLong(
+                "SELECT COALESCE(SUM(amount_cent),0) FROM payment_order "
+                        + "WHERE status = 'PAID' AND scene = 'RECHARGE' AND paid_at >= ? AND paid_at < ?",
+                start,
+                end);
+        long subscription = queryLong(
+                "SELECT COALESCE(SUM(amount_cent),0) FROM payment_order "
+                        + "WHERE status = 'PAID' AND scene = 'SUBSCRIBE' AND paid_at >= ? AND paid_at < ?",
+                start,
+                end);
+        long issued = queryLong(
+                "SELECT COALESCE(SUM(amount_cent),0) FROM bill WHERE issued_at >= ? AND issued_at < ?", start, end);
+        long paid = queryLong(
+                "SELECT COALESCE(SUM(paid_cent),0) FROM bill WHERE issued_at >= ? AND issued_at < ?", start, end);
+        long outstanding = queryLong(
+                "SELECT COALESCE(SUM(amount_cent - paid_cent),0) FROM bill WHERE status IN ('ISSUED','PARTIAL')");
+        List<PlanCount> active = jdbc.query(
+                "SELECT plan_code, COUNT(1) AS cnt FROM subscription "
+                        + "WHERE deleted = 0 AND status IN ('TRIAL','ACTIVE','PAST_DUE') GROUP BY plan_code ORDER BY cnt DESC",
+                (rs, i) -> new PlanCount(rs.getString("plan_code"), rs.getLong("cnt")));
+        return new RevenueSummary(from, to, recharge, subscription, issued, paid, outstanding, active);
+    }
+
+    private long queryLong(String sql, Object... args) {
+        Long value = jdbc.queryForObject(sql, Long.class, args);
+        return value == null ? 0L : value;
+    }
+
     private record PendingRef(long tenantId, String outTradeNo) {}
+
+    public record RevenueSummary(
+            LocalDate from,
+            LocalDate to,
+            long rechargeCent,
+            long subscriptionCent,
+            long billIssuedCent,
+            long billPaidCent,
+            long billOutstandingCent,
+            List<PlanCount> activeSubscriptions) {}
+
+    public record PlanCount(String planCode, long count) {}
 
     /**
      * 渠道回调入口。返回体由渠道协议决定，控制器只认 {@code true} 代表「已处理，请停止重试」。

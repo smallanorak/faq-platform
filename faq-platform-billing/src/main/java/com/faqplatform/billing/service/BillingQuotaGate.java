@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
  *   <li>TIME：套餐内含次数/token 未用完放行；任一超额后必须有可用额度兜底，不再无条件放行 token 超额；</li>
  *   <li>FREE：调用次数或 token 任一套餐额度用完即停，余额再多也不放行；</li>
  *   <li>租户配置了单周期消费上限且已触顶时，拒绝生成；</li>
+ *   <li>计费账户被运营暂停时，拒绝生成；</li>
  *   <li>取不到套餐（存量租户/未开通计费）一律放行，保持原有行为。</li>
  * </ul>
  *
@@ -38,6 +39,10 @@ public class BillingQuotaGate implements QuotaGate {
         BillingService.PlanView plan = usage.plan();
         if (plan == null) {
             return true;
+        }
+        if (!"ENABLED".equals(billing.accountStatus(tenantId))) {
+            log.info("[tenant={}] 计费账户已暂停，本次拒绝生成", tenantId);
+            return false;
         }
         if (billing.hasUnpaidBill(tenantId)) {
             log.info("[tenant={}] 存在未结清账单，本次拒绝生成，支付后自动恢复", tenantId);
