@@ -115,8 +115,11 @@ public class BillingAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     @ConditionalOnProperty(prefix = "faq.billing", name = "trial-expiry-enabled", matchIfMissing = true)
-    public TrialExpiryJob trialExpiryJob(JdbcTemplate jdbcTemplate, BillingService billingService) {
-        return new TrialExpiryJob(jdbcTemplate, billingService);
+    public TrialExpiryJob trialExpiryJob(
+            JdbcTemplate jdbcTemplate,
+            BillingService billingService,
+            @Value("${faq.billing.trial-plan:TRIAL}") String trialPlan) {
+        return new TrialExpiryJob(jdbcTemplate, billingService, trialPlan);
     }
 
     @Bean

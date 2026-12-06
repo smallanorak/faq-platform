@@ -67,8 +67,19 @@ class TrialExpiryJobTest {
     }
 
     @Test
-    void expiresOpenSubscriptionWhenDowngrading() {
-        jdbc.update("INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) "
+    void respectsConfiguredTrialPlanCode() {
+        jdbc.update(
+                "UPDATE tenant SET plan_code = 'PILOT', trial_ends_at = ? WHERE id = 2",
+                Timestamp.valueOf(LocalDateTime.now().minusDays(1)));
+
+        new TrialExpiryJob(jdbc, billing, "PILOT").run();
+
+        assertThat(planCode(2)).isEqualTo("FREE");
+        assertThat(planCode(1)).isEqualTo("TRIAL");
+    }
+
+    @Test
+    void expiresOpenSubscriptionWhenDowngrading() {        jdbc.update("INSERT INTO subscription (tenant_id, plan_code, status, start_at, end_at) "
                 + "VALUES (1,'TRIAL','TRIAL',CURRENT_TIMESTAMP,NULL)");
 
         job.run();

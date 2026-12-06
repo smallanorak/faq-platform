@@ -21,6 +21,7 @@ class HttpSmsSenderTest {
 
     private HttpServer server;
     private final AtomicReference<String> body = new AtomicReference<>();
+    private final AtomicReference<String> responseBody = new AtomicReference<>("{}");
     private final AtomicReference<String> authorization = new AtomicReference<>();
     private volatile int status = 200;
 
@@ -30,7 +31,7 @@ class HttpSmsSenderTest {
         server.createContext("/sms", exchange -> {
             body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            byte[] response = "{}".getBytes(StandardCharsets.UTF_8);
+            byte[] response = responseBody.get().getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(status, response.length);
             exchange.getResponseBody().write(response);
             exchange.close();
@@ -62,7 +63,7 @@ class HttpSmsSenderTest {
     @Test
     void omitsAuthorizationWhenTokenBlank() {
         HttpSmsSender sender = new HttpSmsSender(
-                new SmsProperties(false, url(), "", "FAQ", "TPL-1", Duration.ofSeconds(3)));
+                new SmsProperties(false, url(), "", "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0"));
 
         sender.send("13800138000", "REGISTER", "123456");
 
@@ -79,8 +80,40 @@ class HttpSmsSenderTest {
                 .hasMessageContaining("500");
     }
 
+    @Test
+    void raisesWhenHttp200HasBusinessError() {
+        responseBody.set("{\"code\":1001,\"message\":\"签名不匹配\"}");
+        HttpSmsSender sender = sender("secret-token");
+
+        assertThatThrownBy(() -> sender.send("13800138000", "REGISTER", "123456"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("业务失败");
+    }
+
+    @Test
+    void raisesWhenSuccessFlagIsFalse() {
+        responseBody.set("{\"success\":false,\"message\":\"余额不足\"}");
+        HttpSmsSender sender = sender("secret-token");
+
+        assertThatThrownBy(() -> sender.send("13800138000", "REGISTER", "123456"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("业务失败");
+    }
+
+    @Test
+    void acceptsConfiguredBusinessSuccessCode() {
+        responseBody.set("{\"Code\":\"OK\"}");
+        HttpSmsSender sender = new HttpSmsSender(new SmsProperties(
+                false, url(), "secret-token", "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "OK"));
+
+        sender.send("13800138000", "REGISTER", "123456");
+
+        assertThat(body.get()).contains("\"REGISTER\"");
+    }
+
     private HttpSmsSender sender(String token) {
-        return new HttpSmsSender(new SmsProperties(false, url(), token, "FAQ", "TPL-1", Duration.ofSeconds(3)));
+        return new HttpSmsSender(new SmsProperties(
+                false, url(), token, "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0"));
     }
 
     private String url() {

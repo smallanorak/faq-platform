@@ -233,6 +233,7 @@ public class UserAccountService {
                 tenant.name(),
                 tenant.mode(),
                 tenant.planCode(),
+                tenant.trialEndsAt(),
                 tenant.onboarded());
     }
 
@@ -366,6 +367,7 @@ public class UserAccountService {
      * @param tenantName  租户名称
      * @param mode        接入模式
      * @param planCode    套餐编码
+     * @param trialEndsAt 试用到期时间；非试用/无到期时间为空
      * @param onboarded   引导是否完成
      */
     public record MeResult(
@@ -377,6 +379,7 @@ public class UserAccountService {
             String tenantName,
             String mode,
             String planCode,
+            Instant trialEndsAt,
             boolean onboarded) {}
 
     private record AccountRow(
