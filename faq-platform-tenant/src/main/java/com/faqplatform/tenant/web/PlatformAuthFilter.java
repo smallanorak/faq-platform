@@ -2,8 +2,8 @@ package com.faqplatform.tenant.web;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.context.TraceIds;
 import com.faqplatform.core.exception.ErrorCode;
-import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -17,7 +17,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.MediaType;
-import org.springframework.util.StringUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -58,10 +57,8 @@ public class PlatformAuthFilter extends OncePerRequestFilter {
             return;
         }
         TenantInfo previous = TenantContext.get();
-        String traceId = StringUtils.hasText(request.getHeader("X-Trace-Id"))
-                ? request.getHeader("X-Trace-Id").trim()
-                : SnowflakeIds.nextString();
-        MDC.put(TRACE_KEY, traceId);
+        String traceId = TraceIds.currentOrHeader(request.getHeader(TraceIds.HEADER));
+        TraceIds.put(traceId);
         // appId 复用为「调用方标识」，平台接口的审计与日志都靠它区分是谁在治理
         TenantContext.set(new TenantInfo(null, token.displayName(), traceId, "zh-CN"));
         try {

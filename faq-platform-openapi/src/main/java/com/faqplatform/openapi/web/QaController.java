@@ -2,6 +2,7 @@ package com.faqplatform.openapi.web;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.context.TraceIds;
 import com.faqplatform.core.event.AnswerCompletedEvent;
 import com.faqplatform.core.event.FeedbackEvent;
 import com.faqplatform.core.exception.BizException;
@@ -191,7 +192,11 @@ public class QaController {
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
         AtomicBoolean closed = new AtomicBoolean(false);
         try {
+            // 线程池线程名是 qa-stream-N，与请求线程不同：提交时捕获 MDC，任务内注入、结束后清理，
+            // 否则流式过程中的日志行 traceId 恒为空，排查靠猜
+            String traceId = info.traceId();
             streamExecutor.execute(() -> {
+                TraceIds.put(traceId);
                 StringBuilder emitted = new StringBuilder();
                 try {
                     send(emitter, closed, "start", Map.of("traceId", info.traceId()));
@@ -219,6 +224,8 @@ public class QaController {
                     log.error("[tenant={}][trace={}] 流式问答失败", info.tenantId(), info.traceId(), ex);
                     send(emitter, closed, "error", Map.of("message", "问答处理失败，请重试"));
                     emitter.complete();
+                } finally {
+                    TraceIds.clear();
                 }
             });
         } catch (RejectedExecutionException ex) {

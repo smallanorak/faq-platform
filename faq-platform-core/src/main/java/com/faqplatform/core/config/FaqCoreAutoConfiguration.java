@@ -9,6 +9,8 @@ import com.faqplatform.core.spi.SessionTurnStore;
 import com.faqplatform.core.spi.SystemPromptStore;
 import com.faqplatform.core.spi.TokenQuotaGuard;
 import com.faqplatform.core.web.GlobalExceptionHandler;
+import com.faqplatform.core.web.TraceIdFilter;
+import jakarta.servlet.Filter;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -16,6 +18,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 
 /**
@@ -57,5 +60,20 @@ public class FaqCoreAutoConfiguration {
     @ConditionalOnClass(name = "org.springframework.web.bind.annotation.RestControllerAdvice")
     public GlobalExceptionHandler globalExceptionHandler() {
         return new GlobalExceptionHandler();
+    }
+
+    /**
+     * 链路标识过滤器：order -100，排在租户（0）与各鉴权/签名过滤器之前。
+     * 只负责 MDC 与响应头，不参与任何身份判定。
+     */
+    @Bean
+    @ConditionalOnMissingBean(name = "traceIdFilter")
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    public FilterRegistrationBean<Filter> traceIdFilter() {
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>(new TraceIdFilter());
+        registration.addUrlPatterns("/*");
+        registration.setName("traceIdFilter");
+        registration.setOrder(-100);
+        return registration;
     }
 }
