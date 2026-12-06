@@ -1,5 +1,6 @@
 package com.faqplatform.statistic.config;
 
+import com.faqplatform.core.context.TraceTaskDecorator;
 import com.faqplatform.statistic.AuditLogQuery;
 import com.faqplatform.statistic.AuditLogRecorder;
 import com.faqplatform.statistic.CallLogQuery;
@@ -46,6 +47,8 @@ public class StatisticAutoConfiguration {
         executor.setMaxPoolSize(4);
         executor.setQueueCapacity(2000);
         executor.setThreadNamePrefix("qa-event-");
+        // 埋点在线程池里执行，traceId 必须从请求线程带过来，否则落库日志对不上请求
+        executor.setTaskDecorator(new TraceTaskDecorator());
         executor.setRejectedExecutionHandler((task, pool) ->
                 log.warn("问答埋点队列已满（容量 {}），丢弃该次事件", pool.getQueue().size()));
         executor.setWaitForTasksToCompleteOnShutdown(true);

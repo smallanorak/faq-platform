@@ -2,6 +2,7 @@ package com.faqplatform.tenant.web;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.context.TraceIds;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.id.SnowflakeIds;
@@ -49,7 +50,7 @@ public class TenantContextFilter extends OncePerRequestFilter {
                 Long tenantId = parseTenantId(request.getHeader(properties.tenantHeader()));
                 if (tenantId != null) {
                     String appId = trimToNull(request.getHeader(properties.appHeader()));
-                    String traceId = resolveTraceId(request.getHeader(properties.traceHeader()));
+                    String traceId = TraceIds.currentOrHeader(request.getHeader(properties.traceHeader()));
                     Locale locale = request.getLocale();
                     TenantContext.set(new TenantInfo(
                             tenantId, appId, traceId, locale == null ? "zh-CN" : locale.toLanguageTag()));

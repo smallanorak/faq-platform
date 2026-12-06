@@ -2,6 +2,7 @@ package com.faqplatform.tenant.web;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.context.TraceIds;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.id.SnowflakeIds;
@@ -79,9 +80,9 @@ public class AdminAuthFilter extends OncePerRequestFilter {
             return;
         }
 
-        String traceId = resolveTraceId(request.getHeader(tenantProperties.traceHeader()));
+        String traceId = TraceIds.currentOrHeader(request.getHeader(tenantProperties.traceHeader()));
         TenantInfo previous = TenantContext.get();
-        MDC.put(TRACE_KEY, traceId);
+        TraceIds.put(traceId);
         TenantContext.set(new TenantInfo(null, null, traceId, resolveLocale(request)));
         try {
             AdminProperties.AdminToken token = tokenResolver

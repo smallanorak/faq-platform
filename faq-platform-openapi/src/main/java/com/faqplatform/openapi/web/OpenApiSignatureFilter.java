@@ -2,9 +2,9 @@ package com.faqplatform.openapi.web;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.context.TraceIds;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
-import com.faqplatform.core.id.SnowflakeIds;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
@@ -142,16 +142,11 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
         }
 
         TenantInfo previous = TenantContext.get();
-        String traceId = previous != null && StringUtils.hasText(previous.traceId())
-                ? previous.traceId()
-                : wrapped.getHeader("X-Trace-Id");
-        if (!StringUtils.hasText(traceId)) {
-            traceId = SnowflakeIds.nextString();
-        }
+        String traceId = TraceIds.currentOrHeader(wrapped.getHeader(TraceIds.HEADER));
         Locale locale = wrapped.getLocale();
         TenantContext.set(new TenantInfo(
                 credential.tenantId(), credential.appId(), traceId, locale == null ? "zh-CN" : locale.toLanguageTag()));
-        MDC.put(TRACE_KEY, traceId);
+        TraceIds.put(traceId);
         try {
             chain.doFilter(wrapped, response);
         } finally {
