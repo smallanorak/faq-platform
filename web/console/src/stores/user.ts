@@ -10,6 +10,7 @@ export interface Me {
   tenantName: string
   mode: 'FAQ' | 'BOT' | 'BOTH'
   planCode: string
+  trialEndsAt: string | null
   onboarded: boolean
 }
 

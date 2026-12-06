@@ -85,15 +85,42 @@ class BillingQuotaGateTest {
     }
 
     @Test
+    void deniesFreePlanWhenTokensExceededEvenCallsRemain() {
+        when(billing.cycleUsage(TENANT))
+                .thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 200_000));
+        when(billing.balance(TENANT)).thenReturn(9900L);
+
+        assertThat(gate.allowGeneration(TENANT)).isFalse();
+    }
+
+    @Test
+    void allowsFreePlanWhenBothCallsAndTokensRemain() {
+        when(billing.cycleUsage(TENANT))
+                .thenReturn(usage(plan("FREE", "TIME", 100, 200_000), 50, 100_000));
+
+        assertThat(gate.allowGeneration(TENANT)).isTrue();
+    }
+
+    @Test
     void allowsNullTenant() {
         assertThat(gate.allowGeneration(null)).isTrue();
     }
 
     private static BillingService.CycleUsage usage(BillingService.PlanView plan, long usedCalls) {
-        return new BillingService.CycleUsage(plan, usedCalls, 0L, Instant.now(), Instant.now());
+        return usage(plan, usedCalls, 0L);
+    }
+
+    private static BillingService.CycleUsage usage(BillingService.PlanView plan, long usedCalls, long usedTokens) {
+        return new BillingService.CycleUsage(plan, usedCalls, usedTokens, Instant.now(), Instant.now());
     }
 
     private static BillingService.PlanView plan(String code, String mode, long includedCalls) {
-        return new BillingService.PlanView(code, code, mode, 0L, "MONTH", includedCalls, 0L, 0L, 0L, 10, 500, false, 0);
+        return plan(code, mode, includedCalls, 0L);
+    }
+
+    private static BillingService.PlanView plan(
+            String code, String mode, long includedCalls, long includedTokens) {
+        return new BillingService.PlanView(
+                code, code, mode, 0L, "MONTH", includedCalls, includedTokens, 0L, 0L, 10, 500, false, 0);
     }
 }

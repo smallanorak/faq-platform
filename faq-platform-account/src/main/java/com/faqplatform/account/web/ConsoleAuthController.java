@@ -17,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -124,6 +125,7 @@ public class ConsoleAuthController {
                 result.tenantName(),
                 result.mode(),
                 result.planCode(),
+                result.trialEndsAt(),
                 result.onboarded()));
     }
 
@@ -252,6 +254,7 @@ public class ConsoleAuthController {
      * @param tenantName  租户名称
      * @param mode        接入模式
      * @param planCode    套餐编码
+     * @param trialEndsAt 试用到期时间；非试用为空
      * @param onboarded   引导是否完成
      */
     public record MeView(
@@ -263,5 +266,6 @@ public class ConsoleAuthController {
             String tenantName,
             String mode,
             String planCode,
+            Instant trialEndsAt,
             boolean onboarded) {}
 }

@@ -19,18 +19,25 @@ public class TrialExpiryJob {
 
     private final JdbcTemplate jdbc;
     private final BillingService billingService;
+    private final String trialPlan;
 
     public TrialExpiryJob(JdbcTemplate jdbc, BillingService billingService) {
+        this(jdbc, billingService, "TRIAL");
+    }
+
+    public TrialExpiryJob(JdbcTemplate jdbc, BillingService billingService, String trialPlan) {
         this.jdbc = jdbc;
         this.billingService = billingService;
+        this.trialPlan = trialPlan == null || trialPlan.isBlank() ? "TRIAL" : trialPlan.trim();
     }
 
     @Scheduled(cron = "${faq.billing.trial-expiry-cron:0 30 1 * * ?}")
     public void run() {
         List<Long> tenants = jdbc.queryForList(
-                "SELECT id FROM tenant WHERE deleted = 0 AND status = 'ENABLED' AND plan_code = 'TRIAL' "
+                "SELECT id FROM tenant WHERE deleted = 0 AND status = 'ENABLED' AND plan_code = ? "
                         + "AND trial_ends_at IS NOT NULL AND trial_ends_at <= CURRENT_TIMESTAMP(3)",
-                Long.class);
+                Long.class,
+                trialPlan);
         if (tenants.isEmpty()) {
             return;
         }

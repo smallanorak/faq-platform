@@ -7,6 +7,8 @@
 
 ### Added
 
+- 新增 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)：记录日聚合补算、TIME/TRAFFIC 计费口径、账单状态机、余额扣款、宽限期、自动续订、套餐规则接口与上线检查；README 与计费方案同步补充。
+
 - 门户凭据自助：`GET/POST /api/v1/console/apps`、`POST /api/v1/console/apps/{appId}/rotate`、`PUT/DELETE /api/v1/console/apps/{appId}`。appId 与 secret 由服务端生成，明文只在申请/轮换的响应里出现一次；租户只来自会话，跨租户 appId 一律按不存在处理，默认每租户上限 3 个（`faq.console.max-apps-per-tenant`）。
 - 开通引导：`GET /api/v1/console/onboarding` 回接入模式/套餐/试用到期/凭据数，`PUT /mode` 选模式，`PUT /complete` 标记完成（限租户 OWNER）。
 - 核心 `GenerationGate` SPI：Pipeline 在生成前询问「该租户能否生成」，默认实现放行；`tenant` 模块提供 `TenantModeGate`，读 `tenant.mode`，带短 TTL 缓存，门户改模式时主动失效（`faq.tenant.mode-cache-ttl`）。
@@ -14,7 +16,11 @@
 - 新增 `faq-platform-billing` 模块（第 17 个 reactor 模块）：套餐、订阅、余额流水、账单与支付订单。核心新增 `PaymentGateway` SPI，内置 MANUAL（线下列转）与 MOCK（沙箱）两个实现。
 - 门户计费接口：`GET /api/v1/console/billing/overview|plans|bills|bills/{id}|ledger|orders/{no}`、`POST /api/v1/console/billing/recharge|subscribe|orders/{no}/sync|orders/{no}/mock-pay`。金额一律用分，充值 1 元起，订阅仅 TIME 套餐、单次 1–36 个月。
 - 支付回调与核销：`POST /api/v1/pay/notify/{channel}` 公开验签入口；`POST /api/v1/platform/billing/orders/{no}/confirm` 供运营核销线下转账。回调先记 `payment_notify_log`，再 CAS `PENDING→PAID`，只有 CAS 成功的那一次入账。
-- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费，TIME 收套餐费并对超出部分计超额费；重复执行不覆盖已有账单。
+- 月结账单任务：每月 1 日 02:00 生成上月账单（`faq.billing.bill-job-enabled`），TRAFFIC 按千次/千 token 计费；TIME 月费已在订阅时预付，月结只对超出额度部分计费，金额为 0 不出账。重复执行不覆盖已有账单。
+- 日聚合补齐计费字段：`QaStatAggregator` 从 `qa_call_log` 同步聚合 `billable_calls`（REJECTED 不计）、`prompt_tokens`、`completion_tokens`；新增 `POST /api/v1/platform/usage/rebuild?from=&to=` 按日期区间补算历史，单次最多 366 天。
+- 余额消费闭环：`ledger_entry` 新增 `CONSUME` 扣费流水；账单支持余额支付与部分支付（`POST /api/v1/console/billing/bills/{id}/pay`，V27 新增 `bill.paid_cent`），余额不足转 `PARTIAL`，月结生成后自动尝试扣款，未结清账单会阻止新的生成。
+- 平台套餐规则：`GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，运营可调整额度、单价、QPS/FAQ 上限、试用天数与启停；编码创建后不可改，更新后同步存量租户的 QPS/FAQ 上限。
+- 到期宽限与自动续订：付费套餐到期后宽限 3 天（`faq.billing.grace-days`），超过后由每日任务降 FREE；开启 `auto_renew` 的订阅在到期前 3 天按余额自动扣月费并延长（`faq.billing.auto-renew-enabled|auto-renew-days|auto-renew-cron`），余额不足只告警。门户增加自动续订开关。
 - 门户 FAQ 编辑：`GET/POST /api/v1/console/faq`、`GET/PUT/DELETE /api/v1/console/faq/{id}`、`POST /api/v1/console/faq/{id}/status`、`GET /api/v1/console/faq/categories`，复用租户 FAQ 状态机与分类树。
 - 文档拆解入库：`POST /api/v1/console/faq/doc/preview|commit`，支持按空行/Markdown 标题/字数/Q&A 直读四种纯规则策略，预览可编辑，确认后统一落草稿并记 `FAQ_DOC_COMMIT` 审计。
 - 自助门户前端（`web/console`，Vue3 + TS + Vite + Element Plus + Pinia + ECharts）：登录/注册、开通引导、概览、接入、FAQ、文档导入、模型、敏感词、用量、计费、设置共 11 个页面，hash 路由，产物直接落 `static/console/`。`GET /console` 302 到 `static/console/index.html`，与 `faq.console.enabled` 联动。
@@ -25,6 +31,9 @@
 - 登录按 IP 限流：同一来源每分钟默认 10 次（`faq.console.login-per-ip-per-minute`），与账号级失败锁定叠加。
 - 短信通道动态配置：`faq.console.sms.mock-enabled` 默认 true，只把场景/手机号/验证码打到日志；切 false 后走 `faq.console.sms.url` 的 JSON 网关（可配 Bearer token、签名、模板、超时）。投递失败会作废本次验证码，避免立即重发被冷却卡住。
 - 试用到期降档：每天 01:30 把过期的 TRIAL 租户降到 FREE（`faq.billing.trial-expiry-enabled`、`trial-expiry-cron`），只改套餐/配额并清空到期时间，不删数据和余额。
+- 免费档额度改为调用与 token 双维度：V26 将 FREE 的 `included_tokens` 调整为 20 万（按约 2,000 token/次拟合 100 次），`BillingQuotaGate` 在任一额度触顶时拒绝生成。
+- 试用到期提醒：`/api/v1/console/auth/me` 回 `trialEndsAt`，门户在到期前 7 天起展示剩余天数与升级入口。
+- `application-prod.yml`：生产 profile 默认关闭短信 mock、沙箱支付与 devCode 回显，并开启 Secure Cookie。
 
 ### Fixed
 
@@ -34,9 +43,14 @@
 - 修复降档后被过期订阅覆盖：`currentPlan` 只认 `TRIAL/ACTIVE` 订阅，已 `EXPIRED` 的旧订阅不再把 FREE 租户算回试用套餐。
 - 短信投递失败改为标记 `used=2`，不再删除记录：用户可立即重试，同时 IP 频控仍按失败记录计数，网关故障时不会被绕过。
 - mock 短信启动时打 WARN；真实模式只接受 http/https 绝对地址，避免配成相对路径后到发送时才失败。
+- 短信日志隐私：mock 模式手机号掩码，验证码默认不落日志；只有显式设置 `faq.console.sms.log-code=true` 才输出验证码。
+- 真实短信不再只看 HTTP 2xx：解析响应体 `code`（可配置字段与成功值）和 `success`，HTTP 200 + 业务错误码会按失败处理并作废本次验证码。
+- 试用降档任务不再硬编码 `TRIAL`：读取 `faq.billing.trial-plan`，与注册开通使用同一变量，避免配置漂移后扫不到租户。
 
 ### Changed
 
+- V27 迁移给 `bill` 补 `paid_cent`：余额支付支持部分扣款，需要单独记录已付金额。
+- TIME 月结不再重复计 `SUBSCRIPTION` 月费：月费在订阅支付时已收，月结只结算超额。
 - V23 迁移给 `payment_order` 补 `plan_code` / `period_months`：订阅单必须记住套餐与月数，回调重放才能激活正确订阅。
 - V24 迁移给 `payment_channel_config` 补 `gateway_url` / `serial_no` / `private_key_path` / `platform_cert_path`：网关地址与证书只存路径，密钥仍只存 AES-GCM 密文。
 - V25 迁移新增 `FREE` 免费套餐（每月 100 次生成、1 万 token、3 QPS、200 条 FAQ）；额度闸门对 FREE 用完即拒绝，即使账上还有余额也不放行，升级付费套餐后恢复。

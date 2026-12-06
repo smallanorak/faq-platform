@@ -369,6 +369,7 @@
       <button class="tab" role="tab" id="tabbtn-audit" data-tab="audit" aria-selected="false" aria-controls="tab-audit">审计</button>
       <button class="tab" role="tab" id="tabbtn-webhook" data-tab="webhook" aria-selected="false" aria-controls="tab-webhook">WebHook</button>
       <button class="tab" role="tab" id="tabbtn-tenant" data-tab="tenant" aria-selected="false" aria-controls="tab-tenant">租户管理</button>
+      <button class="tab" role="tab" id="tabbtn-plan" data-tab="plan" aria-selected="false" aria-controls="tab-plan">套餐规则</button>
       <button class="tab" role="tab" id="tabbtn-app" data-tab="app" aria-selected="false" aria-controls="tab-app">接入凭据</button>
       <button class="tab" role="tab" id="tabbtn-token" data-tab="token" aria-selected="false" aria-controls="tab-token">管理令牌</button>
       <button class="tab" role="tab" id="tabbtn-usage" data-tab="usage" aria-selected="false" aria-controls="tab-usage">租户用量</button>
@@ -563,6 +564,20 @@
         </div>
       </div>
       <div id="tenant-body">
+        <div class="loading">加载中…</div>
+      </div>
+    </section>
+
+    <!-- 套餐规则 -->
+    <section id="tab-plan" class="card" role="tabpanel" aria-labelledby="tabbtn-plan" hidden>
+      <div class="toolbar">
+        <span class="muted">运营参数：额度、单价、QPS/FAQ 上限与启停；金额单位分，100 分 = 1 元</span>
+        <div class="right">
+          <button class="btn" id="btn-refresh-plan">刷新</button>
+          <button class="btn primary" id="btn-new-plan">新建套餐</button>
+        </div>
+      </div>
+      <div id="plan-body">
         <div class="loading">加载中…</div>
       </div>
     </section>
@@ -820,6 +835,7 @@
     audit: { page: 1, size: 20, total: 0, rows: [] },
     webhook: { rows: [] },
     tenant: { rows: [] },
+    plan: { rows: [] },
     phrase: { rows: [] },
     cats: [],
     catMap: {}
@@ -879,6 +895,7 @@
     $('#btn-new-faq').hidden = !S.adminToken;
     document.querySelector('[data-tab="webhook"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="tenant"]').hidden = !S.platformToken;
+    document.querySelector('[data-tab="plan"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="phrase"]').hidden = !S.adminToken;
     document.querySelector('[data-tab="app"]').hidden = !S.platformToken;
     document.querySelector('[data-tab="token"]').hidden = !S.platformToken;
@@ -942,11 +959,13 @@
     $('#tab-audit').hidden = name !== 'audit';
     $('#tab-webhook').hidden = name !== 'webhook';
     $('#tab-tenant').hidden = name !== 'tenant';
+    $('#tab-plan').hidden = name !== 'plan';
     $('#tab-app').hidden = name !== 'app';
     $('#tab-token').hidden = name !== 'token';
     $('#tab-usage').hidden = name !== 'usage';
     if (name === 'webhook') loadWebhooks();
     if (name === 'tenant') loadTenants();
+    if (name === 'plan') loadPlans();
     if (name === 'phrase') loadPhrases();
     if (name === 'app') loadApps();
     if (name === 'token') loadTokens();
@@ -968,6 +987,7 @@
       if (name === 'llm' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'webhook' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'tenant' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
+      if (name === 'plan' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'phrase' && !S.adminToken) { toast('未填租户管理令牌', 'err'); return; }
       if (name === 'app' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
       if (name === 'token' && !S.platformToken) { toast('未填平台治理令牌', 'err'); return; }
@@ -1908,6 +1928,216 @@
     try {
       await api('/api/v1/platform/tenant/' + t.id + '/invalidate', { method: 'POST', body: {} });
       toast('已失效本实例缓存；其他实例在 TTL 内仍是旧值');
+    } catch (e) {
+      toast(e.message, 'err');
+    }
+  }
+
+  // ============ 平台端：套餐规则 ============
+  async function loadPlans() {
+    var box = $('#plan-body');
+    clear(box);
+    box.appendChild(make('div', 'loading', '加载中…'));
+    try {
+      var list = await api('/api/v1/platform/plan');
+      S.plan.rows = list || [];
+      renderPlans(box, S.plan.rows);
+    } catch (e) {
+      clear(box);
+      box.appendChild(make('div', 'empty', '加载失败：' + e.message));
+    }
+  }
+
+  function renderPlans(box, list) {
+    clear(box);
+    if (!list.length) {
+      box.appendChild(make('div', 'empty', '还没有套餐，点右上角新建'));
+      return;
+    }
+    var table = make('table');
+    var thead = make('thead');
+    var trh = make('tr');
+    ['编码', '名称', '模式', '月费', '包含调用', '包含 token', '超额单价', 'QPS/FAQ', '试用', '状态', '排序', '操作']
+      .forEach(function (h) { trh.appendChild(make('th', null, h)); });
+    thead.appendChild(trh);
+    table.appendChild(thead);
+
+    var tbody = make('tbody');
+    list.forEach(function (p) {
+      var tr = make('tr');
+      tr.appendChild(make('td', 'mono', p.code));
+      tr.appendChild(make('td', null, p.name));
+      tr.appendChild(make('td', null, p.billingMode === 'TIME' ? '周期订阅' : '按量付费'));
+      tr.appendChild(make('td', 'mono', p.billingMode === 'TIME' ? p.priceCent + ' 分' : '—'));
+      tr.appendChild(make('td', 'mono', p.includedCalls > 0 ? p.includedCalls : '不限'));
+      tr.appendChild(make('td', 'mono', p.includedTokens > 0 ? p.includedTokens : '不限'));
+      tr.appendChild(make('td', 'mono', p.overageCallsCent + ' / ' + p.overageTokensCent));
+      tr.appendChild(make('td', 'mono', p.maxQps + ' / ' + p.maxFaq));
+      tr.appendChild(make('td', 'mono', p.trialDays > 0 ? p.trialDays + ' 天' : '—'));
+      var tdStatus = make('td');
+      tdStatus.appendChild(make('span', 'badge ' + (p.status === 'ENABLED' ? 'SUCCESS' : 'FAILED'),
+        p.status === 'ENABLED' ? '启用' : '停用'));
+      tr.appendChild(tdStatus);
+      tr.appendChild(make('td', 'mono', p.sortNo));
+
+      var tdAct = make('td');
+      var bEdit = make('button', 'btn sm', '编辑');
+      bEdit.onclick = function () { openPlanEditor(p); };
+      var bToggle = make('button', 'btn sm', p.status === 'ENABLED' ? '停用' : '启用');
+      bToggle.style.marginLeft = '6px';
+      bToggle.onclick = function () { togglePlan(p); };
+      tdAct.appendChild(bEdit);
+      tdAct.appendChild(bToggle);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    box.appendChild(table);
+  }
+
+  function planSelect(options, value) {
+    var sel = make('select');
+    options.forEach(function (pair) {
+      var opt = make('option', null, pair[1]);
+      opt.value = pair[0];
+      sel.appendChild(opt);
+    });
+    sel.value = value;
+    return sel;
+  }
+
+  function planNumber(value, fallback) {
+    var n = Number(value);
+    return isFinite(n) ? n : fallback;
+  }
+
+  function planPayload(p, status) {
+    return {
+      code: p.code,
+      name: p.name,
+      billingMode: p.billingMode,
+      priceCent: p.priceCent,
+      period: p.period,
+      includedCalls: p.includedCalls,
+      includedTokens: p.includedTokens,
+      overageCallsCent: p.overageCallsCent,
+      overageTokensCent: p.overageTokensCent,
+      maxQps: p.maxQps,
+      maxFaq: p.maxFaq,
+      allowCustomModel: p.allowCustomModel,
+      trialDays: p.trialDays,
+      status: status || p.status,
+      sortNo: p.sortNo
+    };
+  }
+
+  function openPlanEditor(p) {
+    var isNew = !p;
+    var data = p || {
+      code: '', name: '', billingMode: 'TIME', priceCent: 0, period: 'MONTH',
+      includedCalls: 0, includedTokens: 0, overageCallsCent: 0, overageTokensCent: 0,
+      maxQps: 20, maxFaq: 5000, allowCustomModel: false, trialDays: 0, status: 'ENABLED', sortNo: 0
+    };
+    var m = openModal(isNew ? '新建套餐' : '编辑套餐 · ' + data.code, { size: 'md' });
+
+    var inCode = tenantField(m.body, '套餐编码', make('input'), '全局唯一，创建后不可改；建议大写英文');
+    inCode.value = data.code;
+    inCode.disabled = !isNew;
+
+    var inName = tenantField(m.body, '套餐名称', make('input'), '门户套餐卡与账单展示用');
+    inName.value = data.name;
+
+    var inMode = tenantField(m.body, '计费模式', planSelect([['TIME', '周期订阅（TIME）'], ['TRAFFIC', '按量付费（TRAFFIC）']], data.billingMode),
+      'TIME 预付月费含额度；TRAFFIC 只按量扣余额');
+    var inPeriod = tenantField(m.body, '订阅周期', planSelect([['MONTH', '月'], ['YEAR', '年']], data.period || 'MONTH'),
+      '仅 TIME 生效；TRAFFIC 忽略');
+
+    var inPrice = tenantField(m.body, '月费（分）', make('input'), '仅 TIME；9900 = 99 元，TRAFFIC 填 0');
+    inPrice.type = 'number'; inPrice.min = '0'; inPrice.value = data.priceCent;
+
+    var inCalls = tenantField(m.body, '包含调用数', make('input'), '周期内免费额度；0 表示不限');
+    inCalls.type = 'number'; inCalls.min = '0'; inCalls.value = data.includedCalls;
+
+    var inTokens = tenantField(m.body, '包含 token 数', make('input'), '周期内免费额度；0 表示不限');
+    inTokens.type = 'number'; inTokens.min = '0'; inTokens.value = data.includedTokens;
+
+    var inOverCalls = tenantField(m.body, '超额调用单价（分/千次）', make('input'), '超出包含额度后按千次向上取整计费');
+    inOverCalls.type = 'number'; inOverCalls.min = '0'; inOverCalls.value = data.overageCallsCent;
+
+    var inOverTokens = tenantField(m.body, '超额 token 单价（分/千 token）', make('input'), '超出包含额度后按千 token 向上取整计费');
+    inOverTokens.type = 'number'; inOverTokens.min = '0'; inOverTokens.value = data.overageTokensCent;
+
+    var inQps = tenantField(m.body, 'QPS 上限', make('input'), '保存后同步该套餐存量租户，最多 60 秒缓存后生效');
+    inQps.type = 'number'; inQps.min = '1'; inQps.value = data.maxQps;
+
+    var inFaq = tenantField(m.body, 'FAQ 条数上限', make('input'), '保存后同步该套餐存量租户');
+    inFaq.type = 'number'; inFaq.min = '1'; inFaq.value = data.maxFaq;
+
+    var inTrial = tenantField(m.body, '试用天数', make('input'), '0 表示不提供试用；最多 365 天');
+    inTrial.type = 'number'; inTrial.min = '0'; inTrial.max = '365'; inTrial.value = data.trialDays;
+
+    var inSort = tenantField(m.body, '展示排序', make('input'), '数字越小越靠前');
+    inSort.type = 'number'; inSort.value = data.sortNo;
+
+    var inCustom = tenantField(m.body, '自有模型', planSelect([['0', '不允许'], ['1', '允许']], data.allowCustomModel ? '1' : '0'), '');
+    var inStatus = tenantField(m.body, '状态', planSelect([['ENABLED', '启用'], ['DISABLED', '停用']], data.status), '停用后门户不再展示，不影响已订阅租户');
+
+    var cancel = make('button', 'btn', '取消');
+    var ok = make('button', 'btn primary', isNew ? '创建' : '保存');
+    m.foot.appendChild(cancel); m.foot.appendChild(ok);
+    cancel.onclick = m.close;
+
+    ok.onclick = async function () {
+      var code = (inCode.value || '').trim().toUpperCase();
+      var name = (inName.value || '').trim();
+      if (!code) { toast('套餐编码不能为空', 'err'); return; }
+      if (!name) { toast('套餐名称不能为空', 'err'); return; }
+      var maxQps = planNumber(inQps.value, 0);
+      var maxFaq = planNumber(inFaq.value, 0);
+      if (maxQps < 1 || maxFaq < 1) { toast('QPS 与 FAQ 上限必须大于 0', 'err'); return; }
+      var body = planPayload({
+        code: code,
+        name: name,
+        billingMode: inMode.value,
+        priceCent: planNumber(inPrice.value, 0),
+        period: inMode.value === 'TIME' ? inPeriod.value : null,
+        includedCalls: planNumber(inCalls.value, 0),
+        includedTokens: planNumber(inTokens.value, 0),
+        overageCallsCent: planNumber(inOverCalls.value, 0),
+        overageTokensCent: planNumber(inOverTokens.value, 0),
+        maxQps: maxQps,
+        maxFaq: maxFaq,
+        allowCustomModel: inCustom.value === '1',
+        trialDays: planNumber(inTrial.value, 0),
+        status: inStatus.value,
+        sortNo: planNumber(inSort.value, 0)
+      }, inStatus.value);
+      ok.disabled = true;
+      try {
+        await api(isNew ? '/api/v1/platform/plan' : '/api/v1/platform/plan/' + encodeURIComponent(data.code), {
+          method: isNew ? 'POST' : 'PUT',
+          body: body
+        });
+        m.close();
+        toast(isNew ? '套餐已创建' : '套餐已更新');
+        loadPlans();
+      } catch (e) {
+        ok.disabled = false;
+        toast(e.message, 'err');
+      }
+    };
+  }
+
+  async function togglePlan(p) {
+    var next = p.status === 'ENABLED' ? 'DISABLED' : 'ENABLED';
+    var verb = next === 'ENABLED' ? '启用' : '停用';
+    if (!confirm('确认' + verb + '套餐「' + p.name + '」？停用后门户不再展示，不影响已订阅租户。')) return;
+    try {
+      await api('/api/v1/platform/plan/' + encodeURIComponent(p.code), {
+        method: 'PUT', body: planPayload(p, next)
+      });
+      toast('已' + verb);
+      loadPlans();
     } catch (e) {
       toast(e.message, 'err');
     }
@@ -3792,6 +4022,8 @@
   $('#btn-refresh-app').onclick = function () { loadApps(); };
   $('#btn-refresh-tenant').onclick = loadTenants;
   $('#btn-new-tenant').onclick = openCreateTenant;
+  $('#btn-refresh-plan').onclick = loadPlans;
+  $('#btn-new-plan').onclick = function () { openPlanEditor(null); };
   $('#btn-new-app').onclick = openCreateApp;
   $('#btn-refresh-token').onclick = loadTokens;
   $('#btn-new-token').onclick = openCreateToken;

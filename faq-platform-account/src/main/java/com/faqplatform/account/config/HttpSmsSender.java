@@ -1,6 +1,7 @@
 package com.faqplatform.account.config;
 
 import com.faqplatform.core.spi.SmsSender;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -56,6 +57,7 @@ public class HttpSmsSender implements SmsSender {
             if (response.statusCode() >= 300) {
                 throw new IllegalStateException("短信网关返回 " + response.statusCode() + "：" + truncate(response.body()));
             }
+            assertBusinessSuccess(response.body());
             log.info("短信已提交：scene={} phone={} status={}", scene, mask(phone), response.statusCode());
         } catch (IllegalStateException e) {
             throw e;
@@ -67,6 +69,59 @@ public class HttpSmsSender implements SmsSender {
     @Override
     public String name() {
         return "http";
+    }
+
+    /**
+     * 校验 HTTP 200 响应里的业务结果。厂商常见 {@code {"code":0}} 或 {@code {"Code":"OK"}}，
+     * 字段名与成功值都可配置；响应体不是 JSON 或没有该字段时退回 HTTP 状态判断，兼容简单 webhook。
+     */
+    private void assertBusinessSuccess(String body) {
+        if (body == null || body.isBlank()) {
+            return;
+        }
+        JsonNode root;
+        try {
+            root = mapper.readTree(body);
+        } catch (Exception e) {
+            return;
+        }
+        if (root == null || !root.isObject()) {
+            return;
+        }
+        JsonNode success = findField(root, "success");
+        if (success != null && !success.isNull()) {
+            if ((success.isBoolean() && !success.asBoolean())
+                    || (success.isTextual() && "false".equalsIgnoreCase(success.asText()))) {
+                throw new IllegalStateException("短信网关业务失败：" + truncate(body));
+            }
+        }
+        String codeField = properties.responseCodeField();
+        if (codeField == null || codeField.isBlank()) {
+            return;
+        }
+        JsonNode code = findField(root, codeField);
+        if (code == null || code.isNull()) {
+            return;
+        }
+        String expected = properties.responseSuccessCode();
+        if (expected == null || !expected.equals(code.asText())) {
+            throw new IllegalStateException("短信网关业务失败 code=" + code.asText() + "：" + truncate(body));
+        }
+    }
+
+    private static JsonNode findField(JsonNode root, String name) {
+        JsonNode exact = root.get(name);
+        if (exact != null) {
+            return exact;
+        }
+        var fields = root.fields();
+        while (fields.hasNext()) {
+            var entry = fields.next();
+            if (entry.getKey().equalsIgnoreCase(name)) {
+                return entry.getValue();
+            }
+        }
+        return null;
     }
 
     private static String mask(String phone) {

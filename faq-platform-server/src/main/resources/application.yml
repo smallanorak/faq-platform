@@ -192,8 +192,9 @@ faq:
     phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}
     secret-key: ${FAQ_CONSOLE_SECRET_KEY:}
     trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
-    trial-plan: TRIAL
-    # 发码接口是否回显 devCode（仅联调用）；mock 通道无论此项都会把验证码打到日志
+    # 与 faq.billing.trial-plan 共用同一个环境变量，避免注册开试用与到期降档扫的套餐不一致
+    trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
+    # 发码接口是否回显 devCode（仅联调用）；mock 通道默认不把验证码写日志，需另开 sms.log-code
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
@@ -205,6 +206,11 @@ faq:
       sign-name: ${FAQ_CONSOLE_SMS_SIGN_NAME:}
       template-code: ${FAQ_CONSOLE_SMS_TEMPLATE_CODE:}
       timeout: ${FAQ_CONSOLE_SMS_TIMEOUT:5s}
+      # mock 日志是否输出验证码；默认 false，手机号始终掩码
+      log-code: ${FAQ_CONSOLE_SMS_LOG_CODE:false}
+      # HTTP 200 时校验业务码；响应体没有该字段则退回 HTTP 状态判断
+      response-code-field: ${FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD:code}
+      response-success-code: ${FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE:0}
   # 计费与支付：商户号/密钥/证书在 payment_channel_config 表里维护，这里只放总开关与线下收款信息
   billing:
     enabled: ${FAQ_BILLING_ENABLED:true}
@@ -225,6 +231,16 @@ faq:
     # 试用到期降档：默认每天 01:30 把过期 TRIAL 租户降到 FREE
     trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:true}
     trial-expiry-cron: "${FAQ_BILLING_TRIAL_EXPIRY_CRON:0 30 1 * * ?}"
+    # 试用套餐编码：注册开通与到期降档共用，改这里会同步影响 faq.console.trial-plan
+    trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
+    # 付费套餐到期宽限：宽限期内仍可用，超过后由任务降 FREE
+    grace-days: ${FAQ_BILLING_GRACE_DAYS:3}
+    subscription-expiry-enabled: ${FAQ_BILLING_SUBSCRIPTION_EXPIRY_ENABLED:true}
+    subscription-expiry-cron: "${FAQ_BILLING_SUBSCRIPTION_EXPIRY_CRON:0 45 1 * * ?}"
+    # 自动续订：到期前 N 天按余额扣月费；余额不足只告警
+    auto-renew-enabled: ${FAQ_BILLING_AUTO_RENEW_ENABLED:true}
+    auto-renew-days: ${FAQ_BILLING_AUTO_RENEW_DAYS:3}
+    auto-renew-cron: "${FAQ_BILLING_AUTO_RENEW_CRON:0 15 2 * * ?}"
     # 微信/支付宝通道环境：SANDBOX 走沙箱默认网关，PROD 走生产；具体网关地址仍可在配置行覆盖
     payment-env: ${FAQ_BILLING_PAYMENT_ENV:SANDBOX}
     manual:

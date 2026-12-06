@@ -23,6 +23,20 @@ const menus = [
 const active = computed(() => route.path)
 const title = computed(() => (route.meta.title as string) || '概览')
 const trialTip = computed(() => (store.me?.planCode === 'TRIAL' ? '试用中' : store.me?.planCode || ''))
+const trialDaysLeft = computed(() => {
+  const endsAt = store.me?.trialEndsAt
+  if (!endsAt) return null
+  return Math.ceil((new Date(endsAt).getTime() - Date.now()) / 86_400_000)
+})
+const showTrialNotice = computed(
+  () => store.me?.planCode === 'TRIAL' && trialDaysLeft.value !== null && trialDaysLeft.value <= 7
+)
+const trialNotice = computed(() => {
+  const days = trialDaysLeft.value
+  if (days === null) return ''
+  if (days <= 0) return '试用已到期，系统将在下一次任务执行后降为免费版。'
+  return `试用还剩 ${days} 天，到期后自动降为免费版（每月 100 次 / 20 万 token）。`
+})
 
 async function logout() {
   await store.logout()
@@ -61,6 +75,10 @@ async function logout() {
         </div>
       </el-header>
       <el-main class="main">
+        <div v-if="showTrialNotice" class="trial-notice">
+          <span>{{ trialNotice }}</span>
+          <el-button link type="primary" @click="router.push('/billing')">查看套餐并升级</el-button>
+        </div>
         <router-view />
       </el-main>
     </el-container>
@@ -135,5 +153,18 @@ async function logout() {
 }
 .main {
   padding: 22px 26px;
+}
+.trial-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 10px 14px;
+  border: 1px solid #f3d19e;
+  border-radius: 8px;
+  background: #fdf6ec;
+  color: #8a5a12;
+  font-size: 13px;
 }
 </style>

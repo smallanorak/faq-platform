@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { request } from '@/utils/request'
 
@@ -45,6 +45,7 @@ interface Bill {
   calls: number
   tokens: number
   amountCent: number
+  paidCent: number
   status: string
   issuedAt?: string
 }
@@ -83,6 +84,12 @@ const subscribeForm = reactive({ planCode: '', months: 1, channel: 'MOCK' })
 const order = ref<Order | null>(null)
 const orderVisible = ref(false)
 
+const canAutoRenew = computed(() => {
+  const subscription = overview.value?.subscription
+  const plan = overview.value?.usage?.plan
+  return !!subscription && subscription.status === 'ACTIVE' && plan?.billingMode === 'TIME' && plan.priceCent > 0
+})
+
 function yuan(cent: number) {
   return '¥' + (cent / 100).toFixed(2)
 }
@@ -104,6 +111,35 @@ async function loadBills() {
 async function loadLedger() {
   const data = await request<{ items: Ledger[] }>({ url: '/billing/ledger', method: 'get' })
   ledger.value = data.items
+}
+
+interface BillPaymentResult {
+  billId: number
+  amountCent: number
+  paidCent: number
+  balanceCent: number
+  status: string
+  paidNow: boolean
+}
+
+async function payBill(row: Bill) {
+  const result = await request<BillPaymentResult>({
+    url: `/billing/bills/${row.id}/pay`,
+    method: 'post'
+  })
+  if (result.paidNow) {
+    ElMessage.success('账单已结清')
+  } else {
+    ElMessage.warning(`余额不足，已支付 ${yuan(result.paidCent)}，剩余 ${yuan(result.amountCent - result.paidCent)}`)
+  }
+  await Promise.all([load(), loadBills(), loadLedger()])
+}
+
+async function toggleAutoRenew(value: boolean | string | number) {
+  const enabled = Boolean(value)
+  await request({ url: '/billing/subscription/auto-renew', method: 'put', data: { enabled } })
+  ElMessage.success(enabled ? '已开启自动续订' : '已关闭自动续订')
+  await load()
 }
 
 async function doRecharge() {
@@ -164,7 +200,7 @@ onMounted(async () => {
 <template>
   <div>
     <h2 class="page-title">计费与账单</h2>
-    <p class="page-sub">订阅套餐按月预付，超出部分按量计费；余额充值只进余额，不自动续订。</p>
+    <p class="page-sub">订阅套餐按月预付，超出部分按量计费；余额可直接支付账单，不会自动清零。</p>
 
     <el-card style="margin-bottom: 18px">
       <div class="overview">
@@ -183,7 +219,15 @@ onMounted(async () => {
         <div>
           <div class="label">账户余额</div>
           <div class="value">{{ yuan(overview?.balanceCent ?? 0) }}</div>
-          <div class="sub">可用于按量扣费</div>
+          <div class="sub">可用于按量扣费与支付账单</div>
+        </div>
+        <div v-if="canAutoRenew">
+          <div class="label">自动续订</div>
+          <el-switch
+            :model-value="overview?.subscription?.autoRenew ?? false"
+            @change="toggleAutoRenew"
+          />
+          <div class="sub">到期前按余额扣月费</div>
         </div>
         <el-button type="primary" @click="rechargeVisible = true">充值</el-button>
       </div>
@@ -227,8 +271,23 @@ onMounted(async () => {
           <el-table-column label="金额" width="120">
             <template #default="{ row }">{{ yuan(row.amountCent) }}</template>
           </el-table-column>
+          <el-table-column label="已付" width="120">
+            <template #default="{ row }">{{ yuan(row.paidCent ?? 0) }}</template>
+          </el-table-column>
           <el-table-column prop="status" label="状态" width="110" />
           <el-table-column prop="issuedAt" label="出账时间" min-width="170" />
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="payBill(row)"
+              >
+                支付账单
+              </el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-tab-pane>
 

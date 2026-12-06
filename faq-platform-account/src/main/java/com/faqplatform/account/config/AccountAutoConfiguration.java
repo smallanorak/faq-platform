@@ -30,6 +30,8 @@ import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -59,15 +61,29 @@ public class AccountAutoConfiguration {
     /**
      * 短信通道按开关装配：mock 只打日志，真实模式走配置的 HTTP 网关。
      *
-     * <p>mock 不打外部请求，但日志里会带完整验证码，生产必须把
-     * {@code faq.console.sms.mock-enabled} 设为 false。</p>
+     * <p>mock 不打外部请求，手机号掩码，验证码默认不落日志；生产 profile 下直接拒绝 mock，
+     * 避免漏配后把验证码写进日志或让用户收不到短信。</p>
      */
     @Bean
     @ConditionalOnMissingBean(SmsSender.class)
-    public SmsSender smsSender(SmsProperties sms) {
+    public SmsSender smsSender(SmsProperties sms, Environment environment) {
+        return wireSmsSender(sms, environment.acceptsProfiles(Profiles.of("prod")));
+    }
+
+    /** 测试入口：显式指定是否按生产 profile 处理。 */
+    SmsSender smsSender(SmsProperties sms, boolean prod) {
+        return wireSmsSender(sms, prod);
+    }
+
+    private SmsSender wireSmsSender(SmsProperties sms, boolean prod) {
         if (sms.mockEnabled()) {
-            log.warn("短信处于 mock 模式：验证码只写日志、不会真实发送；生产必须设置 faq.console.sms.mock-enabled=false");
-            return new LoggingSmsSender(true);
+            if (prod) {
+                throw new IllegalStateException(
+                        "生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
+            }
+            log.warn("短信处于 mock 模式：手机号掩码、验证码默认不落日志；生产必须设置 "
+                    + "faq.console.sms.mock-enabled=false");
+            return new LoggingSmsSender(sms.logCode());
         }
         if (sms.url() == null || sms.url().isBlank()) {
             throw new IllegalStateException("faq.console.sms.mock-enabled=false 时必须配置 faq.console.sms.url");
