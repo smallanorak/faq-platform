@@ -130,6 +130,43 @@ class ConsoleAppControllerTest {
     }
 
     @Test
+    @DisplayName("读取 IP 策略按会话租户")
+    void getIpPolicyUsesSessionTenant() throws Exception {
+        when(service.getIpPolicy(11L, "faq_abc"))
+                .thenReturn(new AppCredentialService.IpPolicyView("faq_abc", "OBSERVE", "DB", List.of()));
+
+        mockMvc.perform(get("/api/v1/console/apps/faq_abc/ip-policy"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mode").value("OBSERVE"));
+    }
+
+    @Test
+    @DisplayName("保存 IP 策略：模式与 CIDR 规则透传，操作人取会话账号")
+    void saveIpPolicyPassesCommand() throws Exception {
+        when(service.updateIpPolicy(eq(11L), eq("faq_abc"), any(), eq(5L), eq("user:5")))
+                .thenReturn(new AppCredentialService.IpPolicyView("faq_abc", "ENFORCE", "DB", List.of()));
+
+        mockMvc.perform(put("/api/v1/console/apps/faq_abc/ip-policy")
+                        .requestAttr(ConsoleAuthFilter.USER_ID_ATTR, 5L)
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(Map.of(
+                                "mode",
+                                "ENFORCE",
+                                "rules",
+                                List.of(Map.of("cidr", "203.0.113.0/24", "remark", "办公出口"))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mode").value("ENFORCE"));
+
+        ArgumentCaptor<AppCredentialService.IpPolicyCommand> captor =
+                ArgumentCaptor.forClass(AppCredentialService.IpPolicyCommand.class);
+        verify(service).updateIpPolicy(eq(11L), eq("faq_abc"), captor.capture(), eq(5L), eq("user:5"));
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().mode()).isEqualTo("ENFORCE");
+        org.assertj.core.api.Assertions.assertThat(captor.getValue().rules())
+                .extracting(AppCredentialService.IpRuleCommand::cidr)
+                .containsExactly("203.0.113.0/24");
+    }
+
+    @Test
     @DisplayName("缺少会话账号属性时按未登录拒绝")
     void missingUserAttributeIsUnauthorized() throws Exception {
         mockMvc.perform(delete("/api/v1/console/apps/faq_abc"))

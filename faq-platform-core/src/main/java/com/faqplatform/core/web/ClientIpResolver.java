@@ -1,4 +1,4 @@
-package com.faqplatform.account.web;
+package com.faqplatform.core.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
@@ -10,8 +10,8 @@ import java.util.Locale;
 /**
  * 解析真实客户端 IP：只有请求直接来自可信代理时才读取 {@code X-Forwarded-For}。
  *
- * <p>不配置 {@code faq.console.trusted-proxies} 时永远使用 {@code remoteAddr}，避免客户端
- * 伪造 XFF 绕过登录/短信限流。配置后从右向左跳过可信代理，取第一个不可信地址；代理链
+ * <p>不配置可信代理时永远使用 {@code remoteAddr}，避免客户端伪造 XFF 绕过登录/短信限流
+ * 或开放接口 IP 白名单。配置后从右向左跳过可信代理，取第一个不可信地址；代理链
  * 左侧可能被客户端伪造，左侧地址不参与判断。</p>
  */
 public final class ClientIpResolver {

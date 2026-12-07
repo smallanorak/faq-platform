@@ -14,6 +14,22 @@ interface AppItem {
   createdAt?: string
   lastUsedAt?: string
   remark?: string
+  ipPolicyMode?: string
+}
+
+interface IpRule {
+  id?: number
+  cidr: string
+  remark: string
+  enabled: boolean
+  expiresAt?: string | null
+}
+
+interface IpPolicy {
+  appId: string
+  mode: string
+  source: string
+  rules: IpRule[]
 }
 
 const apps = ref<AppItem[]>([])
@@ -22,6 +38,10 @@ const createVisible = ref(false)
 const createForm = reactive({ name: '', remark: '' })
 const secretVisible = ref(false)
 const issued = reactive({ appId: '', secret: '' })
+const policyVisible = ref(false)
+const policyLoading = ref(false)
+const policyApp = ref<AppItem | null>(null)
+const policy = reactive<IpPolicy>({ appId: '', mode: 'OFF', source: 'DB', rules: [] })
 
 async function load() {
   loading.value = true
@@ -73,6 +93,71 @@ async function remove(app: AppItem) {
   await load()
 }
 
+async function openPolicy(app: AppItem) {
+  policyApp.value = app
+  policyVisible.value = true
+  policyLoading.value = true
+  try {
+    const result = await request<IpPolicy>({ url: `/apps/${app.appId}/ip-policy`, method: 'get' })
+    policy.appId = result.appId
+    policy.mode = result.mode || 'OFF'
+    policy.source = result.source || 'DB'
+    policy.rules = (result.rules || []).map((rule) => ({
+      ...rule,
+      remark: rule.remark || '',
+      enabled: rule.enabled !== false
+    }))
+  } finally {
+    policyLoading.value = false
+  }
+}
+
+function addRule() {
+  policy.rules.push({ cidr: '', remark: '', enabled: true })
+}
+
+function removeRule(index: number) {
+  policy.rules.splice(index, 1)
+}
+
+async function savePolicy() {
+  const rules = policy.rules
+    .filter((rule) => rule.cidr.trim())
+    .map((rule) => ({
+      cidr: rule.cidr.trim(),
+      remark: rule.remark?.trim() || null,
+      enabled: rule.enabled,
+      expiresAt: rule.expiresAt || null
+    }))
+  if (policy.mode !== 'OFF' && !rules.some((rule) => rule.enabled)) {
+    ElMessage.warning('启用 IP 策略时至少需要一条启用的 CIDR')
+    return
+  }
+  await request({
+    url: `/apps/${policy.appId}/ip-policy`,
+    method: 'put',
+    data: { mode: policy.mode, rules }
+  })
+  ElMessage.success('IP 策略已保存')
+  policyVisible.value = false
+  await load()
+}
+
+function policyTag(mode?: string) {
+  if (mode === 'ENFORCE') return { type: 'success' as const, label: '强制拦截' }
+  if (mode === 'OBSERVE') return { type: 'warning' as const, label: '观察' }
+  return { type: 'info' as const, label: '关闭' }
+}
+
+function probeSample(appId: string) {
+  return `# 在业务服务器上执行，拿到真实出口 IP
+curl 'https://your-host/openapi/v1/ip-probe' \\
+  -H 'X-App-Id: ${appId}' \\
+  -H 'X-Timestamp: $(date +%s)' \\
+  -H 'X-Nonce: $(uuidgen)' \\
+  -H 'X-Signature: <HMAC-SHA256>'`
+}
+
 async function copy(text: string) {
   await navigator.clipboard.writeText(text)
   ElMessage.success('已复制')
@@ -117,11 +202,17 @@ onMounted(load)
           </template>
         </el-table-column>
         <el-table-column prop="source" label="来源" width="90" />
+        <el-table-column label="网络访问" width="110">
+          <template #default="{ row }">
+            <el-tag :type="policyTag(row.ipPolicyMode).type" size="small">{{ policyTag(row.ipPolicyMode).label }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="最近使用" min-width="150">
           <template #default="{ row }">{{ row.lastUsedAt ? new Date(row.lastUsedAt).toLocaleString() : '未使用' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="310" fixed="right">
           <template #default="{ row }">
+            <el-button link type="primary" @click="openPolicy(row)">网络访问</el-button>
             <el-button link type="primary" @click="rotate(row)">轮换</el-button>
             <el-button link @click="toggle(row)">{{ row.status === 'ENABLED' ? '停用' : '启用' }}</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
@@ -134,6 +225,82 @@ onMounted(load)
       <template #header><b>调用示例</b></template>
       <pre class="code">{{ curlSample(apps[0].appId) }}</pre>
     </el-card>
+
+    <el-drawer v-model="policyVisible" :title="`网络访问 · ${policyApp?.name || policy.appId}`" size="640px">
+      <div v-loading="policyLoading">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="白名单按应用生效，只影响服务端到服务端调用，不影响员工登录控制台。"
+        />
+        <el-alert
+          v-if="policy.source === 'CONFIG'"
+          type="warning"
+          :closable="false"
+          show-icon
+          style="margin-top: 10px"
+          title="该应用由配置文件管理，策略只读，请修改 faq.openapi.apps。"
+        />
+        <el-alert
+          v-if="policy.mode === 'ENFORCE' && !policy.rules.some((rule) => rule.enabled)"
+          type="error"
+          :closable="false"
+          show-icon
+          style="margin-top: 10px"
+          title="强制拦截但没有启用规则时，该应用的所有开放接口调用都会被拒绝。"
+        />
+        <el-form label-position="top" style="margin-top: 16px">
+          <el-form-item label="策略模式">
+            <el-radio-group v-model="policy.mode" :disabled="policy.source === 'CONFIG'">
+              <el-radio-button value="OFF">关闭</el-radio-button>
+              <el-radio-button value="OBSERVE">观察</el-radio-button>
+              <el-radio-button value="ENFORCE">强制拦截</el-radio-button>
+            </el-radio-group>
+            <div class="hint">观察模式只记录本应拒绝的请求，不拦截；确认日志无误后再切强制拦截。</div>
+          </el-form-item>
+        </el-form>
+
+        <div class="card-head">
+          <b>允许的 CIDR</b>
+          <el-button v-if="policy.source !== 'CONFIG'" size="small" @click="addRule">添加规则</el-button>
+        </div>
+        <el-table :data="policy.rules" size="small" empty-text="还没有规则" style="margin-top: 10px">
+          <el-table-column label="CIDR" min-width="170">
+            <template #default="{ row }">
+              <el-input v-model="row.cidr" :disabled="policy.source === 'CONFIG'" placeholder="203.0.113.0/24" />
+            </template>
+          </el-table-column>
+          <el-table-column label="备注" min-width="150">
+            <template #default="{ row }">
+              <el-input v-model="row.remark" :disabled="policy.source === 'CONFIG'" placeholder="办公出口" />
+            </template>
+          </el-table-column>
+          <el-table-column label="启用" width="70">
+            <template #default="{ row }">
+              <el-switch v-model="row.enabled" :disabled="policy.source === 'CONFIG'" />
+            </template>
+          </el-table-column>
+          <el-table-column v-if="policy.source !== 'CONFIG'" label="" width="50">
+            <template #default="{ $index }">
+              <el-button link type="danger" @click="removeRule($index)">删</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-alert
+          type="info"
+          :closable="false"
+          style="margin-top: 16px"
+          title="不知道业务服务器出口 IP？在业务服务器上执行探测命令，响应里的 clientIp 就是实际来源。"
+        />
+        <pre class="code">{{ probeSample(policy.appId) }}</pre>
+      </div>
+      <template #footer>
+        <el-button @click="policyVisible = false">关闭</el-button>
+        <el-button v-if="policy.source !== 'CONFIG'" type="primary" @click="savePolicy">保存</el-button>
+      </template>
+    </el-drawer>
 
     <el-dialog v-model="createVisible" title="申请接入凭据" width="460px">
       <el-form label-position="top">
@@ -190,6 +357,12 @@ onMounted(load)
 .label {
   color: #6b7280;
   font-size: 12px;
+}
+.hint {
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 6px;
 }
 .secret {
   margin-top: 6px;

@@ -50,7 +50,7 @@ class AppCredentialServiceTest {
     private final List<Object> events = new ArrayList<>();
 
     private final OpenApiProperties properties = new OpenApiProperties(
-            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret-value", 1L, 0)),
+            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret-value", 1L, 0, "OFF", List.of())),
             300,
             Duration.ofMinutes(5),
             20,

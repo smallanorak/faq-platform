@@ -97,6 +97,31 @@ public class ConsoleAppController {
         return ApiResponse.ok(null);
     }
 
+    @Operation(summary = "读取 IP 策略", description = "返回模式与 CIDR 规则；配置文件应用只读")
+    @GetMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> getIpPolicy(@PathVariable String appId) {
+        return ApiResponse.ok(appCredentialService.getIpPolicy(requireTenantId(), appId));
+    }
+
+    @Operation(summary = "保存 IP 策略", description = "覆盖式保存；OBSERVE 只记录，ENFORCE 拦截")
+    @PutMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> updateIpPolicy(
+            @PathVariable String appId, @RequestBody IpPolicyRequest request, HttpServletRequest http) {
+        long userId = requireUserId(http);
+        List<AppCredentialService.IpRuleCommand> rules = request.rules() == null
+                ? List.of()
+                : request.rules().stream()
+                        .map(rule -> new AppCredentialService.IpRuleCommand(
+                                rule.cidr(), rule.remark(), rule.enabled(), rule.expiresAt()))
+                        .toList();
+        return ApiResponse.ok(appCredentialService.updateIpPolicy(
+                requireTenantId(),
+                appId,
+                new AppCredentialService.IpPolicyCommand(request.mode(), rules),
+                userId,
+                operator(userId)));
+    }
+
     private long requireTenantId() {
         TenantInfo info = TenantContext.get();
         if (info == null || info.tenantId() == null) {
@@ -138,4 +163,12 @@ public class ConsoleAppController {
             Integer maxQps,
             Instant expiresAt,
             Boolean clearExpiresAt) {}
+
+    public record IpPolicyRequest(String mode, List<IpRuleRequest> rules) {}
+
+    public record IpRuleRequest(
+            @Size(max = 64, message = "CIDR 不能超过 64 字") String cidr,
+            @Size(max = 255, message = "备注不能超过 255 字") String remark,
+            Boolean enabled,
+            Instant expiresAt) {}
 }

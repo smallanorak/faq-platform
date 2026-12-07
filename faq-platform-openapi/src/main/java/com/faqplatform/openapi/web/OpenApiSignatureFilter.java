@@ -11,6 +11,7 @@ import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.ResolvedAppCredential;
 import com.faqplatform.openapi.support.SignatureVerifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -101,7 +102,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             return;
         }
 
-        OpenApiProperties.AppCredential credential =
+        ResolvedAppCredential credential =
                 credentialResolver.resolve(appId.trim()).orElse(null);
         if (credential == null) {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用不存在或未启用");

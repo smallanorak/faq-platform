@@ -32,6 +32,11 @@
             <groupId>org.springframework</groupId>
             <artifactId>spring-jdbc</artifactId>
         </dependency>
+        <!-- IP 白名单拒绝/观察指标；运行时由 server 的 Prometheus registry 提供实现 -->
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-core</artifactId>
+        </dependency>
         <!-- 源码级可选：只有 server 引入 redis starter 时才会装配 RedisNonceStore / RedisTenantRateLimiter -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

@@ -2,6 +2,7 @@ package com.faqplatform.openapi.config;
 
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.core.web.ClientIpResolver;
 import com.faqplatform.openapi.service.AppCredentialService;
 import com.faqplatform.openapi.support.AppCredentialResolver;
 import com.faqplatform.openapi.support.AppCredentialStore;
@@ -13,11 +14,14 @@ import com.faqplatform.openapi.support.NonceStore;
 import com.faqplatform.openapi.support.RedisIdempotencyStore;
 import com.faqplatform.openapi.support.RedisNonceStore;
 import com.faqplatform.openapi.support.RedisTenantRateLimiter;
+import com.faqplatform.openapi.support.ResolvedAppCredential;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import com.faqplatform.openapi.web.OpenApiCorsFilter;
+import com.faqplatform.openapi.web.OpenApiIpPolicyFilter;
 import com.faqplatform.openapi.web.OpenApiSignatureFilter;
 import com.faqplatform.openapi.web.RateLimitFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.servlet.Filter;
 import java.time.Duration;
 import javax.sql.DataSource;
@@ -60,6 +64,15 @@ public class OpenApiAutoConfiguration {
 
     private static final java.util.concurrent.atomic.AtomicBoolean UNKNOWN_STORE_WARNED =
             new java.util.concurrent.atomic.AtomicBoolean();
+
+    /**
+     * 开放接口与账号模块共用同一套可信代理解析规则；账号模块已有同名 Bean 时自动让位。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public ClientIpResolver openApiClientIpResolver(@Value("${faq.console.trusted-proxies:}") String trustedProxies) {
+        return new ClientIpResolver(trustedProxies);
+    }
 
     /**
      * 防重放存储：按 {@code faq.openapi.store} 选择实现。
@@ -221,7 +234,8 @@ public class OpenApiAutoConfiguration {
             ObjectMapper objectMapper) {
         warnWeakSecrets(properties);
         // 无数据源时，凭据只从配置文件读取
-        AppCredentialResolver resolver = resolverProvider.getIfAvailable(() -> properties::find);
+        AppCredentialResolver resolver = resolverProvider.getIfAvailable(
+                () -> appId -> properties.find(appId).map(ResolvedAppCredential::fromConfig));
         FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
         registration.setFilter(new OpenApiSignatureFilter(
                 properties, resolver, nonceStore, tenantGuard.getIfAvailable(), objectMapper));
@@ -246,10 +260,30 @@ public class OpenApiAutoConfiguration {
                 rateLimiter,
                 tenantGuard.getIfAvailable(),
                 objectMapper,
-                resolverProvider.getIfAvailable(() -> properties::find)));
+                resolverProvider.getIfAvailable(
+                        () -> appId -> properties.find(appId).map(ResolvedAppCredential::fromConfig))));
         registration.addUrlPatterns("/openapi/*");
         registration.setName("rateLimitFilter");
         registration.setOrder(15);
+        return registration;
+    }
+
+    @Bean
+    @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
+    public FilterRegistrationBean<Filter> openApiIpPolicyFilter(
+            OpenApiProperties properties,
+            ObjectProvider<AppCredentialResolver> resolverProvider,
+            ClientIpResolver clientIpResolver,
+            ObjectMapper objectMapper,
+            ObjectProvider<MeterRegistry> meterRegistry) {
+        AppCredentialResolver resolver = resolverProvider.getIfAvailable(
+                () -> appId -> properties.find(appId).map(ResolvedAppCredential::fromConfig));
+        FilterRegistrationBean<Filter> registration = new FilterRegistrationBean<>();
+        registration.setFilter(
+                new OpenApiIpPolicyFilter(resolver, clientIpResolver, objectMapper, meterRegistry.getIfAvailable()));
+        registration.addUrlPatterns("/openapi/*");
+        registration.setName("openApiIpPolicyFilter");
+        registration.setOrder(18);
         return registration;
     }
 

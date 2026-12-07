@@ -10,6 +10,7 @@ import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.InMemoryNonceStore;
 import com.faqplatform.openapi.support.NonceStore;
+import com.faqplatform.openapi.support.ResolvedAppCredential;
 import com.faqplatform.openapi.support.SignatureVerifier;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -35,7 +36,7 @@ class OpenApiSignatureFilterTest {
 
     private final NonceStore nonceStore = new InMemoryNonceStore();
     private final OpenApiProperties properties = new OpenApiProperties(
-            List.of(new OpenApiProperties.AppCredential(APP_ID, SECRET, 1L, 0)),
+            List.of(new OpenApiProperties.AppCredential(APP_ID, SECRET, 1L, 0, "OFF", List.of())),
             300,
             Duration.ofMinutes(5),
             20,
@@ -46,7 +47,11 @@ class OpenApiSignatureFilterTest {
             "X-Signature",
             List.of());
     private final OpenApiSignatureFilter filter = new OpenApiSignatureFilter(
-            properties, appId -> properties.find(appId), nonceStore, null, new ObjectMapper());
+            properties,
+            appId -> properties.find(appId).map(ResolvedAppCredential::fromConfig),
+            nonceStore,
+            null,
+            new ObjectMapper());
 
     @AfterEach
     void clearContext() {

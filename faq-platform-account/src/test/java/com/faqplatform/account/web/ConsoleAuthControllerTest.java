@@ -15,6 +15,7 @@ import com.faqplatform.account.service.SessionService;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
 import com.faqplatform.core.spi.SmsSender;
+import com.faqplatform.core.web.ClientIpResolver;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import com.faqplatform.tenant.service.TenantAdminService;
 import com.fasterxml.jackson.databind.ObjectMapper;

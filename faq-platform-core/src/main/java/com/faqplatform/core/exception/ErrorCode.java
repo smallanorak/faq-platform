@@ -19,6 +19,7 @@ public enum ErrorCode {
     AUTH_SIGN_INVALID("AUTH401", "签名校验失败"),
     AUTH_TIMESTAMP_EXPIRED("AUTH402", "请求时间戳超出允许范围"),
     AUTH_NONCE_REPLAY("AUTH403", "重复的请求随机数"),
+    AUTH_IP_DENIED("AUTH406", "来源 IP 不在应用白名单内"),
 
     RATE_LIMITED("RATE429", "请求过于频繁，请稍后重试"),
 

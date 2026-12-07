@@ -70,6 +70,7 @@ class TenantIsolationItTest extends MySqlItBase {
             "sensitive_word_import",
             "subscription",
             "tenant_app",
+            "tenant_app_ip_rule",
             "tenant_model_config",
             "tenant_phrase",
             "tenant_webhook",

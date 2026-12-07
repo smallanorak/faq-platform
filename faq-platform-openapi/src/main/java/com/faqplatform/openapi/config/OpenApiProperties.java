@@ -55,6 +55,14 @@ public record OpenApiProperties(
      * @param appSecret 签名密钥（禁止写入日志）
      * @param tenantId  绑定的租户，租户身份只认这里，不认请求头
      * @param maxQps    应用级 QPS 上限，0 表示不覆盖（走租户配额与默认值）
+     * @param ipPolicyMode IP 策略，OFF/OBSERVE/ENFORCE；配置文件应用默认 OFF
+     * @param allowedCidrs 允许来源 CIDR；仅 ipPolicyMode 非 OFF 时生效
      */
-    public record AppCredential(String appId, String appSecret, Long tenantId, int maxQps) {}
+    public record AppCredential(
+            String appId,
+            String appSecret,
+            Long tenantId,
+            int maxQps,
+            @DefaultValue("OFF") String ipPolicyMode,
+            @DefaultValue List<String> allowedCidrs) {}
 }

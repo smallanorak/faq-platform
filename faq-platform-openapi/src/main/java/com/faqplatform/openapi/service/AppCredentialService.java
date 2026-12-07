@@ -4,6 +4,8 @@ import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.net.CidrBlock;
+import com.faqplatform.core.net.IpPolicy;
 import com.faqplatform.core.tenant.TenantGuard;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialStore;
@@ -12,14 +14,18 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 接入应用凭据治理：平台端开通/改配额式地管理 appId 与密钥。
@@ -45,7 +51,7 @@ public class AppCredentialService {
             + "VALUES (?, ?, ?, ?, 'ENABLED', 0, NULL, ?, ?, CURRENT_TIMESTAMP(3))";
 
     private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, max_qps, expires_at, "
-            + "app_secret, app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app "
+            + "ip_policy_mode, app_secret, app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app "
             + "WHERE deleted = 0 ORDER BY id";
 
     private static final String SQL_FIND = "SELECT id FROM tenant_app WHERE app_id = ? AND deleted = 0";
@@ -62,7 +68,7 @@ public class AppCredentialService {
     private static final String SQL_DELETE = "UPDATE tenant_app SET deleted = 1 WHERE app_id = ? AND deleted = 0";
 
     private static final String SQL_LIST_TENANT = "SELECT app_id, name, status, max_qps, expires_at, created_at, "
-            + "last_used_at, remark, app_secret, app_secret_cipher FROM tenant_app "
+            + "last_used_at, remark, ip_policy_mode, app_secret, app_secret_cipher FROM tenant_app "
             + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id";
 
     private static final String SQL_COUNT_TENANT =
@@ -111,7 +117,10 @@ public class AppCredentialService {
                             "DB",
                             toInstant(row.get("secret_rotated_at")),
                             toInt(row.get("max_qps")),
-                            toInstant(row.get("expires_at"))));
+                            toInstant(row.get("expires_at")),
+                            row.get("ip_policy_mode") == null
+                                    ? "OFF"
+                                    : row.get("ip_policy_mode").toString()));
         }
         for (OpenApiProperties.AppCredential app : properties.apps()) {
             merged.putIfAbsent(
@@ -125,7 +134,8 @@ public class AppCredentialService {
                             "CONFIG",
                             null,
                             app.maxQps(),
-                            null));
+                            null,
+                            app.ipPolicyMode()));
         }
         return new ArrayList<>(merged.values());
     }
@@ -148,7 +158,10 @@ public class AppCredentialService {
                     toInstant(row.get("expires_at")),
                     toInstant(row.get("created_at")),
                     toInstant(row.get("last_used_at")),
-                    row.get("remark") == null ? null : row.get("remark").toString()));
+                    row.get("remark") == null ? null : row.get("remark").toString(),
+                    row.get("ip_policy_mode") == null
+                            ? "OFF"
+                            : row.get("ip_policy_mode").toString()));
         }
         for (OpenApiProperties.AppCredential app : properties.apps()) {
             if (app.tenantId() == null || app.tenantId() != tenantId) {
@@ -164,7 +177,8 @@ public class AppCredentialService {
                     null,
                     null,
                     null,
-                    "由配置文件 faq.openapi.apps 管理"));
+                    "由配置文件 faq.openapi.apps 管理",
+                    app.ipPolicyMode()));
         }
         return views;
     }
@@ -234,6 +248,181 @@ public class AppCredentialService {
         publish("APP_SELF_UPDATE", appId, tenantId, "status=" + status + ", maxQps=" + maxQps, operator);
         return findConsoleView(tenantId, appId);
     }
+
+    /**
+     * 读取应用 IP 策略。数据库应用返回真实规则；配置文件应用只读返回 yaml 中的规则。
+     */
+    public IpPolicyView getIpPolicy(long tenantId, String rawAppId) {
+        String appId = normalizeAppId(rawAppId);
+        Map<String, Object> row = findDbPolicyRow(appId);
+        if (row == null) {
+            OpenApiProperties.AppCredential app = properties
+                    .find(appId)
+                    .filter(item -> item.tenantId() != null && item.tenantId() == tenantId)
+                    .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId));
+            List<IpRuleView> rules = new ArrayList<>();
+            long id = 0;
+            for (String cidr : app.allowedCidrs()) {
+                rules.add(new IpRuleView(--id, cidr, null, true, null));
+            }
+            return new IpPolicyView(appId, app.ipPolicyMode(), "CONFIG", rules);
+        }
+        requireOwner(row, tenantId, appId);
+        List<IpRuleView> rules = jdbc.query(
+                "SELECT id, cidr, remark, enabled, expires_at FROM tenant_app_ip_rule "
+                        + "WHERE tenant_id = ? AND app_id = ? ORDER BY id",
+                (rs, rowNum) -> new IpRuleView(
+                        rs.getLong("id"),
+                        rs.getString("cidr"),
+                        rs.getString("remark"),
+                        rs.getBoolean("enabled"),
+                        toInstant(rs.getObject("expires_at"))),
+                tenantId,
+                appId);
+        return new IpPolicyView(
+                appId,
+                row.get("ip_policy_mode") == null
+                        ? "OFF"
+                        : row.get("ip_policy_mode").toString(),
+                "DB",
+                rules);
+    }
+
+    /**
+     * 覆盖式保存 IP 策略：先整体校验，再在同一事务里改模式并重建规则。
+     *
+     * <p>采用覆盖而不是逐条增删，避免控制台保存到一半留下“模式已开、规则只写了一半”的中间态。</p>
+     */
+    @Transactional
+    public IpPolicyView updateIpPolicy(
+            long tenantId, String rawAppId, IpPolicyCommand command, Long userId, String operator) {
+        String appId = normalizeAppId(rawAppId);
+        Map<String, Object> row = findDbPolicyRow(appId);
+        if (row == null) {
+            if (properties.find(appId).isPresent()) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 由配置文件管理，不能在此修改 IP 策略");
+            }
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        requireOwner(row, tenantId, appId);
+        IpPolicy.Mode mode = parseMode(command.mode());
+        List<NormalizedRule> normalized = normalizeRules(command.rules());
+        if (mode != IpPolicy.Mode.OFF && normalized.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "启用 IP 策略时至少需要一条 CIDR 规则");
+        }
+        jdbc.update(
+                "UPDATE tenant_app SET ip_policy_mode = ? WHERE app_id = ? AND tenant_id = ? AND deleted = 0",
+                mode.name(),
+                appId,
+                tenantId);
+        jdbc.update("DELETE FROM tenant_app_ip_rule WHERE tenant_id = ? AND app_id = ?", tenantId, appId);
+        for (NormalizedRule rule : normalized) {
+            jdbc.update(
+                    "INSERT INTO tenant_app_ip_rule "
+                            + "(tenant_id, app_id, cidr, remark, enabled, expires_at, created_by) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    tenantId,
+                    appId,
+                    rule.cidr(),
+                    rule.remark(),
+                    rule.enabled() ? 1 : 0,
+                    toTimestamp(rule.expiresAt()),
+                    userId);
+        }
+        store.invalidate(appId);
+        publish(
+                "APP_IP_POLICY_UPDATE",
+                appId,
+                tenantId,
+                "mode=" + mode.name() + ", rules=" + normalized.size(),
+                operator);
+        log.info(
+                "更新接入应用 IP 策略：appId={}, tenantId={}, mode={}, rules={}, operator={}",
+                appId,
+                tenantId,
+                mode,
+                normalized.size(),
+                operator);
+        return getIpPolicy(tenantId, appId);
+    }
+
+    /** 应用归属迁移时同步规则表租户，避免规则仍在旧租户下被新租户读到或漏读。 */
+    private void moveRulesToTenant(String appId, Long oldTenantId, Long newTenantId) {
+        if (oldTenantId == null || newTenantId == null || Objects.equals(oldTenantId, newTenantId)) {
+            return;
+        }
+        jdbc.update(
+                "UPDATE tenant_app_ip_rule SET tenant_id = ? WHERE app_id = ? AND tenant_id = ?",
+                newTenantId,
+                appId,
+                oldTenantId);
+    }
+
+    private Map<String, Object> findDbPolicyRow(String appId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT tenant_id, ip_policy_mode FROM tenant_app WHERE app_id = ? AND deleted = 0", appId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private static void requireOwner(Map<String, Object> row, long tenantId, String appId) {
+        Long owner = toLong(row.get("tenant_id"));
+        if (owner == null || owner != tenantId) {
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+    }
+
+    private static IpPolicy.Mode parseMode(String raw) {
+        try {
+            return IpPolicy.parseMode(raw);
+        } catch (IllegalArgumentException ex) {
+            throw new BizException(ErrorCode.PARAM_INVALID, ex.getMessage());
+        }
+    }
+
+    private static List<NormalizedRule> normalizeRules(List<IpRuleCommand> rawRules) {
+        if (rawRules == null || rawRules.isEmpty()) {
+            return List.of();
+        }
+        if (rawRules.size() > IpPolicy.MAX_RULES) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "单个应用最多 " + IpPolicy.MAX_RULES + " 条 IP 规则");
+        }
+        List<NormalizedRule> result = new ArrayList<>(rawRules.size());
+        Set<String> seen = new HashSet<>();
+        for (IpRuleCommand raw : rawRules) {
+            if (raw == null || raw.cidr() == null || raw.cidr().isBlank()) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "CIDR 不能为空");
+            }
+            CidrBlock block;
+            try {
+                block = CidrBlock.parse(raw.cidr());
+            } catch (IllegalArgumentException ex) {
+                throw new BizException(ErrorCode.PARAM_INVALID, ex.getMessage());
+            }
+            if (!seen.add(block.canonical())) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "重复的 CIDR：" + block.canonical());
+            }
+            String remark = raw.remark() == null ? null : raw.remark().trim();
+            if (remark != null && remark.length() > 255) {
+                throw new BizException(ErrorCode.PARAM_INVALID, "规则备注不能超过 255 字");
+            }
+            result.add(new NormalizedRule(
+                    block.canonical(),
+                    remark == null || remark.isEmpty() ? null : remark,
+                    raw.enabled() == null || raw.enabled(),
+                    raw.expiresAt()));
+        }
+        return result;
+    }
+
+    private record NormalizedRule(String cidr, String remark, boolean enabled, Instant expiresAt) {}
+
+    public record IpRuleCommand(String cidr, String remark, Boolean enabled, Instant expiresAt) {}
+
+    public record IpRuleView(long id, String cidr, String remark, boolean enabled, Instant expiresAt) {}
+
+    public record IpPolicyView(String appId, String mode, String source, List<IpRuleView> rules) {}
+
+    public record IpPolicyCommand(String mode, List<IpRuleCommand> rules) {}
 
     /** 门户删除：软删，历史调用日志仍能解析 appId。 */
     public void deleteForTenant(long tenantId, String appId, String operator) {
@@ -358,6 +547,7 @@ public class AppCredentialService {
                 maxQps,
                 expiresAt,
                 appId);
+        moveRulesToTenant(appId, toLong(current.get("tenant_id")), tenantId);
         boolean rotated = command.secret() != null && !command.secret().isBlank();
         if (rotated) {
             requireCipherConfigured();
@@ -566,6 +756,7 @@ public class AppCredentialService {
      * @param secretRotatedAt 最近一次密钥轮换时间
      * @param maxQps          应用级 QPS 上限，0 表示跟随租户配额
      * @param expiresAt       凭据过期时间，null 表示永不过期
+     * @param ipPolicyMode    IP 策略：OFF / OBSERVE / ENFORCE
      */
     public record AppView(
             String appId,
@@ -576,7 +767,8 @@ public class AppCredentialService {
             String source,
             Instant secretRotatedAt,
             int maxQps,
-            Instant expiresAt) {
+            Instant expiresAt,
+            String ipPolicyMode) {
 
         public AppView(
                 String appId,
@@ -586,7 +778,7 @@ public class AppCredentialService {
                 String secretMasked,
                 String source,
                 Instant secretRotatedAt) {
-            this(appId, tenantId, name, status, secretMasked, source, secretRotatedAt, 0, null);
+            this(appId, tenantId, name, status, secretMasked, source, secretRotatedAt, 0, null, "OFF");
         }
     }
 
@@ -603,6 +795,7 @@ public class AppCredentialService {
      * @param createdAt    创建时间
      * @param lastUsedAt   最近一次签名调用时间
      * @param remark       备注
+     * @param ipPolicyMode IP 策略：OFF / OBSERVE / ENFORCE
      */
     public record ConsoleAppView(
             String appId,
@@ -614,7 +807,23 @@ public class AppCredentialService {
             Instant expiresAt,
             Instant createdAt,
             Instant lastUsedAt,
-            String remark) {}
+            String remark,
+            String ipPolicyMode) {
+
+        public ConsoleAppView(
+                String appId,
+                String name,
+                String status,
+                String secretMasked,
+                String source,
+                int maxQps,
+                Instant expiresAt,
+                Instant createdAt,
+                Instant lastUsedAt,
+                String remark) {
+            this(appId, name, status, secretMasked, source, maxQps, expiresAt, createdAt, lastUsedAt, remark, "OFF");
+        }
+    }
 
     /**
      * @param app    刚签发/轮换后的凭据视图

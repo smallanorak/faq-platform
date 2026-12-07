@@ -5,8 +5,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.context.TenantInfo;
+import com.faqplatform.core.net.IpPolicy;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.InMemoryTenantRateLimiter;
+import com.faqplatform.openapi.support.ResolvedAppCredential;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
@@ -94,7 +96,7 @@ class RateLimitFilterTest {
                 new InMemoryTenantRateLimiter(),
                 null,
                 new ObjectMapper(),
-                appId -> Optional.of(new OpenApiProperties.AppCredential(appId, "secret-1234567890", 1L, 1)));
+                appId -> Optional.of(new ResolvedAppCredential(appId, "secret-1234567890", 1L, 1, IpPolicy.off())));
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
         AtomicInteger passed = new AtomicInteger();
 
@@ -126,7 +128,7 @@ class RateLimitFilterTest {
                 new InMemoryTenantRateLimiter(),
                 null,
                 new ObjectMapper(),
-                appId -> Optional.of(new OpenApiProperties.AppCredential(appId, "secret-1234567890", 1L, 0)));
+                appId -> Optional.of(new ResolvedAppCredential(appId, "secret-1234567890", 1L, 0, IpPolicy.off())));
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
 
         MockHttpServletResponse response = new MockHttpServletResponse();

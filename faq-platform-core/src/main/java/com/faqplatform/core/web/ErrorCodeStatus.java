@@ -19,7 +19,8 @@ public final class ErrorCodeStatus {
             case PAYLOAD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case NOT_FOUND, FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
-            case TENANT_DISABLED, ACCESS_DENIED, USR_DISABLED, BIL_PLAN_UNSUPPORTED -> HttpStatus.FORBIDDEN;
+            case TENANT_DISABLED, ACCESS_DENIED, USR_DISABLED, BIL_PLAN_UNSUPPORTED, AUTH_IP_DENIED -> HttpStatus
+                    .FORBIDDEN;
             case TENANT_QUOTA_EXCEEDED, RATE_LIMITED, USR_LOCKED, USR_SMS_TOO_FREQUENT, BIL_QUOTA_EXCEEDED -> HttpStatus
                     .TOO_MANY_REQUESTS;
             case AUTH_SIGN_INVALID,

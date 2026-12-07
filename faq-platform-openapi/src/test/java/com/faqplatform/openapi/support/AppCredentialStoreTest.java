@@ -34,7 +34,7 @@ class AppCredentialStoreTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
 
     private final OpenApiProperties properties = new OpenApiProperties(
-            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L, 0)),
+            List.of(new OpenApiProperties.AppCredential("config-app", "config-secret", 9L, 0, "OFF", List.of())),
             300,
             Duration.ofMinutes(5),
             20,
@@ -51,7 +51,7 @@ class AppCredentialStoreTest {
                 .thenReturn(List.of(row(2L, null, cipher.encrypt("db-secret"), "ENABLED")));
         AppCredentialStore store = store(cipher);
 
-        Optional<OpenApiProperties.AppCredential> found = store.resolve("db-app");
+        Optional<ResolvedAppCredential> found = store.resolve("db-app");
 
         assertTrue(found.isPresent());
         assertEquals(2L, found.get().tenantId());
@@ -72,7 +72,7 @@ class AppCredentialStoreTest {
         when(jdbc.queryForList(anyString(), eq("config-app"))).thenReturn(List.of());
         AppCredentialStore store = store(cipher);
 
-        Optional<OpenApiProperties.AppCredential> found = store.resolve("config-app");
+        Optional<ResolvedAppCredential> found = store.resolve("config-app");
 
         assertTrue(found.isPresent());
         assertEquals("config-secret", found.get().appSecret());
@@ -93,7 +93,7 @@ class AppCredentialStoreTest {
                 .thenReturn(List.of(row(3L, "legacy-secret", null, "ENABLED")));
         AppCredentialStore store = store(cipher);
 
-        Optional<OpenApiProperties.AppCredential> found = store.resolve("legacy");
+        Optional<ResolvedAppCredential> found = store.resolve("legacy");
 
         assertTrue(found.isPresent());
         assertEquals("legacy-secret", found.get().appSecret(), "V7 之前的历史明文行要能继续用，轮换后再转密文");
@@ -120,10 +120,28 @@ class AppCredentialStoreTest {
         row.put("max_qps", 7);
         when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
 
-        Optional<OpenApiProperties.AppCredential> found = store(cipher).resolve("db-app");
+        Optional<ResolvedAppCredential> found = store(cipher).resolve("db-app");
 
         assertTrue(found.isPresent());
         assertEquals(7, found.get().maxQps(), "应用级配额要能透传给限流过滤器");
+    }
+
+    @Test
+    void ipPolicyAndRulesAreLoadedWithCredential() {
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("ip_policy_mode", "ENFORCE");
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+        when(jdbc.queryForList(anyString(), eq(String.class), eq(2L), eq("db-app")))
+                .thenReturn(List.of("203.0.113.0/24"));
+
+        ResolvedAppCredential found = store(cipher).resolve("db-app").orElseThrow();
+
+        assertEquals(
+                com.faqplatform.core.net.IpPolicy.Decision.ALLOW,
+                found.ipPolicy().evaluate("203.0.113.9"));
+        assertEquals(
+                com.faqplatform.core.net.IpPolicy.Decision.DENY,
+                found.ipPolicy().evaluate("198.51.100.8"));
     }
 
     @Test

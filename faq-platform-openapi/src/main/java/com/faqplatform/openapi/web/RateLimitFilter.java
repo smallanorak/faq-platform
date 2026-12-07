@@ -9,6 +9,7 @@ import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.core.web.ErrorCodeStatus;
 import com.faqplatform.openapi.config.OpenApiProperties;
 import com.faqplatform.openapi.support.AppCredentialResolver;
+import com.faqplatform.openapi.support.ResolvedAppCredential;
 import com.faqplatform.openapi.support.TenantRateLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
@@ -116,7 +117,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         try {
             return credentialResolver
                     .resolve(appId)
-                    .map(OpenApiProperties.AppCredential::maxQps)
+                    .map(ResolvedAppCredential::maxQps)
                     .orElse(0);
         } catch (RuntimeException ex) {
             log.debug("读取应用配额失败，回退租户配额：appId={}, cause={}", appId, ex.toString());

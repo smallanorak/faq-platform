@@ -1,4 +1,4 @@
-package com.faqplatform.account.web;
+package com.faqplatform.core.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

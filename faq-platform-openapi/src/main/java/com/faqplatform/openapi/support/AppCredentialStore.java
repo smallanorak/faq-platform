@@ -1,7 +1,9 @@
 package com.faqplatform.openapi.support;
 
 import com.faqplatform.core.crypto.SecretCipher;
+import com.faqplatform.core.net.IpPolicy;
 import com.faqplatform.openapi.config.OpenApiProperties;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -27,8 +29,12 @@ public class AppCredentialStore implements AppCredentialResolver {
     private static final Logger log = LoggerFactory.getLogger(AppCredentialStore.class);
 
     private static final String SQL_FIND =
-            "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at "
+            "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at, ip_policy_mode "
                     + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
+
+    private static final String SQL_RULES = "SELECT cidr FROM tenant_app_ip_rule "
+            + "WHERE tenant_id = ? AND app_id = ? AND enabled = 1 "
+            + "AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3)) ORDER BY id";
 
     private final JdbcTemplate jdbc;
 
@@ -41,6 +47,8 @@ public class AppCredentialStore implements AppCredentialResolver {
 
     private final Map<String, CacheEntry> cache = new ConcurrentHashMap<>();
 
+    private final Map<String, ResolvedAppCredential> configCredentials;
+
     /** 明文密钥只告警一次，避免每次请求刷日志。 */
     private final Set<String> plaintextWarned = ConcurrentHashMap.newKeySet();
 
@@ -50,10 +58,19 @@ public class AppCredentialStore implements AppCredentialResolver {
         this.properties = properties;
         this.cipher = cipher;
         this.cacheTtlMillis = Math.max(cacheTtlMillis, 0L);
+        this.configCredentials = buildConfigCredentials(properties);
+    }
+
+    private static Map<String, ResolvedAppCredential> buildConfigCredentials(OpenApiProperties properties) {
+        Map<String, ResolvedAppCredential> credentials = new HashMap<>();
+        for (OpenApiProperties.AppCredential app : properties.apps()) {
+            credentials.put(app.appId(), ResolvedAppCredential.fromConfig(app));
+        }
+        return Map.copyOf(credentials);
     }
 
     @Override
-    public Optional<OpenApiProperties.AppCredential> resolve(String appId) {
+    public Optional<ResolvedAppCredential> resolve(String appId) {
         if (appId == null || appId.isBlank()) {
             return Optional.empty();
         }
@@ -79,7 +96,7 @@ public class AppCredentialStore implements AppCredentialResolver {
             }
             case MISS -> {
                 cache.remove(key);
-                return properties.find(key);
+                return Optional.ofNullable(configCredentials.get(key));
             }
             default -> {
                 return Optional.empty();
@@ -130,9 +147,19 @@ public class AppCredentialStore implements AppCredentialResolver {
             log.info("tenant_app.app_id={} 的凭据已过期，视为不可用", appId);
             return DbResult.disabled();
         }
+        long tenantId = tenantIdNumber.longValue();
+        String mode = row.get("ip_policy_mode") == null
+                ? "OFF"
+                : row.get("ip_policy_mode").toString();
+        IpPolicy ipPolicy;
+        try {
+            ipPolicy = IpPolicy.of(mode, jdbc.queryForList(SQL_RULES, String.class, tenantId, appId));
+        } catch (RuntimeException ex) {
+            log.error("读取应用 IP 策略失败，按拒绝全部处理：appId={}, cause={}", appId, ex.toString());
+            return DbResult.disabled();
+        }
         return DbResult.ok(
-                new OpenApiProperties.AppCredential(
-                        appId, secret, tenantIdNumber.longValue(), toInt(row.get("max_qps"))),
+                new ResolvedAppCredential(appId, secret, tenantId, toInt(row.get("max_qps")), ipPolicy),
                 expiresAtMillis);
     }
 
@@ -209,9 +236,9 @@ public class AppCredentialStore implements AppCredentialResolver {
      * @param credential      仅 {@link Status#OK} 时有值
      * @param expiresAtMillis 凭据过期时间戳（毫秒），0 表示永不过期
      */
-    private record DbResult(Status status, OpenApiProperties.AppCredential credential, long expiresAtMillis) {
+    private record DbResult(Status status, ResolvedAppCredential credential, long expiresAtMillis) {
 
-        static DbResult ok(OpenApiProperties.AppCredential credential, long expiresAtMillis) {
+        static DbResult ok(ResolvedAppCredential credential, long expiresAtMillis) {
             return new DbResult(Status.OK, credential, expiresAtMillis);
         }
 
@@ -228,5 +255,5 @@ public class AppCredentialStore implements AppCredentialResolver {
      * @param credential 命中时为凭据，停用/不可用时为 empty
      * @param expireAt   过期时间戳（毫秒）
      */
-    private record CacheEntry(Optional<OpenApiProperties.AppCredential> credential, long expireAt) {}
+    private record CacheEntry(Optional<ResolvedAppCredential> credential, long expireAt) {}
 }

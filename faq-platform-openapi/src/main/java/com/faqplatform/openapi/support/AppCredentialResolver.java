@@ -1,6 +1,5 @@
 package com.faqplatform.openapi.support;
 
-import com.faqplatform.openapi.config.OpenApiProperties;
 import java.util.Optional;
 
 /**
@@ -12,10 +11,10 @@ import java.util.Optional;
 public interface AppCredentialResolver {
 
     /**
-     * 按 appId 解析凭据。
+     * 按 appId 解析凭据与 IP 策略。
      *
      * @param appId 请求头里的应用标识
      * @return 可用凭据；不存在、已停用、密钥不可解密时返回 empty（调用方统一按鉴权失败处理，不区分原因）
      */
-    Optional<OpenApiProperties.AppCredential> resolve(String appId);
+    Optional<ResolvedAppCredential> resolve(String appId);
 }
