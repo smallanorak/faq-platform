@@ -166,6 +166,9 @@
   .badge.CONFIG { background: #f3e8ff; color: #7e22ce; }
   .badge.ENABLED { background: #dcfce7; color: #15803d; }
   .badge.DISABLED { background: #fee2e2; color: #b91c1c; }
+  .badge.OFF { background: #f1f5f9; color: #64748b; }
+  .badge.OBSERVE { background: #fef3c7; color: #b45309; }
+  .badge.ENFORCE { background: #dcfce7; color: #15803d; }
 .badge.SUCCESS { background: #dcfce7; color: #15803d; }
 .badge.FAILED { background: #fee2e2; color: #b91c1c; }
 
@@ -3648,7 +3651,7 @@
     var table = make('table');
     var thead = make('thead');
     var trh = make('tr');
-    ['appId', '租户', '名称', '状态', '配额', '到期', '密钥', '来源', '最近轮换', '操作'].forEach(function (h) {
+    ['appId', '租户', '名称', '状态', '网络访问', '配额', '到期', '密钥', '来源', '最近轮换', '操作'].forEach(function (h) {
       trh.appendChild(make('th', null, h));
     });
     thead.appendChild(trh);
@@ -3663,6 +3666,10 @@
       var tdStatus = make('td');
       tdStatus.appendChild(make('span', 'badge ' + row.status, row.status === 'ENABLED' ? '启用' : '停用'));
       tr.appendChild(tdStatus);
+      var mode = row.ipPolicyMode || 'OFF';
+      var tdMode = make('td');
+      tdMode.appendChild(make('span', 'badge ' + mode, ipModeLabel(mode)));
+      tr.appendChild(tdMode);
       tr.appendChild(make('td', 'muted', row.maxQps > 0 ? row.maxQps + '/s' : '跟随租户'));
       var expired = row.expiresAt && new Date(row.expiresAt).getTime() <= Date.now();
       tr.appendChild(make('td', expired ? 'muted' : 'muted',
@@ -3680,6 +3687,9 @@
       acts.appendChild(actionButton('轮换密钥', function () { rotateApp(row); }));
       if (row.source === 'DB') {
         acts.appendChild(actionButton('配额/到期', function () { editAppLimits(row); }));
+        if ((row.ipPolicyMode || 'OFF') !== 'OFF') {
+          acts.appendChild(actionButton('强制关闭 IP', function () { forceOffIpPolicy(row); }, true));
+        }
         acts.appendChild(actionButton('删除', function () { deleteApp(row); }, true));
       }
       acts.appendChild(actionButton('失效缓存', function () { invalidateApp(row); }));
@@ -3818,6 +3828,29 @@
         ok.disabled = false;
       }
     };
+  }
+
+  function ipModeLabel(mode) {
+    if (mode === 'ENFORCE') return '强制';
+    if (mode === 'OBSERVE') return '观察';
+    return '关闭';
+  }
+
+  async function forceOffIpPolicy(row) {
+    var ok = await confirmBox('强制关闭 IP 策略',
+      '将 ' + row.appId + ' 的 IP 策略改为 OFF，保留已配置的 CIDR 规则。' +
+      '租户管理员失联或策略误配导致调用失败时使用。', '强制关闭');
+    if (!ok) return;
+    try {
+      await api('/api/v1/platform/app/' + encodeURIComponent(row.appId) + '/ip-policy/off', {
+        method: 'PUT',
+        body: {}
+      });
+      toast('已强制关闭 IP 策略', 'ok');
+      loadApps();
+    } catch (e) {
+      toast(e.message, 'err');
+    }
   }
 
   async function toggleApp(row) {
