@@ -316,7 +316,8 @@ http://localhost:8080/console
 ```
 
 - 技术栈 Vue3 + TypeScript + Vite + Element Plus + Pinia + ECharts，hash 路由，同源 Cookie 会话，不需要 CORS。
-- 源码在 `web/console`，改造后重新构建：`cd web/console && npm install && npm run build`，产物直接写入 `faq-platform-server/src/main/resources/static/console`。
+- 源码在 `web/console`，改造后重新构建：`cd web/console && npm ci && npm run build`，产物直接写入 `faq-platform-server/src/main/resources/static/console`。
+- 本地质量门禁：`npm run verify`（类型检查 + ESLint + Vitest + 构建），E2E 用 `npm run test:e2e`（先构建再跑 Playwright Chromium）；CI 的 `frontend` job 执行同一组检查，并校验构建产物与仓库 `static/console` 一致。
 - 本地开发：`npm run dev`，`/api` 由 Vite 代理到 `localhost:8080`，门户页面与后端分开热更新。
 - `faq.console.enabled=false` 时门户接口与 `/console` 入口一起 404；管理台与开放接口不受影响。
 - 页面覆盖：登录/注册、开通引导、概览、接入管理、FAQ 管理与文档导入、模型设置、敏感词、用量统计、费用管理（套餐/充值/账单/流水）、账号设置。

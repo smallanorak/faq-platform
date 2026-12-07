@@ -27,7 +27,14 @@ const createForm = reactive({ word: '', category: 'ILLEGAL', action: 'BLOCK' })
 
 const importVisible = ref(false)
 const importForm = reactive({ filename: '导入.txt', content: '', preview: true })
-const importResult = ref<any>(null)
+interface ImportResult {
+  parsed: number
+  imported: number
+  skipped: number
+  errors: number
+}
+
+const importResult = ref<ImportResult | null>(null)
 
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },
@@ -76,7 +83,7 @@ async function remove(row: Word) {
 }
 
 async function runImport(preview: boolean) {
-  importResult.value = await request({
+  importResult.value = await request<ImportResult>({
     url: '/sensitive-words/import',
     method: 'post',
     data: { filename: importForm.filename, content: importForm.content, preview }

@@ -46,7 +46,8 @@ client.interceptors.response.use(
 )
 
 export function request<T>(config: AxiosRequestConfig): Promise<T> {
-  return client.request<unknown, T>(config)
+  // 响应拦截器已把 ApiResult.data 解包，Axios 1.13 的类型签名仍会推导为 AxiosResponseResult。
+  return client.request(config) as unknown as Promise<T>
 }
 
 export default client

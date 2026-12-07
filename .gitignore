@@ -42,3 +42,7 @@ backups/
 # 门户前端依赖与本地构建缓存
 web/console/node_modules/
 web/console/.vite/
+web/console/test-results/
+web/console/playwright-report/
+web/console/blob-report/
+web/console/.playwright/

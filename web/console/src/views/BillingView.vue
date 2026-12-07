@@ -327,9 +327,9 @@ onMounted(async () => {
         <div>
           <div class="label">当前套餐</div>
           <div class="value">{{ overview?.usage?.plan?.name || '未开通' }}</div>
-          <div class="sub" v-if="overview?.subscription?.endAt">到期 {{ overview.subscription.endAt.slice(0, 10) }}</div>
-          <div class="sub" v-else-if="overview?.usage?.plan?.code === 'TRIAL'">到期后自动降为免费版</div>
-          <div class="sub" v-else-if="overview?.usage?.plan?.code === 'FREE'">免费额度按月重置</div>
+          <div v-if="overview?.subscription?.endAt" class="sub">到期 {{ overview.subscription.endAt.slice(0, 10) }}</div>
+          <div v-else-if="overview?.usage?.plan?.code === 'TRIAL'" class="sub">到期后自动降为免费版</div>
+          <div v-else-if="overview?.usage?.plan?.code === 'FREE'" class="sub">免费额度按月重置</div>
         </div>
         <div>
           <div class="label">本周期已用</div>
@@ -347,17 +347,19 @@ onMounted(async () => {
             :model-value="overview?.subscription?.autoRenew ?? false"
             @change="toggleAutoRenew"
           />
-          <div class="sub" v-if="overview?.subscription?.cancelAtPeriodEnd">
+          <div v-if="overview?.subscription?.cancelAtPeriodEnd" class="sub">
             已设置到期取消
             <el-link type="primary" :underline="false" @click="toggleCancelAtPeriodEnd">恢复</el-link>
           </div>
-          <div class="sub" v-else>到期前按余额扣月费</div>
+          <div v-else class="sub">到期前按余额扣月费</div>
           <el-link
             v-if="!overview?.subscription?.cancelAtPeriodEnd"
             type="danger"
             :underline="false"
             @click="toggleCancelAtPeriodEnd"
-          >到期取消</el-link>
+          >
+            到期取消
+          </el-link>
         </div>
         <el-button type="primary" @click="rechargeVisible = true">充值</el-button>
       </div>

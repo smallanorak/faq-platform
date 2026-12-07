@@ -102,7 +102,7 @@ onMounted(load)
           />
 
           <div class="actions">
-            <el-button @click="probe" :loading="probing">测试连接</el-button>
+            <el-button :loading="probing" @click="probe">测试连接</el-button>
             <el-button type="primary" @click="save">保存</el-button>
           </div>
 

@@ -29,7 +29,11 @@ interface Point {
 interface BillingOverview {
   plans: { code: string; name: string; includedCalls: number; includedTokens: number }[]
   subscription?: { planCode: string; status: string; endAt?: string }
-  usage: { plan?: { code: string; name: string }; usedCalls: number; usedTokens: number }
+  usage: {
+    plan?: { code: string; name: string; includedCalls?: number; includedTokens?: number }
+    usedCalls: number
+    usedTokens: number
+  }
   balanceCent: number
 }
 
