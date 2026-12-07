@@ -16,7 +16,7 @@ public class TenantUsageQuery {
 
     private static final String SQL_TODAY = "SELECT COUNT(1) AS total, "
             + "COALESCE(SUM(CASE WHEN source = 'FAQ' THEN 1 ELSE 0 END), 0) AS faq_hits, "
-            + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated, "
+            + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated_count, "
             + "COALESCE(SUM(CASE WHEN source = 'FALLBACK' THEN 1 ELSE 0 END), 0) AS fallbacks, "
             + "COALESCE(SUM(CASE WHEN source = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected, "
             + "COALESCE(SUM(cost_ms), 0) AS cost_ms FROM qa_call_log "
@@ -49,7 +49,7 @@ public class TenantUsageQuery {
                 (rs, rowNum) -> new TodayRow(
                         rs.getLong("total"),
                         rs.getLong("faq_hits"),
-                        rs.getLong("generated"),
+                        rs.getLong("generated_count"),
                         rs.getLong("fallbacks"),
                         rs.getLong("rejected"),
                         rs.getLong("cost_ms")),

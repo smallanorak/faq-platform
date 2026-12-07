@@ -84,6 +84,7 @@ public abstract class MySqlItBase {
     void cleanTenants() {
         SqlCapture.reset();
         for (long tenantId : new long[] {TENANT_A, TENANT_B}) {
+            jdbc.update("DELETE FROM user_session WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM webhook_delivery WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM tenant_webhook WHERE tenant_id = ?", tenantId);
             jdbc.update("DELETE FROM faq_synonym WHERE tenant_id = ?", tenantId);
