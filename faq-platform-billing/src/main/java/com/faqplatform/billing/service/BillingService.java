@@ -738,6 +738,223 @@ public class BillingService {
     }
 
     /**
+     * 退款前预留余额：可退余额 = 账本余额 - 其他在途退款预留。
+     * 预留记录同时进入 billing_reservation，后续消耗/退款判断都能看到这笔钱已被占用。
+     */
+    @Transactional
+    public void reserveRefundBalance(long tenantId, long amountCent, String outRefundNo) {
+        if (amountCent <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "退款金额必须大于 0");
+        }
+        lockTenant(tenantId);
+        long balance = balance(tenantId);
+        long reserved = reservedRefundCent(tenantId);
+        long available = balance - reserved;
+        if (available < amountCent) {
+            throw new BizException(
+                    ErrorCode.BIL_REFUND_CONFLICT,
+                    "可退余额不足：需 " + amountCent + " 分，当前可退 " + Math.max(available, 0) + " 分");
+        }
+        jdbc.update(
+                "INSERT INTO billing_reservation (tenant_id, trace_id, kind, reserved_cent, status, expires_at) "
+                        + "VALUES (?, ?, 'REFUND', ?, 'RESERVED', ?)",
+                tenantId,
+                refundTraceId(outRefundNo),
+                amountCent,
+                Timestamp.valueOf(LocalDateTime.now().plusDays(7)));
+    }
+
+    /** 本地回退完成后核销退款预留；重复调用无副作用。 */
+    @Transactional
+    public void settleRefundReservation(long tenantId, String outRefundNo) {
+        jdbc.update(
+                "UPDATE billing_reservation SET status = 'SETTLED' "
+                        + "WHERE tenant_id = ? AND trace_id = ? AND kind = 'REFUND' AND status = 'RESERVED'",
+                tenantId,
+                refundTraceId(outRefundNo));
+    }
+
+    /** 渠道失败或本地回退失败且确定不再退款时释放预留；只释放 RESERVED，避免重复释放。 */
+    @Transactional
+    public void releaseRefundReservation(long tenantId, String outRefundNo) {
+        jdbc.update(
+                "UPDATE billing_reservation SET status = 'RELEASED' "
+                        + "WHERE tenant_id = ? AND trace_id = ? AND kind = 'REFUND' AND status = 'RESERVED'",
+                tenantId,
+                refundTraceId(outRefundNo));
+    }
+
+    /**
+     * 账单退款预留：在 bill.refunding_cent 上占住本次退款金额，并写 bill_refund。
+     * 可退已付 = paid_cent - 其他在途退款预留。
+     */
+    @Transactional
+    public void reserveBillRefund(long tenantId, long billId, String outRefundNo, long amountCent) {
+        if (amountCent <= 0) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "退款金额必须大于 0");
+        }
+        lockTenant(tenantId);
+        List<BillMoneyRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, refunding_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillMoneyRow(
+                        rs.getLong("amount_cent"),
+                        rs.getLong("paid_cent"),
+                        rs.getLong("refunding_cent"),
+                        rs.getString("status")),
+                billId,
+                tenantId);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "账单不存在");
+        }
+        BillMoneyRow bill = rows.get(0);
+        if ("VOID".equals(bill.status())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账单已作废");
+        }
+        long available = bill.paidCent() - bill.refundingCent();
+        if (available < amountCent) {
+            throw new BizException(
+                    ErrorCode.BIL_REFUND_CONFLICT,
+                    "账单可退金额不足：需 " + amountCent + " 分，当前可退 " + Math.max(available, 0) + " 分");
+        }
+        jdbc.update(
+                "INSERT INTO bill_refund (tenant_id, bill_id, out_refund_no, amount_cent, status) "
+                        + "VALUES (?, ?, ?, ?, 'PENDING')",
+                tenantId,
+                billId,
+                outRefundNo,
+                amountCent);
+        jdbc.update(
+                "UPDATE bill SET refunding_cent = refunding_cent + ? WHERE id = ? AND tenant_id = ?",
+                amountCent,
+                billId,
+                tenantId);
+    }
+
+    /** 渠道失败时释放账单预留；只处理 PENDING 的 bill_refund，重复调用无副作用。 */
+    @Transactional
+    public void releaseBillRefund(long tenantId, String outRefundNo) {
+        List<BillRefundRow> rows = jdbc.query(
+                "SELECT bill_id, amount_cent, status FROM bill_refund WHERE out_refund_no = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillRefundRow(rs.getLong("bill_id"), rs.getLong("amount_cent"), rs.getString("status")),
+                outRefundNo,
+                tenantId);
+        if (rows.isEmpty()) {
+            return;
+        }
+        BillRefundRow refund = rows.get(0);
+        if (!"PENDING".equals(refund.status())) {
+            return;
+        }
+        jdbc.update(
+                "UPDATE bill_refund SET status = 'FAILED' WHERE out_refund_no = ? AND status = 'PENDING'", outRefundNo);
+        jdbc.update(
+                "UPDATE bill SET refunding_cent = GREATEST(refunding_cent - ?, 0) WHERE id = ? AND tenant_id = ?",
+                refund.amountCent(),
+                refund.billId(),
+                tenantId);
+    }
+
+    /**
+     * 账单退款本地回退：先释放本退款占用的 refunding_cent，再按账单当前已付回退。
+     *
+     * <p>bill_refund 是幂等凭据，已 APPLIED 直接返回原金额；退款金额超过可回退部分时，
+     * 差额退回余额，与旧逻辑一致。</p>
+     *
+     * @return 实际回退到账单的金额
+     */
+    @Transactional
+    public long applyBillRefund(long tenantId, long billId, String outRefundNo, long amountCent) {
+        if (billId <= 0 || amountCent <= 0) {
+            return 0;
+        }
+        lockTenant(tenantId);
+        List<BillRefundRow> refundRows = jdbc.query(
+                "SELECT bill_id, amount_cent, status FROM bill_refund WHERE out_refund_no = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillRefundRow(rs.getLong("bill_id"), rs.getLong("amount_cent"), rs.getString("status")),
+                outRefundNo,
+                tenantId);
+        if (refundRows.isEmpty()) {
+            // 历史数据可能缺失 bill_refund；先补 PENDING 再回退，保证本笔只执行一次。
+            jdbc.update(
+                    "INSERT INTO bill_refund (tenant_id, bill_id, out_refund_no, amount_cent, status) "
+                            + "VALUES (?, ?, ?, ?, 'PENDING')",
+                    tenantId,
+                    billId,
+                    outRefundNo,
+                    amountCent);
+            refundRows = jdbc.query(
+                    "SELECT bill_id, amount_cent, status FROM bill_refund WHERE out_refund_no = ? AND tenant_id = ? FOR UPDATE",
+                    (rs, i) ->
+                            new BillRefundRow(rs.getLong("bill_id"), rs.getLong("amount_cent"), rs.getString("status")),
+                    outRefundNo,
+                    tenantId);
+        }
+        if (refundRows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "账单退款记录不存在");
+        }
+        BillRefundRow refund = refundRows.get(0);
+        if ("APPLIED".equals(refund.status())) {
+            return refund.amountCent();
+        }
+        if (!"PENDING".equals(refund.status())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "账单退款状态为 " + refund.status() + "，不能回退");
+        }
+        List<BillMoneyRow> rows = jdbc.query(
+                "SELECT amount_cent, paid_cent, refunding_cent, status FROM bill WHERE id = ? AND tenant_id = ? FOR UPDATE",
+                (rs, i) -> new BillMoneyRow(
+                        rs.getLong("amount_cent"),
+                        rs.getLong("paid_cent"),
+                        rs.getLong("refunding_cent"),
+                        rs.getString("status")),
+                billId,
+                tenantId);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "账单不存在");
+        }
+        BillMoneyRow bill = rows.get(0);
+        long available = Math.max(0, bill.paidCent() - bill.refundingCent() + amountCent);
+        long reversed = Math.min(Math.min(available, amountCent), Math.max(bill.paidCent(), 0));
+        long paid = Math.max(0, bill.paidCent() - reversed);
+        String status = paid <= 0 ? "ISSUED" : (paid >= bill.amountCent() ? "PAID" : "PARTIAL");
+        jdbc.update(
+                "UPDATE bill SET paid_cent = ?, refunding_cent = GREATEST(refunding_cent - ?, 0), status = ?, "
+                        + "paid_at = CASE WHEN ? = 0 THEN NULL ELSE paid_at END WHERE id = ? AND tenant_id = ?",
+                paid,
+                amountCent,
+                status,
+                paid,
+                billId,
+                tenantId);
+        jdbc.update(
+                "UPDATE bill_refund SET status = 'APPLIED', applied_at = CURRENT_TIMESTAMP "
+                        + "WHERE out_refund_no = ? AND status = 'PENDING'",
+                outRefundNo);
+        if (reversed < amountCent) {
+            credit(
+                    tenantId,
+                    amountCent - reversed,
+                    "refund-over:" + outRefundNo,
+                    "ORDER",
+                    outRefundNo,
+                    "账单可退金额不足，差额退回余额");
+        }
+        return reversed;
+    }
+
+    private long reservedRefundCent(long tenantId) {
+        Long reserved = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(reserved_cent), 0) FROM billing_reservation "
+                        + "WHERE tenant_id = ? AND kind = 'REFUND' AND status = 'RESERVED'",
+                Long.class,
+                tenantId);
+        return reserved == null ? 0L : reserved;
+    }
+
+    private static String refundTraceId(String outRefundNo) {
+        return "refund:" + outRefundNo;
+    }
+
+    /**
      * 在线账单退款回退：按账单当前已付金额回退，不允许超过已付金额。
      *
      * @return 实际回退金额；账单在退款前已不是已付状态时返回 0
@@ -926,6 +1143,10 @@ public class BillingService {
     public record BillItemView(String itemType, long quantity, long unitPriceCent, long amountCent) {}
 
     private record BillSettlementRow(long amountCent, long paidCent, String status) {}
+
+    private record BillMoneyRow(long amountCent, long paidCent, long refundingCent, String status) {}
+
+    private record BillRefundRow(long billId, long amountCent, String status) {}
 
     private record RenewRow(
             long id, long tenantId, String planCode, LocalDateTime endAt, long priceCent, int maxQps, int maxFaq) {}

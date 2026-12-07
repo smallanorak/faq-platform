@@ -69,7 +69,17 @@ public enum AuditAction {
     /** 平台端以只读方式查看某个租户的 FAQ 内容（列表或详情），用于排障与内容审计 */
     PLATFORM_VIEW_FAQ,
     /** 平台端调整租户计费账户：授信、消费上限或启停 */
-    PLATFORM_BILLING_UPDATE;
+    PLATFORM_BILLING_UPDATE,
+    /** 平台端发起退款（含幂等重放） */
+    REFUND_CREATE,
+    /** 渠道确认退款成功，等待本地回退 */
+    REFUND_CHANNEL_SUCCESS,
+    /** 渠道成功但本地回退失败，保留预留等待补偿 */
+    REFUND_LOCAL_FAIL,
+    /** 自动或人工重试退款 */
+    REFUND_RETRY,
+    /** 退款转人工复核或人工确认失败 */
+    REFUND_MANUAL_REVIEW;
 
     /** 解析查询参数里的动作；空值返回 null，非法值 400。 */
     public static AuditAction parse(String raw, String field) {

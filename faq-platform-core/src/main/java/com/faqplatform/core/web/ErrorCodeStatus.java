@@ -14,7 +14,8 @@ public final class ErrorCodeStatus {
     public static HttpStatus of(ErrorCode code) {
         return switch (code) {
             case OK -> HttpStatus.OK;
-            case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING, USR_CODE_INVALID -> HttpStatus.BAD_REQUEST;
+            case PARAM_INVALID, IMPORT_FAILED, TENANT_MISSING, USR_CODE_INVALID, BIL_REFUND_CHANNEL_FAILED -> HttpStatus
+                    .BAD_REQUEST;
             case PAYLOAD_TOO_LARGE -> HttpStatus.PAYLOAD_TOO_LARGE;
             case NOT_FOUND, FAQ_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case METHOD_NOT_ALLOWED -> HttpStatus.METHOD_NOT_ALLOWED;
@@ -28,7 +29,12 @@ public final class ErrorCodeStatus {
                     USR_LOGIN_REQUIRED -> HttpStatus.UNAUTHORIZED;
             case BIL_BALANCE_INSUFFICIENT -> HttpStatus.PAYMENT_REQUIRED;
             case BIL_METER_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
-            case FAQ_CONFLICT, FAQ_STATUS_INVALID, IDEMPOTENT_IN_PROGRESS, USR_PHONE_REGISTERED -> HttpStatus.CONFLICT;
+            case FAQ_CONFLICT,
+                    FAQ_STATUS_INVALID,
+                    IDEMPOTENT_IN_PROGRESS,
+                    USR_PHONE_REGISTERED,
+                    BIL_REFUND_CONFLICT,
+                    BIL_REFUND_IDEMPOTENCY_CONFLICT -> HttpStatus.CONFLICT;
             case PLUGIN_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case SYSTEM_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

@@ -135,6 +135,33 @@ public class WeChatPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundQueryResult queryRefund(RefundQueryRequest request) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        try {
+            JsonNode node = call("GET", "/v3/refund/domestic/refunds/" + request.outRefundNo(), "", cfg);
+            String status = node.path("status").asText("UNKNOWN");
+            String refundId = node.path("refund_id").asText(null);
+            if ("SUCCESS".equals(status)) {
+                return new RefundQueryResult("SUCCESS", refundId, status);
+            }
+            if ("PROCESSING".equals(status)) {
+                return new RefundQueryResult("PENDING", refundId, status);
+            }
+            if ("CLOSED".equals(status)) {
+                return new RefundQueryResult("FAILED", refundId, "微信退款状态：CLOSED");
+            }
+            if ("ABNORMAL".equals(status)) {
+                // 异常退款可能已部分出款，不能自动释放预留，交给人工复核。
+                return new RefundQueryResult("UNKNOWN", refundId, "微信退款状态异常，需人工复核");
+            }
+            return new RefundQueryResult("UNKNOWN", refundId, "微信退款状态：" + status);
+        } catch (RuntimeException ex) {
+            log.warn("查询微信退款 {} 失败：{}", request.outRefundNo(), ex.getMessage());
+            return new RefundQueryResult("UNKNOWN", null, ex.getMessage());
+        }
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {

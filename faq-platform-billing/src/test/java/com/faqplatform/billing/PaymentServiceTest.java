@@ -8,6 +8,8 @@ import com.faqplatform.billing.payment.ManualPaymentGateway;
 import com.faqplatform.billing.payment.MockPaymentGateway;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.billing.service.RefundService;
+import com.faqplatform.billing.service.RefundTxService;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.spi.PaymentGateway;
 import java.time.Duration;
@@ -15,6 +17,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -28,12 +36,14 @@ class PaymentServiceTest {
 
     private BillingService billing;
 
+    private RefundService refundService;
+
     private BillingProperties properties;
 
     @BeforeEach
     void setUp() {
         DriverManagerDataSource ds = new DriverManagerDataSource(
-                "jdbc:h2:mem:pay" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1", "sa", "");
+                "jdbc:h2:mem:pay" + UUID.randomUUID() + ";MODE=MySQL;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=10000", "sa", "");
         jdbc = new JdbcTemplate(ds);
         createSchema();
         jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
@@ -50,7 +60,9 @@ class PaymentServiceTest {
                 new BillingProperties.Manual("示例银行", "示例公司", "1234", "附言填订单号"));
         List<PaymentGateway> gateways =
                 List.of(new ManualPaymentGateway(), new MockPaymentGateway("https://console.example.com"));
-        payment = new PaymentService(jdbc, billing, properties, gateways);
+        RefundService refundService = new RefundService(new RefundTxService(jdbc, billing), gateways, jdbc);
+        this.refundService = refundService;
+        payment = new PaymentService(jdbc, billing, properties, gateways, refundService);
     }
 
     @Test
@@ -119,7 +131,7 @@ class PaymentServiceTest {
                 return new NotifyResult(true, true, outTradeNo[0], "STUB-1", 1L, "ok");
             }
         };
-        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService withStub = newPaymentService(List.of(stub));
         PaymentService.OrderView order = withStub.createRecharge(1L, 10000L, "STUB");
 
         assertThat(withStub.notify("STUB", Map.of(), "{}")).isFalse();
@@ -190,7 +202,7 @@ class PaymentServiceTest {
                 return new NotifyResult(false, false, null, null, 0L, "unsupported");
             }
         };
-        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService withStub = newPaymentService(List.of(stub));
         PaymentService.OrderView order = withStub.createRecharge(1L, 1000L, "STUB");
         jdbc.update(
                 "UPDATE payment_order SET created_at = ? WHERE out_trade_no = ?",
@@ -238,7 +250,7 @@ class PaymentServiceTest {
                 return new NotifyResult(false, false, null, null, 0L, "unsupported");
             }
         };
-        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService withStub = newPaymentService(List.of(stub));
 
         assertThatThrownBy(() -> withStub.createRecharge(1L, 1000L, "STUB")).isInstanceOf(IllegalStateException.class);
         assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM payment_order", Integer.class))
@@ -272,7 +284,7 @@ class PaymentServiceTest {
                 return new NotifyResult(true, true, outTradeNo[0], "STUB-1", 1000L, "ok");
             }
         };
-        PaymentService withStub = new PaymentService(jdbc, billing, properties, List.of(stub));
+        PaymentService withStub = newPaymentService(List.of(stub));
         PaymentService.OrderView order = withStub.createRecharge(1L, 1000L, "STUB");
         jdbc.update(
                 "UPDATE payment_order SET expire_at = ? WHERE out_trade_no = ?",
@@ -360,9 +372,12 @@ class PaymentServiceTest {
         payment.settleMockOrder(1L, order.outTradeNo());
 
         payment.refundByPlatform(order.outTradeNo(), 300L, "账单多收", "tester");
+        payment.refundByPlatform(order.outTradeNo(), 300L, "账单多收", "tester");
 
         assertThat(jdbc.queryForObject("SELECT paid_cent FROM bill WHERE id = ?", Long.class, billId))
                 .isEqualTo(700L);
+        assertThat(jdbc.queryForObject("SELECT COUNT(1) FROM bill_refund", Integer.class))
+                .isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT status FROM bill WHERE id = ?", String.class, billId))
                 .isEqualTo("PARTIAL");
         assertThat(billing.balance(1L)).isZero();
@@ -379,6 +394,277 @@ class PaymentServiceTest {
     }
 
     @Test
+    void refundIsIdempotentByIdempotencyKey() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        PaymentService.RefundView first =
+                refundService.refundByPlatform(order.outTradeNo(), 400L, "用户申请", "tester", "refund-key-1");
+        PaymentService.RefundView second =
+                refundService.refundByPlatform(order.outTradeNo(), 400L, "用户申请", "tester", "refund-key-1");
+
+        assertThat(second.outRefundNo()).isEqualTo(first.outRefundNo());
+        assertThat(second.status()).isEqualTo("SUCCESS");
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM payment_refund WHERE out_trade_no = ?",
+                        Integer.class,
+                        order.outTradeNo()))
+                .isEqualTo(1);
+        assertThat(billing.balance(1L)).isEqualTo(600L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key = ?",
+                        Integer.class,
+                        "refund:" + first.outRefundNo()))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void unknownChannelRefundKeepsReservationAndBlocksSecondRefund() {
+        PaymentGateway failingGateway = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "MOCK";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                return new CreateResult("https://console.example.com/pay/" + request.outTradeNo(), null);
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("UNKNOWN", null, 0L, "unknown");
+            }
+
+            @Override
+            public RefundResult refund(RefundRequest request) {
+                throw new IllegalStateException("渠道超时");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(false, false, null, null, 0L, "unsupported");
+            }
+        };
+        PaymentService withFailingRefund = newPaymentService(List.of(failingGateway));
+        RefundService failingRefundService =
+                new RefundService(new RefundTxService(jdbc, billing), List.of(failingGateway), jdbc);
+        PaymentService.OrderView order = withFailingRefund.createRecharge(1L, 1000L, "MOCK");
+        withFailingRefund.settleMockOrder(1L, order.outTradeNo());
+
+        PaymentService.RefundView first =
+                failingRefundService.refundByPlatform(order.outTradeNo(), 600L, "用户申请", "tester", "unknown-key");
+        assertThat(first.status()).isEqualTo("UNKNOWN");
+        assertThat(jdbc.queryForObject(
+                        "SELECT refunding_cent FROM payment_order WHERE out_trade_no = ?",
+                        Long.class,
+                        order.outTradeNo()))
+                .isEqualTo(600L);
+
+        assertThatThrownBy(() -> failingRefundService.refundByPlatform(
+                        order.outTradeNo(), 500L, "再次退款", "tester", "unknown-key-2"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("退款金额需在 1 到 400 分之间");
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM payment_refund WHERE out_trade_no = ?",
+                        Integer.class,
+                        order.outTradeNo()))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void channelFailureReleasesOrderAndBalanceReservation() {
+        PaymentGateway rejectingGateway = new PaymentGateway() {
+            @Override
+            public String channel() {
+                return "MOCK";
+            }
+
+            @Override
+            public CreateResult create(CreateRequest request) {
+                return new CreateResult("https://console.example.com/pay/" + request.outTradeNo(), null);
+            }
+
+            @Override
+            public QueryResult query(String outTradeNo) {
+                return new QueryResult("UNKNOWN", null, 0L, "unknown");
+            }
+
+            @Override
+            public RefundResult refund(RefundRequest request) {
+                return new RefundResult(false, null, "渠道拒绝");
+            }
+
+            @Override
+            public NotifyResult verifyNotify(Map<String, String> headers, String body) {
+                return new NotifyResult(false, false, null, null, 0L, "unsupported");
+            }
+        };
+        PaymentService withRejectingRefund = newPaymentService(List.of(rejectingGateway));
+        RefundService rejectingRefundService =
+                new RefundService(new RefundTxService(jdbc, billing), List.of(rejectingGateway), jdbc);
+        PaymentService.OrderView order = withRejectingRefund.createRecharge(1L, 1000L, "MOCK");
+        withRejectingRefund.settleMockOrder(1L, order.outTradeNo());
+
+        assertThatThrownBy(() -> rejectingRefundService.refundByPlatform(
+                        order.outTradeNo(), 400L, "用户申请", "tester", "reject-key"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("渠道退款失败");
+        assertThat(jdbc.queryForObject(
+                        "SELECT refunding_cent FROM payment_order WHERE out_trade_no = ?",
+                        Long.class,
+                        order.outTradeNo()))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM billing_reservation WHERE tenant_id = 1 AND status = 'RESERVED'",
+                        Integer.class))
+                .isZero();
+        assertThat(billing.balance(1L)).isEqualTo(1000L);
+    }
+
+    @Test
+    void applyBillRefundUpsertsMissingHistoricalRecord() {
+        jdbc.update("INSERT INTO bill (tenant_id, period, billing_mode, calls, tokens, amount_cent, paid_cent, status) "
+                + "VALUES (1, '2026-11', 'TRAFFIC', 1, 0, 1000, 1000, 'PAID')");
+        long billId = jdbc.queryForObject("SELECT id FROM bill", Long.class);
+
+        long reversed = billing.applyBillRefund(1L, billId, "R-missing", 300L);
+
+        assertThat(reversed).isEqualTo(300L);
+        assertThat(jdbc.queryForObject("SELECT paid_cent FROM bill WHERE id = ?", Long.class, billId))
+                .isEqualTo(700L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT status FROM bill_refund WHERE out_refund_no = ?", String.class, "R-missing"))
+                .isEqualTo("APPLIED");
+    }
+
+    @Test
+    void refundWithoutIdempotencyKeyDeduplicatesWithinWindow() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+
+        PaymentService.RefundView first = payment.refundByPlatform(order.outTradeNo(), 400L, "用户申请", "tester");
+        PaymentService.RefundView second = payment.refundByPlatform(order.outTradeNo(), 400L, "用户申请", "tester");
+
+        assertThat(second.outRefundNo()).isEqualTo(first.outRefundNo());
+        assertThat(billing.balance(1L)).isEqualTo(600L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM payment_refund WHERE out_trade_no = ?",
+                        Integer.class,
+                        order.outTradeNo()))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void retryChannelSuccessOnlyAppliesLocalRefund() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-CHANNEL-SUCCESS", 400L, "CHANNEL_SUCCESS", 0, "MOCK");
+
+        RefundService service = refundServiceWith(new MockPaymentGateway(""));
+        PaymentService.RefundView view = service.retry("R-CHANNEL-SUCCESS", "tester");
+
+        assertThat(view.status()).isEqualTo("SUCCESS");
+        assertThat(billing.balance(1L)).isEqualTo(600L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT refund_cent FROM payment_order WHERE out_trade_no = ?", Long.class, order.outTradeNo()))
+                .isEqualTo(400L);
+        assertThat(service.retry("R-CHANNEL-SUCCESS", "tester").status()).isEqualTo("SUCCESS");
+    }
+
+    @Test
+    void retryUnknownQueriesChannelAndAppliesWhenChannelSucceeded() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-QUERY-SUCCESS", 300L, "UNKNOWN", 0, "MOCK");
+
+        MockPaymentGateway gateway = new MockPaymentGateway("") {
+            @Override
+            public RefundQueryResult queryRefund(RefundQueryRequest request) {
+                return new RefundQueryResult("SUCCESS", "CH-1", "ok");
+            }
+        };
+        PaymentService.RefundView view = refundServiceWith(gateway).retry("R-QUERY-SUCCESS", "tester");
+
+        assertThat(view.status()).isEqualTo("SUCCESS");
+        assertThat(billing.balance(1L)).isEqualTo(700L);
+    }
+
+    @Test
+    void retryKeepsUnknownWhenQueryCannotDecide() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-QUERY-UNKNOWN", 200L, "UNKNOWN", 0, "MOCK");
+
+        MockPaymentGateway gateway = new MockPaymentGateway("") {
+            @Override
+            public RefundQueryResult queryRefund(RefundQueryRequest request) {
+                return new RefundQueryResult("UNKNOWN", null, "processing");
+            }
+        };
+        PaymentService.RefundView view = refundServiceWith(gateway).retry("R-QUERY-UNKNOWN", "tester");
+
+        assertThat(view.status()).isEqualTo("UNKNOWN");
+        assertThat(view.attempts()).isEqualTo(1);
+        assertThat(view.nextRetryAt()).isNotNull();
+    }
+
+    @Test
+    void retryMovesExhaustedOrMissingChannelToManualReview() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-EXHAUSTED", 100L, "UNKNOWN", 10, "MOCK");
+        insertRefund(order.outTradeNo(), "R-NO-CHANNEL", 100L, "UNKNOWN", 0, "NOPE");
+
+        assertThat(refundServiceWith(new MockPaymentGateway(""))
+                        .retry("R-EXHAUSTED", "tester")
+                        .status())
+                .isEqualTo("MANUAL_REVIEW");
+        assertThat(refundServiceWith(new MockPaymentGateway(""))
+                        .retry("R-NO-CHANNEL", "tester")
+                        .status())
+                .isEqualTo("MANUAL_REVIEW");
+    }
+
+    @Test
+    void resolveManualReleasesReservation() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-MANUAL", 100L, "MANUAL_REVIEW", 0, "MOCK");
+        jdbc.update("INSERT INTO billing_reservation (tenant_id, trace_id, kind, reserved_cent, status, expires_at) "
+                + "VALUES (1, 'refund:R-MANUAL', 'REFUND', 100, 'RESERVED', CURRENT_TIMESTAMP)");
+
+        PaymentService.RefundView view =
+                refundServiceWith(new MockPaymentGateway("")).resolveManual("R-MANUAL", "second", "渠道确认未退款");
+
+        assertThat(view.status()).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT refunding_cent FROM payment_order WHERE out_trade_no = ?",
+                        Long.class,
+                        order.outTradeNo()))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT status FROM billing_reservation WHERE trace_id = 'refund:R-MANUAL'", String.class))
+                .isEqualTo("RELEASED");
+    }
+
+    @Test
+    void retryDueProcessesDueUnknownRefunds() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-DUE", 100L, "UNKNOWN", 0, "MOCK");
+
+        MockPaymentGateway gateway = new MockPaymentGateway("") {
+            @Override
+            public RefundQueryResult queryRefund(RefundQueryRequest request) {
+                return new RefundQueryResult("SUCCESS", "CH-DUE", "ok");
+            }
+        };
+
+        assertThat(refundServiceWith(gateway).retryDue(10)).isEqualTo(1);
+    }
+
+    @Test
     void reconcileReportsBothSidesOfMissingLinks() {
         jdbc.update("INSERT INTO payment_order (tenant_id, scene, channel, amount_cent, status, out_trade_no) "
                 + "VALUES (1, 'RECHARGE', 'MOCK', 1000, 'PAID', 'P-ORPHAN')");
@@ -390,6 +676,145 @@ class PaymentServiceTest {
         assertThat(report.rechargeMissingLedger()).isEqualTo(1);
         assertThat(report.ledgerWithoutOrder()).isEqualTo(1);
         assertThat(report.healthy()).isFalse();
+    }
+
+    @Test
+    void refundMetricsExposeOpenCountAndChannelErrors() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        io.micrometer.core.instrument.simple.SimpleMeterRegistry registry =
+                new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        PaymentGateway failing = new MockPaymentGateway("") {
+            @Override
+            public RefundResult refund(RefundRequest request) {
+                throw new IllegalStateException("channel timeout");
+            }
+        };
+        RefundService service =
+                new RefundService(new RefundTxService(jdbc, billing), List.of(failing), jdbc, registry, null);
+
+        PaymentService.RefundView view = service.refund(1L, order.outTradeNo(), 100L, "指标测试", "operator", "metric-1");
+
+        assertThat(view.status()).isEqualTo("UNKNOWN");
+        assertThat(registry.get("faq_refund_channel_errors_total")
+                        .tag("channel", "MOCK")
+                        .counter()
+                        .count())
+                .isEqualTo(1.0);
+        assertThat(registry.get("faq_refund_pending_count")
+                        .tag("status", "UNKNOWN")
+                        .gauge()
+                        .value())
+                .isEqualTo(1.0);
+        assertThat(registry.get("faq_refund_oldest_age_seconds").gauge().value())
+                .isGreaterThanOrEqualTo(0.0);
+    }
+
+    @Test
+    void retryDueMovesStalePendingToUnknown() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        insertRefund(order.outTradeNo(), "R-STALE", 100L, "PENDING", 0, "MOCK");
+        jdbc.update(
+                "UPDATE payment_refund SET last_attempt_at = ? WHERE out_refund_no = 'R-STALE'",
+                java.sql.Timestamp.valueOf(java.time.LocalDateTime.now().minusMinutes(10)));
+
+        MockPaymentGateway gateway = new MockPaymentGateway("") {
+            @Override
+            public RefundQueryResult queryRefund(RefundQueryRequest request) {
+                return new RefundQueryResult("UNKNOWN", null, "processing");
+            }
+        };
+
+        assertThat(refundServiceWith(gateway).retryDue(10)).isEqualTo(1);
+        PaymentService.RefundView view = refundService.find("R-STALE");
+        assertThat(view.status()).isEqualTo("UNKNOWN");
+        assertThat(view.attempts()).isGreaterThanOrEqualTo(1);
+    }
+
+    @Test
+    void concurrentRefundsSameOrderOnlyOneReserves() throws Exception {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        AtomicInteger channelCalls = new AtomicInteger();
+        PaymentGateway counting = new MockPaymentGateway("") {
+            @Override
+            public RefundResult refund(RefundRequest request) {
+                channelCalls.incrementAndGet();
+                return super.refund(request);
+            }
+        };
+        RefundService concurrent = refundServiceWith(counting);
+        int threads = 20;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        CountDownLatch ready = new CountDownLatch(threads);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<String>> futures = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            int index = i;
+            futures.add(pool.submit(() -> {
+                ready.countDown();
+                start.await();
+                try {
+                    concurrent.refund(1L, order.outTradeNo(), 1000L, "并发测试", "operator", "race-" + index);
+                    return "OK";
+                } catch (BizException ex) {
+                    return ex.errorCode().name();
+                }
+            }));
+        }
+        assertThat(ready.await(10, TimeUnit.SECONDS)).isTrue();
+        start.countDown();
+        List<String> results = new java.util.ArrayList<>();
+        for (Future<String> future : futures) {
+            results.add(future.get(30, TimeUnit.SECONDS));
+        }
+        pool.shutdown();
+        assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
+
+        assertThat(results).filteredOn("OK"::equals).hasSize(1);
+        assertThat(results).filteredOn("BIL_REFUND_CONFLICT"::equals).hasSize(threads - 1);
+        assertThat(channelCalls).hasValue(1);
+        assertThat(jdbc.queryForObject(
+                        "SELECT refund_cent FROM payment_order WHERE out_trade_no = ?", Long.class, order.outTradeNo()))
+                .isEqualTo(1000L);
+        assertThat(jdbc.queryForObject(
+                        "SELECT refunding_cent FROM payment_order WHERE out_trade_no = ?",
+                        Long.class,
+                        order.outTradeNo()))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT balance_after_cent FROM ledger_entry ORDER BY id DESC LIMIT 1", Long.class))
+                .isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key LIKE 'refund:%'", Integer.class))
+                .isEqualTo(1);
+    }
+
+    private PaymentService newPaymentService(List<PaymentGateway> gateways) {
+        RefundService refundService = new RefundService(new RefundTxService(jdbc, billing), gateways, jdbc);
+        return new PaymentService(jdbc, billing, properties, gateways, refundService);
+    }
+
+    private RefundService refundServiceWith(PaymentGateway... gateways) {
+        return new RefundService(new RefundTxService(jdbc, billing), List.of(gateways), jdbc);
+    }
+
+    private void insertRefund(
+            String outTradeNo, String outRefundNo, long amountCent, String status, int attempts, String channel) {
+        jdbc.update(
+                "INSERT INTO payment_refund (tenant_id, out_trade_no, out_refund_no, channel, amount_cent, total_cent, "
+                        + "status, attempts, local_done) VALUES (1, ?, ?, ?, ?, 1000, ?, ?, FALSE)",
+                outTradeNo,
+                outRefundNo,
+                channel,
+                amountCent,
+                status,
+                attempts);
+        jdbc.update(
+                "UPDATE payment_order SET refunding_cent = refunding_cent + ? WHERE out_trade_no = ?",
+                amountCent,
+                outTradeNo);
     }
 
     private void createSchema() {
@@ -410,7 +835,7 @@ class PaymentServiceTest {
                         + "idempotency_key VARCHAR(64) UNIQUE, remark VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE bill (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, period CHAR(7), "
                 + "billing_mode VARCHAR(16), calls BIGINT DEFAULT 0, tokens BIGINT DEFAULT 0, amount_cent BIGINT DEFAULT 0, "
-                + "paid_cent BIGINT DEFAULT 0, status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
+                + "paid_cent BIGINT DEFAULT 0, refunding_cent BIGINT DEFAULT 0, status VARCHAR(16), issued_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, period))");
         jdbc.execute(
@@ -421,14 +846,25 @@ class PaymentServiceTest {
                         + "scene VARCHAR(16), plan_code VARCHAR(32) NULL, period_months INT DEFAULT 1, channel VARCHAR(16), "
                         + "amount_cent BIGINT, status VARCHAR(16), out_trade_no VARCHAR(64) UNIQUE, channel_trade_no VARCHAR(64) NULL, "
                         + "pay_url VARCHAR(512) NULL, expire_at TIMESTAMP NULL, paid_at TIMESTAMP NULL, "
-                        + "refund_cent BIGINT DEFAULT 0, refunded_at TIMESTAMP NULL, "
+                        + "refund_cent BIGINT DEFAULT 0, refunding_cent BIGINT DEFAULT 0, refunded_at TIMESTAMP NULL, "
                         + "late_paid BOOLEAN DEFAULT FALSE, "
                         + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE payment_refund (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
-                + "out_trade_no VARCHAR(64), out_refund_no VARCHAR(64) UNIQUE, channel VARCHAR(16), amount_cent BIGINT, "
-                + "total_cent BIGINT, reason VARCHAR(255), status VARCHAR(16), channel_refund_no VARCHAR(64), "
+                + "out_trade_no VARCHAR(64), out_refund_no VARCHAR(64) UNIQUE, idempotency_key VARCHAR(128), "
+                + "channel VARCHAR(16), amount_cent BIGINT, "
+                + "total_cent BIGINT, reason VARCHAR(255), status VARCHAR(24), attempts INT DEFAULT 0, "
+                + "next_retry_at TIMESTAMP NULL, last_attempt_at TIMESTAMP NULL, local_done BOOLEAN DEFAULT FALSE, "
+                + "channel_refund_no VARCHAR(64), "
                 + "operator VARCHAR(64), error_msg VARCHAR(255), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
-                + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+                + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, idempotency_key))");
+        jdbc.execute(
+                "CREATE TABLE bill_refund (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, bill_id BIGINT, "
+                        + "out_refund_no VARCHAR(64) UNIQUE, amount_cent BIGINT, status VARCHAR(16), applied_at TIMESTAMP NULL, "
+                        + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
+        jdbc.execute("CREATE TABLE billing_reservation (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
+                + "trace_id VARCHAR(64), kind VARCHAR(16) DEFAULT 'QUOTA', reserved_cent BIGINT, status VARCHAR(16), "
+                + "expires_at TIMESTAMP, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
+                + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (tenant_id, trace_id))");
         jdbc.execute("CREATE TABLE payment_notify_log (id BIGINT AUTO_INCREMENT PRIMARY KEY, channel VARCHAR(16), "
                 + "out_trade_no VARCHAR(64), body CLOB, signature_ok BOOLEAN, processed BOOLEAN, error_msg VARCHAR(255), "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");

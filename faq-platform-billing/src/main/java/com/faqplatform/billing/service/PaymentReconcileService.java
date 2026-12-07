@@ -67,9 +67,54 @@ public class PaymentReconcileService {
                 created += insertDiff(order, "QUERY_FAILED", "UNKNOWN", 0L, ex.getMessage());
             }
         }
+        created += reconcileRefunds(from, to, limit);
         int open = countOpen();
         log.info("渠道对账完成：{} ~ {}，扫描 {} 笔，新增差异 {} 笔，当前未处理 {} 笔", from, to, orders.size(), created, open);
         return new ReconcileSummary(from, to, orders.size(), created, open);
+    }
+
+    /**
+     * 退款对账只看本地状态：渠道已成功但本地未回退、或已转人工的退款单必须暴露出来，
+     * 不能等运营事后翻日志。退款单号写入 {@code out_trade_no}，与订单差异共用一张表。
+     */
+    private int reconcileRefunds(LocalDate from, LocalDate to, int limit) {
+        List<RefundRef> refunds = jdbc.query(
+                "SELECT tenant_id, out_trade_no, out_refund_no, channel, amount_cent, status, created_at "
+                        + "FROM payment_refund WHERE channel NOT IN ('MANUAL','MOCK') "
+                        + "AND status IN ('CHANNEL_SUCCESS','MANUAL_REVIEW') "
+                        + "AND created_at >= ? AND created_at < ? ORDER BY id LIMIT ?",
+                (rs, i) -> new RefundRef(
+                        rs.getLong("tenant_id"),
+                        rs.getString("out_trade_no"),
+                        rs.getString("out_refund_no"),
+                        rs.getString("channel"),
+                        rs.getLong("amount_cent"),
+                        rs.getString("status"),
+                        rs.getTimestamp("created_at").toLocalDateTime()),
+                Timestamp.valueOf(from.atStartOfDay()),
+                Timestamp.valueOf(to.plusDays(1).atStartOfDay()),
+                Math.min(Math.max(limit, 1), 500));
+        int created = 0;
+        for (RefundRef refund : refunds) {
+            String type = "CHANNEL_SUCCESS".equals(refund.status()) ? "REFUND_LOCAL_PENDING" : "REFUND_MANUAL_REVIEW";
+            String detail = "CHANNEL_SUCCESS".equals(refund.status())
+                    ? "渠道已退款但本地未完成回退，订单 " + refund.outTradeNo()
+                    : "退款已转人工复核，订单 " + refund.outTradeNo();
+            created += jdbc.update(
+                    "INSERT INTO payment_reconcile_diff (biz_date, channel, out_trade_no, diff_type, local_status, "
+                            + "channel_status, expected_cent, actual_cent, detail) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?) "
+                            + "ON DUPLICATE KEY UPDATE channel_status = VALUES(channel_status), "
+                            + "detail = VALUES(detail), updated_at = CURRENT_TIMESTAMP",
+                    refund.createdAt().toLocalDate(),
+                    refund.channel(),
+                    refund.outRefundNo(),
+                    type,
+                    refund.status(),
+                    refund.status(),
+                    refund.amountCent(),
+                    truncate(detail, 500));
+        }
+        return created;
     }
 
     public List<DiffView> diffs(String status, int limit) {
@@ -164,6 +209,15 @@ public class PaymentReconcileService {
     private record OrderRef(
             long tenantId,
             String outTradeNo,
+            String channel,
+            long amountCent,
+            String status,
+            LocalDateTime createdAt) {}
+
+    private record RefundRef(
+            long tenantId,
+            String outTradeNo,
+            String outRefundNo,
             String channel,
             long amountCent,
             String status,

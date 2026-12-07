@@ -211,7 +211,7 @@ public class ConsoleAuthController {
     public record RegisterRequest(
             @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
             @NotBlank(message = "验证码不能为空") String smsCode,
-            @Size(min = 8, max = 64, message = "口令长度需在 8-64 位之间") String password,
+            @Pattern(regexp = "^$|^.{8,64}$", message = "口令长度需为 8-64 位，或留空") String password,
             @Size(max = 64, message = "租户名称不能超过 64 字") String tenantName) {}
 
     /**

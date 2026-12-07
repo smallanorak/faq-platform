@@ -73,6 +73,19 @@ class WeChatPaymentGatewayTest {
             exchange.getResponseBody().write(bytes);
             exchange.close();
         });
+        server.createContext("/v3/refund/domestic/refunds/", exchange -> {
+            String path = exchange.getRequestURI().getPath();
+            String lower = path.toLowerCase();
+            String response = lower.endsWith("-abnormal")
+                    ? "{\"status\":\"ABNORMAL\",\"refund_id\":\"WX-R2\"}"
+                    : lower.endsWith("-closed")
+                            ? "{\"status\":\"CLOSED\",\"refund_id\":\"WX-R3\"}"
+                            : "{\"status\":\"SUCCESS\",\"refund_id\":\"WX-R1\"}";
+            byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
         server.start();
 
         DriverManagerDataSource ds = new DriverManagerDataSource(
@@ -126,6 +139,19 @@ class WeChatPaymentGatewayTest {
         assertThat(gateway.query("P1").amountCent()).isEqualTo(1000L);
         assertThat(gateway.query("pending").state()).isEqualTo("PENDING");
         assertThat(gateway.query("closed").state()).isEqualTo("CLOSED");
+    }
+
+    @Test
+    void mapsRefundQueryStatesWithoutAutoReleasingAbnormalRefunds() {
+        assertThat(gateway.queryRefund(new PaymentGateway.RefundQueryRequest("P1", "R-OK"))
+                        .state())
+                .isEqualTo("SUCCESS");
+        assertThat(gateway.queryRefund(new PaymentGateway.RefundQueryRequest("P1", "R-CLOSED"))
+                        .state())
+                .isEqualTo("FAILED");
+        assertThat(gateway.queryRefund(new PaymentGateway.RefundQueryRequest("P1", "R-ABNORMAL"))
+                        .state())
+                .isEqualTo("UNKNOWN");
     }
 
     @Test

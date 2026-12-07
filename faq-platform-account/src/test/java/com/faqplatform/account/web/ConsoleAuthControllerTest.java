@@ -65,12 +65,14 @@ class ConsoleAuthControllerTest {
 
     private MockMvc mockMvc;
     private SmsCodeService smsCodeService;
+    private JdbcTemplate jdbc;
 
     @BeforeEach
     void setUp() {
         DriverManagerDataSource dataSource =
                 new DriverManagerDataSource("jdbc:h2:mem:console_controller;DB_CLOSE_DELAY=-1", "sa", "");
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        this.jdbc = jdbc;
         for (String ddl : new String[] {
             "DROP TABLE IF EXISTS tenant",
             "DROP TABLE IF EXISTS plan",
@@ -180,6 +182,43 @@ class ConsoleAuthControllerTest {
                 .andExpect(jsonPath("$.data.maskedPhone").value("138****8000"))
                 .andExpect(cookie().httpOnly("faq_console_session", true))
                 .andExpect(cookie().exists("faq_console_csrf"));
+    }
+
+    @Test
+    @DisplayName("注册：空串/省略口令可纯验证码注册，短口令仍拒绝")
+    void registerAllowsEmptyPasswordOnly() throws Exception {
+        String emptyCode = smsCodeService.send("13800138001", "REGISTER", "1.1.1.1");
+        MvcResult emptyRegistered = mockMvc.perform(post("/api/v1/console/auth/register")
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(
+                                Map.of("phone", "13800138001", "smsCode", emptyCode, "password", ""))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").isString())
+                .andReturn();
+        long emptyUserId = Long.parseLong(
+                com.jayway.jsonpath.JsonPath.read(emptyRegistered.getResponse().getContentAsString(), "$.data.userId"));
+        org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(
+                        "SELECT password_hash FROM user_account WHERE id = ?", String.class, emptyUserId))
+                .isNull();
+        mockMvc.perform(post("/api/v1/console/auth/login")
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("phone", "13800138001", "password", "any-password"))))
+                .andExpect(status().isUnauthorized());
+
+        String omittedCode = smsCodeService.send("13800138002", "REGISTER", "1.1.1.1");
+        mockMvc.perform(post("/api/v1/console/auth/register")
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("phone", "13800138002", "smsCode", omittedCode))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.userId").isString());
+
+        String shortCode = smsCodeService.send("13800138003", "REGISTER", "1.1.1.1");
+        mockMvc.perform(post("/api/v1/console/auth/register")
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(
+                                Map.of("phone", "13800138003", "smsCode", shortCode, "password", "short"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("PARAM400"));
     }
 
     @Test

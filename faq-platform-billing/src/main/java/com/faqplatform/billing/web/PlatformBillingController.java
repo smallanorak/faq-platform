@@ -4,6 +4,7 @@ import com.faqplatform.billing.service.BillingMeterBackfillService;
 import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentReconcileService;
 import com.faqplatform.billing.service.PaymentService;
+import com.faqplatform.billing.service.RefundService;
 import com.faqplatform.core.audit.AuditAction;
 import com.faqplatform.core.context.TenantContext;
 import com.faqplatform.core.event.FaqAuditEvent;
@@ -21,6 +22,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -32,7 +34,8 @@ import org.springframework.web.bind.annotation.RestController;
  * 操作人从过滤器写入的 appId 位取（平台令牌名）。</p>
  *
  * <p>授信与消费上限不能只躺在表里：运营需要按合同调整，也要能在欠费或风控时暂停生成。
- * 所有账户写操作都记 {@code PLATFORM_BILLING_UPDATE} 审计。</p>
+ * 账户治理写操作记 {@code PLATFORM_BILLING_UPDATE}；退款创建/重试/人工复核记
+ * {@code REFUND_CREATE}、{@code REFUND_RETRY}、{@code REFUND_MANUAL_REVIEW}。</p>
  */
 @Tag(name = "platform-计费治理", description = "平台端订单核销与计费账户治理")
 @SecurityRequirement(name = "platform-token")
@@ -41,6 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformBillingController {
 
     private final PaymentService paymentService;
+    private final RefundService refundService;
     private final BillingService billingService;
     private final BillingMeterBackfillService backfillService;
     private final PaymentReconcileService reconcileService;
@@ -48,11 +52,13 @@ public class PlatformBillingController {
 
     public PlatformBillingController(
             PaymentService paymentService,
+            RefundService refundService,
             BillingService billingService,
             BillingMeterBackfillService backfillService,
             PaymentReconcileService reconcileService,
             ApplicationEventPublisher eventPublisher) {
         this.paymentService = paymentService;
+        this.refundService = refundService;
         this.billingService = billingService;
         this.backfillService = backfillService;
         this.reconcileService = reconcileService;
@@ -65,18 +71,20 @@ public class PlatformBillingController {
         return ApiResponse.ok(paymentService.confirmManual(outTradeNo, operator()));
     }
 
-    @Operation(summary = "平台退款", description = "充值/账单订单原路退款；订阅退款走线下。渠道成功后回退本地账单或余额")
+    @Operation(summary = "平台退款", description = "充值/账单订单原路退款；支持 Idempotency-Key；渠道成功后回退本地账单或余额")
     @PostMapping("/orders/{outTradeNo}/refund")
     public ApiResponse<PaymentService.RefundView> refund(
-            @PathVariable String outTradeNo, @RequestBody RefundRequest request) {
-        PaymentService.RefundView view =
-                paymentService.refundByPlatform(outTradeNo, request.amountCent(), request.reason(), operator());
+            @PathVariable String outTradeNo,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
+            @RequestBody RefundRequest request) {
+        PaymentService.RefundView view = refundService.refundByPlatform(
+                outTradeNo, request.amountCent(), request.reason(), operator(), idempotencyKey);
         eventPublisher.publishEvent(new FaqAuditEvent(
                 null,
-                AuditAction.PLATFORM_BILLING_UPDATE.name(),
+                AuditAction.REFUND_CREATE.name(),
                 "payment-refund:" + outTradeNo,
-                "amountCent=" + request.amountCent() + ",refundNo=" + view.outRefundNo() + ",reason="
-                        + request.reason(),
+                "amountCent=" + request.amountCent() + ",refundNo=" + view.outRefundNo() + ",status=" + view.status()
+                        + ",reason=" + request.reason(),
                 operator()));
         return ApiResponse.ok(view);
     }
@@ -84,7 +92,46 @@ public class PlatformBillingController {
     @Operation(summary = "订单退款记录", description = "按平台订单号查看历次退款")
     @GetMapping("/orders/{outTradeNo}/refunds")
     public ApiResponse<java.util.List<PaymentService.RefundView>> refunds(@PathVariable String outTradeNo) {
-        return ApiResponse.ok(paymentService.refundsByPlatform(outTradeNo));
+        return ApiResponse.ok(refundService.refundsByPlatform(outTradeNo));
+    }
+
+    @Operation(summary = "查询退款单", description = "按平台退款单号查看状态、渠道退款号、重试次数与错误信息")
+    @GetMapping("/refunds/{outRefundNo}")
+    public ApiResponse<PaymentService.RefundView> refund(@PathVariable String outRefundNo) {
+        return ApiResponse.ok(refundService.find(outRefundNo));
+    }
+
+    @Operation(summary = "按状态查询退款单", description = "默认 MANUAL_REVIEW，用于运营处理异常退款")
+    @GetMapping("/refunds")
+    public ApiResponse<java.util.List<PaymentService.RefundView>> refundsByStatus(
+            @RequestParam(defaultValue = "MANUAL_REVIEW") String status,
+            @RequestParam(defaultValue = "100") int limit) {
+        return ApiResponse.ok(refundService.refundsByStatus(status, limit));
+    }
+
+    @Operation(summary = "重试退款", description = "CHANNEL_SUCCESS 只补本地；其他状态先查渠道，不盲目重复退款")
+    @PostMapping("/refunds/{outRefundNo}/retry")
+    public ApiResponse<PaymentService.RefundView> retryRefund(@PathVariable String outRefundNo) {
+        return ApiResponse.ok(refundService.retry(outRefundNo, operator()));
+    }
+
+    @Operation(summary = "人工确认退款失败", description = "仅 MANUAL_REVIEW；需第二名操作人复核，确认渠道未退款后释放预留")
+    @PostMapping("/refunds/{outRefundNo}/resolve")
+    public ApiResponse<PaymentService.RefundView> resolveRefund(
+            @PathVariable String outRefundNo,
+            @RequestHeader(value = "X-Second-Operator", required = false) String secondOperator,
+            @RequestBody ResolveRefundRequest request) {
+        if (secondOperator == null || secondOperator.isBlank() || secondOperator.equals(operator())) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "人工处理退款需要第二名操作人复核");
+        }
+        PaymentService.RefundView view = refundService.resolveManual(outRefundNo, operator(), request.note());
+        eventPublisher.publishEvent(new FaqAuditEvent(
+                null,
+                AuditAction.REFUND_MANUAL_REVIEW.name(),
+                "payment-refund-resolve:" + outRefundNo,
+                "status=" + view.status() + ",secondOperator=" + secondOperator + ",note=" + request.note(),
+                operator()));
+        return ApiResponse.ok(view);
     }
 
     @Operation(summary = "渠道对账", description = "按日期区间逐笔查渠道，差异写入 payment_reconcile_diff；不自动补账")
@@ -182,6 +229,8 @@ public class PlatformBillingController {
     public record AccountUpdateRequest(long creditLimitCent, long spendCapCent, String status) {}
 
     public record RefundRequest(long amountCent, String reason) {}
+
+    public record ResolveRefundRequest(String note) {}
 
     public record ResolveDiffRequest(String status, String note) {}
 }

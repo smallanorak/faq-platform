@@ -33,6 +33,9 @@ class PaymentReconcileServiceTest {
                 + "status VARCHAR(16) DEFAULT 'OPEN', resolved_by VARCHAR(64), resolved_note VARCHAR(255), "
                 + "resolved_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE (biz_date, out_trade_no, diff_type))");
+        jdbc.execute("CREATE TABLE payment_refund (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
+                + "out_trade_no VARCHAR(64), out_refund_no VARCHAR(64), channel VARCHAR(16), amount_cent BIGINT, "
+                + "status VARCHAR(24), created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         PaymentGateway gateway = new PaymentGateway() {
             @Override
             public String channel() {
@@ -82,5 +85,20 @@ class PaymentReconcileServiceTest {
         long id = service.diffs("OPEN", 10).get(0).id();
         service.resolve(id, "RESOLVED", "ops", "已核对");
         assertThat(service.diffs("OPEN", 10)).hasSize(2);
+    }
+
+    @Test
+    void recordsRefundThatChannelSucceededButLocalDidNotApply() {
+        jdbc.update("INSERT INTO payment_refund (tenant_id, out_trade_no, out_refund_no, channel, amount_cent, status) "
+                + "VALUES (1, 'P-1', 'R-1', 'WECHAT', 400, 'CHANNEL_SUCCESS')");
+
+        PaymentReconcileService.ReconcileSummary summary = service.reconcile(LocalDate.now(), LocalDate.now(), 100);
+
+        assertThat(summary.created()).isEqualTo(1);
+        assertThat(service.diffs("OPEN", 10)).singleElement().satisfies(diff -> {
+            assertThat(diff.diffType()).isEqualTo("REFUND_LOCAL_PENDING");
+            assertThat(diff.outTradeNo()).isEqualTo("R-1");
+            assertThat(diff.expectedCent()).isEqualTo(400L);
+        });
     }
 }

@@ -9,6 +9,7 @@ import com.faqplatform.billing.schedule.BillingAutoRenewJob;
 import com.faqplatform.billing.schedule.BillingDunningJob;
 import com.faqplatform.billing.schedule.PaymentMaintenanceJob;
 import com.faqplatform.billing.schedule.PaymentReconcileJob;
+import com.faqplatform.billing.schedule.RefundRetryJob;
 import com.faqplatform.billing.schedule.SubscriptionExpiryJob;
 import com.faqplatform.billing.schedule.TrialExpiryJob;
 import com.faqplatform.billing.service.BillingMeterBackfillService;
@@ -20,15 +21,20 @@ import com.faqplatform.billing.service.PaymentChannelConfigService;
 import com.faqplatform.billing.service.PaymentReconcileService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.billing.service.PlanAdminService;
+import com.faqplatform.billing.service.RefundService;
+import com.faqplatform.billing.service.RefundTxService;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.PaymentGateway;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -140,12 +146,31 @@ public class BillingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    public RefundTxService refundTxService(JdbcTemplate jdbcTemplate, BillingService billingService) {
+        return new RefundTxService(jdbcTemplate, billingService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    public RefundService refundService(
+            RefundTxService refundTxService,
+            List<PaymentGateway> gateways,
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<MeterRegistry> meterRegistry,
+            ApplicationEventPublisher eventPublisher) {
+        return new RefundService(
+                refundTxService, gateways, jdbcTemplate, meterRegistry.getIfAvailable(), eventPublisher);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     public PaymentService paymentService(
             JdbcTemplate jdbcTemplate,
             BillingService billingService,
             BillingProperties properties,
-            List<PaymentGateway> gateways) {
-        return new PaymentService(jdbcTemplate, billingService, properties, gateways);
+            List<PaymentGateway> gateways,
+            RefundService refundService) {
+        return new PaymentService(jdbcTemplate, billingService, properties, gateways, refundService);
     }
 
     @Bean
@@ -207,6 +232,13 @@ public class BillingAutoConfiguration {
     @ConditionalOnProperty(prefix = "faq.billing", name = "payment-job-enabled", matchIfMissing = true)
     public PaymentReconcileJob paymentReconcileJob(PaymentReconcileService reconcileService) {
         return new PaymentReconcileJob(reconcileService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnProperty(prefix = "faq.billing", name = "refund-retry-enabled", matchIfMissing = true)
+    public RefundRetryJob refundRetryJob(RefundService refundService) {
+        return new RefundRetryJob(refundService);
     }
 
     @Bean

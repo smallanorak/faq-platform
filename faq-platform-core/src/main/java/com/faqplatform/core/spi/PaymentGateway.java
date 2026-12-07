@@ -45,6 +45,15 @@ public interface PaymentGateway {
     }
 
     /**
+     * 查询退款结果，用于渠道调用超时或本地状态未知时的补偿。
+     *
+     * <p>默认返回 UNKNOWN，人工与沙箱通道不需要实现；真实通道必须按退款单号查询。</p>
+     */
+    default RefundQueryResult queryRefund(RefundQueryRequest request) {
+        return new RefundQueryResult("UNKNOWN", null, "该支付通道不支持退款查询");
+    }
+
+    /**
      * 回调验签与解析。
      *
      * @return 验签失败返回 {@code verified=false}；成功时给出订单号、渠道单号与实付金额
@@ -85,6 +94,24 @@ public interface PaymentGateway {
      * @param message          渠道返回说明，失败时写错误原因
      */
     record RefundResult(boolean success, String channelRefundNo, String message) {}
+
+    /** @param outTradeNo 平台订单号；@param outRefundNo 平台退款单号 */
+    record RefundQueryRequest(String outTradeNo, String outRefundNo) {}
+
+    /**
+     * @param state SUCCESS/PENDING/FAILED/UNKNOWN；SUCCESS 表示渠道已退款成功，
+     *              FAILED 表示渠道明确拒绝或关闭，UNKNOWN 表示暂不可判定
+     */
+    record RefundQueryResult(String state, String channelRefundNo, String message) {
+
+        public boolean success() {
+            return "SUCCESS".equals(state);
+        }
+
+        public boolean failed() {
+            return "FAILED".equals(state);
+        }
+    }
 
     /**
      * @param verified 验签是否通过

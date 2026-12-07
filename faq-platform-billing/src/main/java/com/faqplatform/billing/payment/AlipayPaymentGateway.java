@@ -181,6 +181,46 @@ public class AlipayPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public RefundQueryResult queryRefund(RefundQueryRequest request) {
+        PaymentChannelConfigService.ChannelConfig cfg = require();
+        Map<String, String> params = common(cfg, "alipay.trade.fastpay.refund.query");
+        Map<String, Object> biz = new LinkedHashMap<>();
+        biz.put("out_trade_no", request.outTradeNo());
+        biz.put("out_request_no", request.outRefundNo());
+        params.put("biz_content", write(biz));
+        PrivateKey key = ChannelCrypto.readPrivateKey(cfg.privateKeyPath());
+        params.put("sign", ChannelCrypto.sign(content(params), key));
+        try {
+            HttpRequest httpRequest = HttpRequest.newBuilder(URI.create(gateway(cfg)))
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                    .POST(HttpRequest.BodyPublishers.ofString(form(params), StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response =
+                    http.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            JsonNode node = mapper.readTree(response.body()).path("alipay_trade_fastpay_refund_query_response");
+            if (!"10000".equals(node.path("code").asText())) {
+                return new RefundQueryResult(
+                        "UNKNOWN", null, node.path("sub_msg").asText("退款查询失败"));
+            }
+            String status = node.path("refund_status").asText("UNKNOWN");
+            if ("REFUND_SUCCESS".equals(status)) {
+                return new RefundQueryResult("SUCCESS", null, status);
+            }
+            if ("REFUND_PROCESSING".equals(status)) {
+                return new RefundQueryResult("PENDING", null, status);
+            }
+            if ("REFUND_FAIL".equals(status) || "REFUND_CLOSED".equals(status)) {
+                return new RefundQueryResult("FAILED", null, "支付宝退款状态：" + status);
+            }
+            return new RefundQueryResult("UNKNOWN", null, "支付宝退款状态：" + status);
+        } catch (Exception ex) {
+            log.warn("查询支付宝退款 {} 失败：{}", request.outRefundNo(), ex.getMessage());
+            return new RefundQueryResult("UNKNOWN", null, ex.getMessage());
+        }
+    }
+
+    @Override
     public NotifyResult verifyNotify(Map<String, String> headers, String body) {
         Optional<PaymentChannelConfigService.ChannelConfig> found = config();
         if (found.isEmpty()) {

@@ -124,7 +124,14 @@ async function submitLogin() {
 async function submitRegister() {
   loading.value = true
   try {
-    await store.register(register)
+    const password = register.password.trim()
+    const tenantName = register.tenantName.trim()
+    await store.register({
+      phone: register.phone,
+      smsCode: register.smsCode,
+      ...(password ? { password } : {}),
+      ...(tenantName ? { tenantName } : {})
+    })
     ElMessage.success('注册成功，已开通 14 天试用')
     await router.push('/onboarding')
   } finally {

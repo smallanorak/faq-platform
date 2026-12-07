@@ -68,12 +68,19 @@ public class PaymentService {
 
     private final List<PaymentGateway> availableGateways;
 
+    private final RefundService refundService;
+
     public PaymentService(
-            JdbcTemplate jdbc, BillingService billing, BillingProperties properties, List<PaymentGateway> gateways) {
+            JdbcTemplate jdbc,
+            BillingService billing,
+            BillingProperties properties,
+            List<PaymentGateway> gateways,
+            RefundService refundService) {
         this.jdbc = jdbc;
         this.billing = billing;
         this.properties = properties;
         this.availableGateways = gateways;
+        this.refundService = refundService;
         this.gateways = new LinkedHashMap<>();
         gateways.forEach(g -> this.gateways.put(g.channel(), g));
     }
@@ -432,151 +439,25 @@ public class PaymentService {
     }
 
     /**
-     * 平台退款：先校验可退金额与余额/账单状态，再调渠道，最后回退本地账。
+     * 平台退款入口：预约、调用渠道与本地回退由 {@link RefundService} 统一编排。
      *
-     * <p>订阅订单退款涉及套餐周期，交由运营线下处理；充值、账单在线支付支持原路退款。
-     * 渠道退款成功但本地回退失败时，退款单置 FAILED 并保留错误信息，由人工对账处理，避免把已退的钱再退一次。</p>
+     * <p>保留此方法是为了兼容既有调用方；新代码应直接使用 {@link RefundService}，
+     * 以便传入 {@code Idempotency-Key}。</p>
      */
     public RefundView refund(long tenantId, String outTradeNo, long amountCent, String reason, String operator) {
-        OrderRow order = requireOrder(tenantId, outTradeNo);
-        if (!"PAID".equals(order.status()) && !"PARTIAL_REFUND".equals(order.status())) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "订单状态为 " + order.status() + "，不能退款");
-        }
-        if ("SUBSCRIBE".equals(order.scene())) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "订阅退款需运营线下处理");
-        }
-        long refundable = order.amountCent() - order.refundCent();
-        if (amountCent <= 0 || amountCent > refundable) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "退款金额需在 1 到 " + refundable + " 分之间");
-        }
-        if ("RECHARGE".equals(order.scene()) && billing.balance(tenantId) < amountCent) {
-            throw new BizException(
-                    ErrorCode.BIL_BALANCE_INSUFFICIENT,
-                    "余额不足，无法退款：需 " + amountCent + " 分，当前 " + billing.balance(tenantId) + " 分");
-        }
-        if ("BILL".equals(order.scene())) {
-            Long paid = jdbc.queryForObject(
-                    "SELECT paid_cent FROM bill WHERE id = ? AND tenant_id = ?", Long.class, order.billId(), tenantId);
-            if (paid == null || paid < amountCent) {
-                throw new BizException(ErrorCode.PARAM_INVALID, "账单已退金额超过当前已付，不能退款");
-            }
-        }
-        String outRefundNo = newOutRefundNo();
-        jdbc.update(
-                "INSERT INTO payment_refund (tenant_id, out_trade_no, out_refund_no, channel, amount_cent, total_cent, "
-                        + "reason, status, operator) VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",
-                tenantId,
-                outTradeNo,
-                outRefundNo,
-                order.channel(),
-                amountCent,
-                order.amountCent(),
-                reason,
-                operator);
-        PaymentGateway gateway = gateways.get(order.channel());
-        if (gateway == null) {
-            failRefund(outRefundNo, "支付通道不存在");
-            throw new BizException(ErrorCode.PARAM_INVALID, "支付通道不存在，不能退款");
-        }
-        PaymentGateway.RefundResult result;
-        try {
-            result = gateway.refund(
-                    new PaymentGateway.RefundRequest(outTradeNo, outRefundNo, amountCent, order.amountCent(), reason));
-        } catch (RuntimeException ex) {
-            failRefund(outRefundNo, ex.getMessage());
-            throw ex;
-        }
-        if (!result.success()) {
-            failRefund(outRefundNo, result.message());
-            throw new BizException(ErrorCode.PARAM_INVALID, "渠道退款失败：" + result.message());
-        }
-        try {
-            if ("BILL".equals(order.scene())) {
-                long reversed = billing.reverseBillPayment(tenantId, order.billId(), amountCent);
-                if (reversed < amountCent) {
-                    billing.credit(
-                            tenantId,
-                            amountCent - reversed,
-                            "refund-over:" + outRefundNo,
-                            "ORDER",
-                            outTradeNo,
-                            "账单可退金额不足，差额退回余额");
-                }
-            } else {
-                billing.refundBalance(tenantId, amountCent, "refund:" + outRefundNo, outTradeNo, reason);
-            }
-            long refunded = order.refundCent() + amountCent;
-            jdbc.update(
-                    "UPDATE payment_order SET refund_cent = ?, status = ?, refunded_at = CURRENT_TIMESTAMP "
-                            + "WHERE out_trade_no = ? AND tenant_id = ?",
-                    refunded,
-                    refunded >= order.amountCent() ? "REFUNDED" : "PARTIAL_REFUND",
-                    outTradeNo,
-                    tenantId);
-            jdbc.update(
-                    "UPDATE payment_refund SET status = 'SUCCESS', channel_refund_no = ? WHERE out_refund_no = ?",
-                    result.channelRefundNo(),
-                    outRefundNo);
-        } catch (RuntimeException ex) {
-            failRefund(outRefundNo, "渠道已退款，本地回退失败：" + ex.getMessage());
-            log.error("退款 {} 渠道已受理但本地回退失败，需人工对账：{}", outRefundNo, ex.getMessage());
-            throw ex;
-        }
-        log.info("订单 {} 退款 {} 分完成，退款单 {}", outTradeNo, amountCent, outRefundNo);
-        return new RefundView(
-                outRefundNo,
-                outTradeNo,
-                order.channel(),
-                amountCent,
-                order.amountCent(),
-                "SUCCESS",
-                result.channelRefundNo());
-    }
-
-    private void failRefund(String outRefundNo, String message) {
-        jdbc.update(
-                "UPDATE payment_refund SET status = 'FAILED', error_msg = ? WHERE out_refund_no = ?",
-                message != null && message.length() > 250 ? message.substring(0, 250) : message,
-                outRefundNo);
+        return refundService.refund(tenantId, outTradeNo, amountCent, reason, operator, null);
     }
 
     public List<RefundView> refunds(long tenantId, String outTradeNo) {
-        return jdbc.query(
-                "SELECT out_refund_no, out_trade_no, channel, amount_cent, total_cent, status, channel_refund_no "
-                        + "FROM payment_refund WHERE tenant_id = ? AND out_trade_no = ? ORDER BY id DESC",
-                (rs, i) -> new RefundView(
-                        rs.getString("out_refund_no"),
-                        rs.getString("out_trade_no"),
-                        rs.getString("channel"),
-                        rs.getLong("amount_cent"),
-                        rs.getLong("total_cent"),
-                        rs.getString("status"),
-                        rs.getString("channel_refund_no")),
-                tenantId,
-                outTradeNo);
+        return refundService.refunds(tenantId, outTradeNo);
     }
 
     public RefundView refundByPlatform(String outTradeNo, long amountCent, String reason, String operator) {
-        OrderRow order =
-                jdbc.query("SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo).stream()
-                        .findFirst()
-                        .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
-        return refund(order.tenantId(), outTradeNo, amountCent, reason, operator);
+        return refundService.refundByPlatform(outTradeNo, amountCent, reason, operator, null);
     }
 
     public List<RefundView> refundsByPlatform(String outTradeNo) {
-        return jdbc.query(
-                "SELECT out_refund_no, out_trade_no, channel, amount_cent, total_cent, status, channel_refund_no "
-                        + "FROM payment_refund WHERE out_trade_no = ? ORDER BY id DESC",
-                (rs, i) -> new RefundView(
-                        rs.getString("out_refund_no"),
-                        rs.getString("out_trade_no"),
-                        rs.getString("channel"),
-                        rs.getLong("amount_cent"),
-                        rs.getLong("total_cent"),
-                        rs.getString("status"),
-                        rs.getString("channel_refund_no")),
-                outTradeNo);
+        return refundService.refundsByPlatform(outTradeNo);
     }
 
     /**
@@ -709,10 +590,6 @@ public class PaymentService {
         return "P" + LocalDateTime.now().format(TS) + String.format("%04d", RANDOM.nextInt(10000));
     }
 
-    private static String newOutRefundNo() {
-        return "R" + LocalDateTime.now().format(TS) + String.format("%04d", RANDOM.nextInt(10000));
-    }
-
     private record OrderRow(
             long id,
             long tenantId,
@@ -757,7 +634,20 @@ public class PaymentService {
             long amountCent,
             long totalCent,
             String status,
-            String channelRefundNo) {}
+            String channelRefundNo,
+            String errorMsg,
+            int attempts,
+            Instant nextRetryAt,
+            boolean localDone) {
+
+        /** 自动补偿可继续处理的状态；MANUAL_REVIEW/FAILED/SUCCESS 不再自动重试。 */
+        public boolean retryable() {
+            return "PENDING".equals(status)
+                    || "CHANNEL_PROCESSING".equals(status)
+                    || "UNKNOWN".equals(status)
+                    || "CHANNEL_SUCCESS".equals(status);
+        }
+    }
 
     /**
      * @param rechargeMissingLedger 已付充值单缺余额流水

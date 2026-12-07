@@ -28,6 +28,9 @@ class ErrorCodeStatusTest {
         assertEquals(HttpStatus.CONFLICT, ErrorCodeStatus.of(ErrorCode.FAQ_CONFLICT));
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, ErrorCodeStatus.of(ErrorCode.PLUGIN_UNAVAILABLE));
         assertEquals(HttpStatus.BAD_REQUEST, ErrorCodeStatus.of(ErrorCode.IMPORT_FAILED));
+        assertEquals(HttpStatus.CONFLICT, ErrorCodeStatus.of(ErrorCode.BIL_REFUND_CONFLICT));
+        assertEquals(HttpStatus.CONFLICT, ErrorCodeStatus.of(ErrorCode.BIL_REFUND_IDEMPOTENCY_CONFLICT));
+        assertEquals(HttpStatus.BAD_REQUEST, ErrorCodeStatus.of(ErrorCode.BIL_REFUND_CHANNEL_FAILED));
     }
 
     @Test
