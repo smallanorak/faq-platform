@@ -837,7 +837,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（当前 434 个用例，其中 5 个 Testcontainers 集成用例在无 Docker 环境自动跳过）。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`，自动构建 jar 与 quickstart 包并发布 Release。
+`.github/workflows/build.yml`：推送到 `main`、`develop` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（当前 672 个用例，其中 6 个 Testcontainers 集成用例在无 Docker 环境自动跳过），并执行前端 `typecheck + lint + Vitest + build + Playwright` 与 K8s preflight。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`：先校验 tag 提交在 `main` 上、tag 版本与 `pom.xml` 一致，再执行 `mvn verify` 和格式门禁，最后构建 jar 与 quickstart 包并发布 Release，不再用 `-DskipTests` 跳过测试。
 
 **覆盖率（JaCoCo 0.8.12）**：`mvn verify` 在每个模块产出 `target/site/jacoco`，并由 server 模块合成 `target/site/jacoco-aggregate`。以聚合报告为准：server 的集成测试会调用 faq / openapi / tenant 的类，只看单模块报告会把它们计为未覆盖。
 

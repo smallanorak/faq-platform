@@ -1,7 +1,7 @@
 name: release
 
 # 打 tag（v*）后自动出发布物：jar + quickstart 包 + CHANGELOG 对应段落作为发布说明。
-# 测试与镜像构建已由 push 到 main 的 build.yml 完成，这里只做打包与发布，避免重复跑全量测试。
+# 发布物只允许来自 main：tag 可能绕过 PR 直接打，所以这里重新跑全量验证并校验祖先关系。
 on:
   push:
     tags:
@@ -16,6 +16,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # merge-base 需要 tag 到 main 的完整历史
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -24,12 +27,34 @@ jobs:
           java-version: '17'
           cache: maven
 
-      # 格式门禁最便宜，放在打包前兜底，防止绕过 develop/main 的 CI 直接打 tag。
+      - name: Ensure tag commit is on main
+        run: |
+          set -eu
+          git fetch origin main:refs/remotes/origin/main
+          TAG_COMMIT="$(git rev-parse "${GITHUB_REF}^{commit}")"
+          if ! git merge-base --is-ancestor "$TAG_COMMIT" origin/main; then
+            echo "::error::tag ${GITHUB_REF_NAME} 指向的提交不在 main 上，拒绝发布"
+            exit 1
+          fi
+
+      - name: Ensure tag matches project version
+        run: |
+          set -eu
+          VERSION="${GITHUB_REF_NAME#v}"
+          POM_VERSION="$(mvn -B -ntp -q -DforceStdout -Dexpression=project.version help:evaluate)"
+          if [ "$VERSION" != "$POM_VERSION" ]; then
+            echo "::error::tag 版本 ${VERSION} 与 pom.xml 版本 ${POM_VERSION} 不一致"
+            exit 1
+          fi
+
+      # 格式门禁最便宜，放在全量测试前快速失败。
       - name: Check formatting
         run: mvn -B -ntp -Pqa spotless:check
 
-      - name: Build server jar
-        run: mvn -B -ntp -pl faq-platform-server -am package -DskipTests
+      # 发布前跑完整 verify（含单测/集成测试），不再用 -DskipTests 出包。
+      # verify 已完成 package，后续直接使用 faq-platform-server/target/faq-platform-server.jar。
+      - name: Verify and package
+        run: mvn -B -ntp verify
 
       - name: Assemble quickstart package
         run: |
