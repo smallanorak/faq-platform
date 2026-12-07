@@ -1,4 +1,4 @@
-# 非敏感配置。数据库/Redis 的地址按实际集群改；字符集与时区与 docker-compose 保持一致。
+# 非敏感配置。数据库/Redis 地址按实际集群修改。
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -8,22 +8,21 @@ data:
   FAQ_DB_URL: "jdbc:mysql://mysql.faq-platform.svc.cluster.local:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false"
   FAQ_DB_USER: "faq"
   FAQ_REDIS_HOST: "redis.faq-platform.svc.cluster.local"
-  # 单副本用 memory；扩到多副本必须改 redis，否则 nonce/限流各算各的
   FAQ_OPENAPI_STORE: "memory"
   FAQ_CLUSTER_ENABLED: "false"
   FAQ_ADMIN_UI_ENABLED: "true"
+  FAQ_CONSOLE_LOGIN_RATE_LIMIT_STORE: "memory"
+  FAQ_MANAGEMENT_PORT: "8081"
+  FAQ_MANAGEMENT_ADDRESS: "0.0.0.0"
   FAQ_REDIS_HEALTH: "false"
-  # 召回旋钮：私有化现场按语料调整，改完滚动重启即可
   FAQ_PIPELINE_TOP_K: "5"
   FAQ_PIPELINE_THRESHOLD: "0.55"
   FAQ_PIPELINE_RECALL_FACTOR: "3"
   FAQ_PIPELINE_TIMEOUT_MS: "3000"
   FAQ_PIPELINE_MAX_QUESTION: "500"
   FAQ_MEMORY_MIN_SCORE: "0.2"
-  # 敏感词：词表放挂载文件里才能热加载；不填则用镜像内联词表
   FAQ_SENSITIVE_ENABLED: "true"
   FAQ_SENSITIVE_WORDS_FILE: ""
-  # 签名时间戳容差与防重放窗口（后者必须 >= 前者）
   FAQ_OPENAPI_TIMESTAMP_TOLERANCE: "300"
   FAQ_OPENAPI_NONCE_TTL: "5m"
   FAQ_STAT_TODAY_INTERVAL: "PT5M"

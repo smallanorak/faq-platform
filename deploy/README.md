@@ -66,14 +66,13 @@ lite 对外 8080；cluster 对外也是 8080（Nginx 80），两个 app 实例�
 ### 6 · Kubernetes
 
 ```bash
-kubectl apply -f deploy/k8s/namespace.yaml
-kubectl apply -f deploy/k8s/configmap.yaml
-kubectl apply -f deploy/k8s/deployment.yaml    # 内含 Service
+# 按 Kustomize 分层部署；prod 前先改 FAQ_TRUSTED_PROXIES 与 NetworkPolicy 节点网段
+kubectl apply -k deploy/k8s/overlays/dev
 kubectl -n faq-platform rollout status deploy/faq-platform
 kubectl -n faq-platform port-forward svc/faq-platform 8080:80
 ```
 
-固定 `replicas: 1`，没有 Helm / Kustomize / Ingress / HPA。详细说明与 Prometheus 抓取配置见 [k8s/README.md](k8s/README.md)。
+`base/` 单副本、`overlays/dev` 开发配置、`overlays/prod` 2 副本 + HPA/PDB/NetworkPolicy。详细说明、Secret 清单与 Prometheus 抓取配置见 [k8s/README.md](k8s/README.md)。
 
 ## 裸机 + systemd（Linux 生产）
 
@@ -108,19 +107,21 @@ journalctl -u faq-platform -f
 
 ## 生产 checklist
 
-1. 三个默认值必须换掉：`FAQ_ADMIN_TOKEN`、`FAQ_PLATFORM_TOKEN`、`FAQ_DEMO_APP_SECRET`。开了 `prod` 还留着它们，启动会被 `DefaultSecretGuard` 直接拒绝（这是故意的，不是 bug）。
+1. 默认值必须换掉：`FAQ_ADMIN_TOKEN`、`FAQ_PLATFORM_TOKEN`、`FAQ_DEMO_APP_SECRET`、`FAQ_CONSOLE_PHONE_PEPPER`、`FAQ_CONSOLE_SECRET_KEY`；开了 `prod` 还留着弱值，启动会被 `SecurityBaselineCheck` 直接拒绝（这是故意的，不是 bug）。
 2. 生成主密钥 `openssl rand -hex 32` 填给 `FAQ_APP_SECRET_KEY`，之后才能从平台端签发/轮换接入凭据。
 3. 按需关暴露面：`SPRINGDOC_API_DOCS_ENABLED=false`（接口文档）、`FAQ_ADMIN_UI_ENABLED=false`（管理台静态页）。管理台只是页面，关了接口仍可用。
 4. 升级前跑一次 `scripts/backup.ps1`（Windows）或 `mysqldump --single-transaction`：Flyway 只向前，没有自动回滚。
-5. 探活接 `/actuator/health`，指标接 `/actuator/prometheus`，告警看 `faq_webhook_delivery{status="PENDING"}` 与 `faq_qa_requests_total{source="REJECTED"}`。
-6. MySQL 建议 8.0 / 8.4 LTS。已在 MySQL 26.10 上验证，Flyway 10.10 会打印「版本比支持的新」警告，迁移本身正常。
+5. 探活接 `127.0.0.1:8081/actuator/health`，指标接 `127.0.0.1:8081/actuator/prometheus`；管理端口默认只监听本机，K8s 内由 NetworkPolicy 限制。告警看 `faq_webhook_delivery{status="PENDING"}` 与 `faq_qa_requests_total{source="REJECTED"}`。
+6. `prod` 已强制 Redis（OpenAPI nonce + 登录限流），单机也必须装；多实例另需 `FAQ_CLUSTER_ENABLED=true` 与不同 `FAQ_INSTANCE_ID`。前置网关时配 `FAQ_TRUSTED_PROXIES`，否则登录/短信限流只看直连 IP。
+7. 生产短信必须设 `FAQ_CONSOLE_SMS_MOCK_ENABLED=false` 并提供 `FAQ_CONSOLE_SMS_URL`；关闭 mock 但 URL 为空会启动失败。
+8. MySQL 建议 8.0 / 8.4 LTS。已在 MySQL 26.10 上验证，Flyway 10.10 会打印「版本比支持的新」警告，迁移本身正常。
 
 ## 常见问题
 
 | 现象 | 原因 | 处理 |
 | --- | --- | --- |
 | `package` 在 server 模块失败，提示看帮助文档 | jar 被运行中的进程占用（Windows） | 先停服务再打包 |
-| 启动即失败：`检测到已知默认凭据` | 开了 `prod` 但没覆盖默认令牌 | 设 `FAQ_ADMIN_TOKEN` / `FAQ_PLATFORM_TOKEN` / `FAQ_DEMO_APP_SECRET` |
+| 启动即失败：`检测到默认凭据或不安全开关` | 开了 `prod` 但没覆盖默认令牌/密钥或没关 mock | 看日志列出的配置键，补 `FAQ_ADMIN_TOKEN` / `FAQ_PLATFORM_TOKEN` / `FAQ_DEMO_APP_SECRET` / `FAQ_CONSOLE_PHONE_PEPPER` / `FAQ_CONSOLE_SECRET_KEY`，并关 mock、开 Redis |
 | 换机器后统计口径偏了 8 小时 | 宿主机时区不是 Asia/Shanghai | 容器已固定 `TZ`；裸机部署在 systemd 里加 `Environment=TZ=Asia/Shanghai` |
 | 多副本下同一签名能重放两次 | `store=memory` 是进程内的 | `FAQ_OPENAPI_STORE=redis` |
 | 改完 FAQ 另一台实例还返回旧内容 | 没开索引失效广播 | `FAQ_CLUSTER_ENABLED=true` + 每实例不同 `FAQ_INSTANCE_ID` |

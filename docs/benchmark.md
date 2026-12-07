@@ -22,7 +22,7 @@
 
 **为什么下限是 2C 而不是 4C**：千级 FAQ 时，瓶颈根本不在召回（4 条数据下 P99 25 ms，固定开销占大头）。2 核足够扛住签名验算、限流计数与调用日志落库，多出来的核只会用来跑 GC。
 
-**K8s 下的对应关系**：`deploy/k8s/deployment.yaml` 给单 pod 的 `limits` 是 1 核 / 1 Gi、堆按 `MaxRAMPercentage=75` 自适应，比上面 2C4G 更保守：K8s 场景靠多 pod 横向扩展，单 pod 承载千级数据与 70–80 QPS，数据库由外部托管。
+**K8s 下的对应关系**：`deploy/k8s/base/deployment.yaml` 给单 pod 的 `limits` 是 1 核 / 1 Gi、堆按 `MaxRAMPercentage=75` 自适应，比上面 2C4G 更保守：K8s 场景靠多 pod 横向扩展，单 pod 承载千级数据与 70–80 QPS，数据库由外部托管。
 
 ## 二、成本上，什么时候必须拆机器
 
@@ -145,7 +145,7 @@ java -cp out Bench \
   --threads 8 --seconds 20 --question "如何重置密码"
 
 # 3. 堆占用另取
-curl -s http://127.0.0.1:8080/actuator/metrics/jvm.memory.used
+curl -s http://127.0.0.1:8081/actuator/metrics/jvm.memory.used
 ```
 
 压测前需将租户 `max_qps` 调高（默认 20），否则测到的只是限流器上限：未调整时全部请求返回 429，得到的是 20 QPS 的假结果。

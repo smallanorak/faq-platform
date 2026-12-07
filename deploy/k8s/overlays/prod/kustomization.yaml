@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: faq-platform
+resources:
+  - ../../base
+  - hpa.yaml
+  - pdb.yaml
+  - networkpolicy.yaml
+images:
+  - name: faq-platform
+    newTag: 0.5.0
+patches:
+  - path: configmap-patch.yaml
+  - path: deployment-patch.yaml

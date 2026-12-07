@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: faq-platform
+  namespace: faq-platform
+  labels:
+    app.kubernetes.io/name: faq-platform
+spec:
+  selector:
+    app.kubernetes.io/name: faq-platform
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

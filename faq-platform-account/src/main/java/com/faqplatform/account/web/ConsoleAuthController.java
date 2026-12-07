@@ -2,7 +2,7 @@ package com.faqplatform.account.web;
 
 import com.faqplatform.account.config.ConsoleProperties;
 import com.faqplatform.account.crypto.PhoneCodec;
-import com.faqplatform.account.service.LoginRateLimiter;
+import com.faqplatform.account.service.LoginRateLimitStore;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
 import com.faqplatform.core.web.ApiResponse;
@@ -47,17 +47,20 @@ public class ConsoleAuthController {
     private final SmsCodeService smsCodeService;
     private final UserAccountService userAccountService;
     private final ConsoleProperties properties;
-    private final LoginRateLimiter loginRateLimiter;
+    private final LoginRateLimitStore loginRateLimiter;
+    private final ClientIpResolver clientIpResolver;
 
     public ConsoleAuthController(
             SmsCodeService smsCodeService,
             UserAccountService userAccountService,
             ConsoleProperties properties,
-            LoginRateLimiter loginRateLimiter) {
+            LoginRateLimitStore loginRateLimiter,
+            ClientIpResolver clientIpResolver) {
         this.smsCodeService = smsCodeService;
         this.userAccountService = userAccountService;
         this.properties = properties;
         this.loginRateLimiter = loginRateLimiter;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；开发环境可回显 devCode")
@@ -68,7 +71,7 @@ public class ConsoleAuthController {
             throw new com.faqplatform.core.exception.BizException(
                     com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
         }
-        String code = smsCodeService.send(request.phone(), scene, clientIp(http));
+        String code = smsCodeService.send(request.phone(), scene, clientIpResolver.resolve(http));
         return ApiResponse.ok(
                 new SendSmsResult((int) properties.smsTtl().toSeconds(), properties.logSmsCode() ? code : null));
     }
@@ -80,7 +83,7 @@ public class ConsoleAuthController {
         UserAccountService.AuthResult result = userAccountService.register(
                 new UserAccountService.RegisterCommand(
                         request.phone(), request.smsCode(), request.password(), request.tenantName()),
-                clientIp(http),
+                clientIpResolver.resolve(http),
                 http.getHeader(HttpHeaders.USER_AGENT));
         issueCookies(response, result.sessionToken());
         return ApiResponse.ok(AuthView.of(result));
@@ -90,7 +93,7 @@ public class ConsoleAuthController {
     @PostMapping("/login")
     public ApiResponse<AuthView> login(
             @Valid @RequestBody LoginRequest request, HttpServletRequest http, HttpServletResponse response) {
-        String ip = clientIp(http);
+        String ip = clientIpResolver.resolve(http);
         if (!loginRateLimiter.tryAcquire(ip)) {
             throw new com.faqplatform.core.exception.BizException(
                     com.faqplatform.core.exception.ErrorCode.RATE_LIMITED, "登录尝试过于频繁，请稍后再试");
@@ -178,14 +181,6 @@ public class ConsoleAuthController {
             }
         }
         return null;
-    }
-
-    private static String clientIp(HttpServletRequest request) {
-        String forwarded = request.getHeader("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            return forwarded.split(",")[0].trim();
-        }
-        return request.getRemoteAddr();
     }
 
     /**

@@ -59,6 +59,9 @@ jobs:
       - name: mvn verify
         run: mvn -B -ntp verify
 
+      - name: K8s preflight
+        run: bash scripts/k8s-preflight.sh prod
+
       - name: Upload surefire reports on failure
         if: failure()
         uses: actions/upload-artifact@v7

@@ -1,10 +1,4 @@
-# 最小可用清单：单副本 + 探针 + 资源限制 + 非 root。
-#
-# 已知限制（扩副本前必须处理）：
-#   1. WebHook 投递扫描没有原子占用（无 SENDING 中间态），多副本会重复投递；
-#   2. OpenAPI nonce/限流需要 FAQ_OPENAPI_STORE=redis 才能跨副本共享；
-#   3. 本地缓存与统计聚合需要 FAQ_CLUSTER_ENABLED=true + Redis。
-# 所以这里固定 replicas: 1，扩到 N 之前先把上面三条落地。
+# 基础清单：单副本、开发配置，供 dev/prod overlay 叠加。
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -32,18 +26,19 @@ spec:
           type: RuntimeDefault
       containers:
         - name: app
-          image: faq-platform:0.2.1
+          image: faq-platform:0.5.0
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
+            - name: management
+              containerPort: 8081
           envFrom:
             - configMapRef:
                 name: faq-platform-config
             - secretRef:
                 name: faq-platform-secret
           env:
-            # 容器内存上限 1Gi，堆按 75% 自适应；OOM 直接退出交给 K8s 重启，避免半死状态
             - name: JAVA_OPTS
               value: "-XX:MaxRAMPercentage=75 -XX:+ExitOnOutOfMemoryError"
           resources:
@@ -58,37 +53,21 @@ spec:
             capabilities:
               drop:
                 - ALL
-          # startup 给 Flyway 跑迁移的时间；ready 通过后才接流量，live 只判断进程是否卡死
           startupProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 5
             failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
-              port: http
+              port: management
             periodSeconds: 10
             failureThreshold: 6
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
-              port: http
+              port: management
             periodSeconds: 20
             failureThreshold: 3
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: faq-platform
-  namespace: faq-platform
-  labels:
-    app.kubernetes.io/name: faq-platform
-spec:
-  selector:
-    app.kubernetes.io/name: faq-platform
-  ports:
-    - name: http
-      port: 80
-      targetPort: http

@@ -11,11 +11,21 @@ faq:
       log-code: false
     log-sms-code: false
     cookie-secure: true
+    # 多实例登录限流必须共享计数；没有 Redis 时启动失败
+    login-rate-limit-store: redis
   billing:
     mock-enabled: false
+  openapi:
+    # 生产防重放与开放接口限流必须跨实例共享
+    store: redis
 
 springdoc:
   api-docs:
     enabled: false
   swagger-ui:
     enabled: false
+
+management:
+  endpoint:
+    health:
+      show-details: never

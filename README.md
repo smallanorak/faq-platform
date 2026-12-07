@@ -209,7 +209,7 @@ mvn -pl faq-platform-server -am clean package -DskipTests
 java -jar faq-platform-server/target/faq-platform-server.jar
 ```
 
-健康检查：`curl http://localhost:8080/actuator/health`
+健康检查：`curl http://127.0.0.1:8081/actuator/health`（Actuator 独立管理端口，业务端口 8080 不再暴露 `/actuator/*`）
 
 生产部署请加 `--spring.profiles.active=prod`：该 profile 会校验默认令牌与默认密钥，命中即拒绝启动，避免"忘了改默认值"上线。详见 [SECURITY.md](SECURITY.md)。
 
@@ -1018,7 +1018,7 @@ faq:
 | 开放接口 | `FAQ_OPENAPI_STORE` / `FAQ_CLUSTER_ENABLED` / `FAQ_TENANT_CACHE_TTL` | memory / false / 60s | 多实例三项见下节 |
 | 统计 | `FAQ_STAT_AGGREGATION` / `FAQ_STAT_BACKFILL_DAYS` | true / 2 | 是否跑日聚合、回补天数 |
 | 多实例 | `FAQ_INSTANCE_ID` | 主机名-PID | 必须各实例不同：雪花节点号 + 广播回声判断 |
-| Redis | `FAQ_REDIS_HOST` / `FAQ_REDIS_PORT` / `FAQ_REDIS_PASSWORD` / `FAQ_REDIS_HEALTH` | localhost / 6379 / 空 / false | 仅 `store=redis` 或 `cluster.enabled=true` 时必需 |
+| Redis | `FAQ_REDIS_HOST` / `FAQ_REDIS_PORT` / `FAQ_REDIS_PASSWORD` / `FAQ_REDIS_HEALTH` | localhost / 6379 / 空 / false | `prod`、`store=redis` 或 `cluster.enabled=true` 时必需；prod 没有 Redis 会启动失败 |
 | WebHook | `FAQ_WEBHOOK_ENABLED` / `FAQ_WEBHOOK_MAX_ATTEMPTS` / `FAQ_WEBHOOK_TIMEOUT_SECONDS` | true / 5 / 5 | 关掉即「只记录不投递」 |
 | 运维 | `FAQ_BUILD_VERSION` | 空（读构建产物） | 留空时回显 `版本@构建时间`；填了则覆盖 |
 | 召回旋钮 | `FAQ_PIPELINE_TOP_K` / `FAQ_PIPELINE_THRESHOLD` / `FAQ_PIPELINE_RECALL_FACTOR` / `FAQ_PIPELINE_TIMEOUT_MS` / `FAQ_PIPELINE_MAX_QUESTION` | 5 / 0.35 / 3 / 3000 / 500 | 私有化现场最常调的一组，改完重启生效 |
@@ -1057,23 +1057,27 @@ Flyway 只向前迁移，升级出错后需要手工修库。`scripts/` 下的�
 ```bash
 cd docker
 docker compose -f docker-compose-cluster.yml up -d --build
-curl http://localhost:8080/actuator/health
+docker compose -f docker-compose-cluster.yml exec app1 curl -fsS http://127.0.0.1:8081/actuator/health
 ```
 
-四个必须同时满足的条件：
+五个必须同时满足的条件：
 
 1. `FAQ_OPENAPI_STORE=redis`：nonce 与会话限流改走 Redis（`faq:nonce:*` / `faq:rate:*`），否则各实例独立计数，防重放与限流不生效。
 2. `FAQ_CLUSTER_ENABLED=true`：FAQ 变更提交后，实例通过 `faq:index:invalidate` 频道广播 `instanceId:tenantId:faqId`，其它实例按 faqId 精确替换/移除这一条；只有缺 faqId 的消息才整体失效。不开启则其它实例最长一个缓存周期内仍命中旧内容。
 3. `FAQ_TENANT_CACHE_TTL`：租户信息本地缓存，默认 60s。调低租户停用/禁用的生效延迟，代价是每个实例更多 DB 查询。
 4. `FAQ_INSTANCE_ID`：每个实例配不同的值（建议直接给数字，如 `1`、`2`）。它决定雪花 ID 的节点号（0–1023，数字取模、其它字符串取哈希），也是索引广播里判断"这条消息是不是我自己发的"的依据。不配置时回退为 `主机名-PID`，容器里通常也唯一，但节点号不可预测：两个实例哈希撞到同一个节点号，同一毫秒内可能生成重复 ID。
 
-`memory` 模式不需要 Redis，进程内 nonce 与限流在单实例下语义等价；Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
+5. `FAQ_CONSOLE_LOGIN_RATE_LIMIT_STORE=redis`：登录限流跨实例共享。prod 或 `FAQ_CLUSTER_ENABLED=true` 时如果仍是 `memory`，启动直接失败，避免每台各算一份。`FAQ_TRUSTED_PROXIES` 填 Ingress/Nginx 的 CIDR 后才会读取 `X-Forwarded-For`。
+
+`prod` 已强制 Redis；非 prod 单实例可用 `memory`，进程内 nonce 与限流在单实例下语义等价。Redis 不可用时限流按拒绝处理（fail-closed），不会因为存储故障放开后端。
 
 WebHook 投递不需要额外配置即可多实例运行：每次发送前用条件更新把记录从 `PENDING` 抢占成 `SENDING`（`UPDATE ... WHERE id = ? AND status = 'PENDING'`），只有受影响行数为 1 的实例才发 HTTP，其余实例直接跳过。持有者崩溃会留下 `SENDING` 记录，调度任务按 `locked_at` 的租约（`max(60s, 单次超时 × 3)`）把它回收成 `PENDING` 重新排队，不会永久卡死；回收不清零 `attempts`，避免反复崩溃导致无限重试。正在投递中的记录不允许手工重投（返回 `FAQ409S`），避免与投递方重复发送。
 
 ## 可观测性
 
-`management.endpoints.web.exposure.include = health,info,metrics,prometheus`，K8s 探针分组已开（`/actuator/health/liveness`、`/actuator/health/readiness`）。
+`management.server.port=8081`，Actuator 独立监听本机回环，业务端口 8080 不再暴露 `/actuator/*`。`management.endpoints.web.exposure.include = health,info,metrics,prometheus`，K8s 探针分组已开（`/actuator/health/liveness`、`/actuator/health/readiness`）。
+
+以下端点均在管理端口 `8081`：
 
 | 端点 | 用途 |
 | --- | --- |
@@ -1098,7 +1102,7 @@ scrape_configs:
   - job_name: faq-platform
     metrics_path: /actuator/prometheus
     static_configs:
-      - targets: ["10.0.0.12:8080"]
+      - targets: ["10.0.0.12:8081"]
 ```
 
 建议告警两条：`faq_webhook_delivery{status="PENDING"} > 100` 持续 10 分钟（投递积压）、`rate(faq_qa_requests_total{source="REJECTED"}[5m])` 突增（签名或限流异常）。

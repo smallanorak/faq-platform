@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: faq-platform-config
+  namespace: faq-platform
+data:
+  FAQ_OPENAPI_STORE: "redis"
+  FAQ_CLUSTER_ENABLED: "true"
+  FAQ_ADMIN_UI_ENABLED: "false"
+  FAQ_CONSOLE_SMS_MOCK_ENABLED: "false"
+  FAQ_CONSOLE_SMS_LOG_CODE: "false"
+  FAQ_CONSOLE_LOGIN_RATE_LIMIT_STORE: "redis"
+  FAQ_CONSOLE_COOKIE_SECURE: "true"
+  FAQ_BILLING_MOCK_ENABLED: "false"
+  FAQ_REDIS_HEALTH: "true"
+  # 真实短信网关地址；mock 关闭时必填，否则启动失败（令牌放 Secret 的 FAQ_CONSOLE_SMS_TOKEN）
+  # FAQ_CONSOLE_SMS_URL: "https://sms.example.com/send"
+  # 替换为集群 Ingress 所在 Pod/节点 CIDR；留空会忽略 X-Forwarded-For
+  FAQ_TRUSTED_PROXIES: "10.0.0.0/8"

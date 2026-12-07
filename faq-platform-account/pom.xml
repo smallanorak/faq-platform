@@ -57,6 +57,12 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
+        <!-- 源码级可选：多实例登录限流使用 Redis，单实例或 Lite 不引入也不影响启动 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+            <optional>true</optional>
+        </dependency>
         <!-- 账号表读写；事务模板由使用方（server）提供的事务管理器构建 -->
         <dependency>
             <groupId>org.springframework</groupId>

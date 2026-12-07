@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: faq-platform
+  namespace: faq-platform
+spec:
+  replicas: 2
+  template:
+    spec:
+      containers:
+        - name: app
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: FAQ_INSTANCE_ID
+              value: $(POD_NAME)
+            - name: FAQ_MANAGEMENT_ADDRESS
+              value: 0.0.0.0
+            - name: FAQ_MANAGEMENT_PORT
+              value: "8081"

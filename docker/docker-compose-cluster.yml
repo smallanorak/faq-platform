@@ -1,6 +1,6 @@
 # 多实例部署：MySQL + Redis + 2 个应用实例 + Nginx 负载均衡
 # 用法：cd docker && docker compose -f docker-compose-cluster.yml up -d --build
-# 验证：curl http://localhost:8080/actuator/health；
+# 验证：docker compose -f docker-compose-cluster.yml exec app1 curl -fsS http://127.0.0.1:8081/actuator/health；
 #       两个实例的启动日志里各有一行「集群模式已开启，实例标识=…」，分别应为 1 与 2；
 #       发布一条 FAQ 后，另一个实例的日志应出现「收到集群索引失效广播」。
 services:
@@ -72,6 +72,11 @@ services:
       FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:?FAQ_APP_SECRET_KEY is required}
       FAQ_BILLING_MOCK_ENABLED: "false"
       FAQ_CONSOLE_COOKIE_SECURE: "true"
+      FAQ_CONSOLE_LOGIN_RATE_LIMIT_STORE: redis
+      # 生产禁用 mock 短信；必须提供真实网关，否则启动失败
+      FAQ_CONSOLE_SMS_MOCK_ENABLED: "false"
+      FAQ_CONSOLE_SMS_URL: ${FAQ_CONSOLE_SMS_URL:?FAQ_CONSOLE_SMS_URL is required}
+      FAQ_CONSOLE_SMS_TOKEN: ${FAQ_CONSOLE_SMS_TOKEN:-}
       # 凭据缓存：轮换/停用的生效延迟，多实例下调小
       FAQ_APP_CREDENTIAL_CACHE_TTL: 5s
       # 管理台页面开关：生产默认关闭时对外不可见

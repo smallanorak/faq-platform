@@ -8,9 +8,9 @@ import org.slf4j.LoggerFactory;
  * Mock 短信通道：只写日志，不产生任何外部请求。
  *
  * <p>{@code faq.console.sms.mock-enabled=true} 时由装配类选用，手机号始终掩码；
- * 验证码默认输出到日志，联调时直接看 {@code /var/log/apps/faq.log} 即可取码。
- * 投屏演示等场景可显式设 {@code faq.console.sms.log-code=false} 关闭。
- * 生产环境由装配类强制拒绝 mock，真实发送走 {@link HttpSmsSender}，因此不会把真实验证码写进日志。</p>
+ * 验证码默认不打印，开发环境由 {@code application-dev.yml} 显式打开
+ * {@code faq.console.sms.log-code=true} 便于联调。生产环境由装配类强制拒绝 mock，
+ * 真实发送走 {@link HttpSmsSender}，因此不会把真实验证码写进日志。</p>
  */
 public class LoggingSmsSender implements SmsSender {
 

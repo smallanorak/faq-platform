@@ -6,10 +6,10 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * 登录接口的按 IP 分钟级限流：防同一来源换号撞库。
  *
- * <p>单机内存窗口，够挡住脚本；多实例部署时每台各算一份，等真正扩容再换 Redis，
- * 与验证码、模式缓存的口径一致。账号级锁定仍由 {@code user_account.failed_count} 负责。</p>
+ * <p>单机内存窗口，只在开发和单实例使用；prod 或集群模式由
+ * {@link RedisLoginRateLimiter} 共享计数，避免在实例间轮换绕过。</p>
  */
-public class LoginRateLimiter {
+public class LoginRateLimiter implements LoginRateLimitStore {
 
     private static final int MAX_ENTRIES = 100_000;
 
@@ -27,6 +27,7 @@ public class LoginRateLimiter {
     }
 
     /** @return true 表示本次请求放行，false 表示本分钟已超限 */
+    @Override
     public boolean tryAcquire(String ip) {
         if (windows.size() > MAX_ENTRIES) {
             windows.clear();

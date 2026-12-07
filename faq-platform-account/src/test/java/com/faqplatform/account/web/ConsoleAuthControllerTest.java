@@ -140,7 +140,8 @@ class ConsoleAuthControllerTest {
                         smsCodeService,
                         userAccountService,
                         properties,
-                        new com.faqplatform.account.service.LoginRateLimiter(1000)))
+                        new com.faqplatform.account.service.LoginRateLimiter(1000),
+                        new ClientIpResolver("")))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setValidator(new LocalValidatorFactoryBean())
                 .build();

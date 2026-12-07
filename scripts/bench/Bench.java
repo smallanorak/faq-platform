@@ -86,7 +86,7 @@ public final class Bench {
                 percentile(all, 50), percentile(all, 95), percentile(all, 99),
                 percentile(all, 99.9), all.length == 0 ? 0 : all[all.length - 1] / 1000.0);
         System.out.println();
-        System.out.println("堆占用请另取：curl -s http://127.0.0.1:8080/actuator/metrics/jvm.memory.used");
+        System.out.println("堆占用请另取：curl -s http://127.0.0.1:8081/actuator/metrics/jvm.memory.used");
     }
 
     private static long[] merge(List<Recorder> recorders) {

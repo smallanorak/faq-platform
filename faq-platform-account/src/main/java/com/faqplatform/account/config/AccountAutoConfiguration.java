@@ -2,10 +2,13 @@ package com.faqplatform.account.config;
 
 import com.faqplatform.account.crypto.PasswordHasher;
 import com.faqplatform.account.crypto.PhoneCodec;
+import com.faqplatform.account.service.LoginRateLimitStore;
 import com.faqplatform.account.service.LoginRateLimiter;
+import com.faqplatform.account.service.RedisLoginRateLimiter;
 import com.faqplatform.account.service.SessionService;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
+import com.faqplatform.account.web.ClientIpResolver;
 import com.faqplatform.account.web.ConsoleAuthFilter;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.spi.SmsSender;
@@ -19,6 +22,7 @@ import java.net.URI;
 import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -26,12 +30,15 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -45,7 +52,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * <p>没有数据源时整块不装配：Lite 形态只跑开放接口，不需要账号体系。</p>
  */
 @AutoConfiguration(
-        after = {DataSourceAutoConfiguration.class, TenantAutoConfiguration.class, OpenApiAutoConfiguration.class})
+        after = {
+            DataSourceAutoConfiguration.class,
+            RedisAutoConfiguration.class,
+            TenantAutoConfiguration.class,
+            OpenApiAutoConfiguration.class
+        })
 @ConditionalOnProperty(prefix = "faq.console", name = "enabled", havingValue = "true", matchIfMissing = true)
 @EnableConfigurationProperties({ConsoleProperties.class, SmsProperties.class})
 public class AccountAutoConfiguration {
@@ -129,11 +141,52 @@ public class AccountAutoConfiguration {
         return new SessionService(new JdbcTemplate(dataSource), properties);
     }
 
-    /** 登录按 IP 每分钟限流，默认 10 次；与账号级失败锁定叠加。 */
+    /** 只有请求来自可信代理时才读取 X-Forwarded-For，默认不信任任何代理。 */
     @Bean
     @ConditionalOnMissingBean
-    public LoginRateLimiter loginRateLimiter(@Value("${faq.console.login-per-ip-per-minute:10}") int limit) {
+    public ClientIpResolver clientIpResolver(@Value("${faq.console.trusted-proxies:}") String trustedProxies) {
+        return new ClientIpResolver(trustedProxies);
+    }
+
+    /**
+     * 登录按 IP 每分钟限流，默认 10 次。单实例用内存；prod 或 cluster 强制 Redis，
+     * 防止每台实例各算一份导致限流被放大。
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public LoginRateLimitStore loginRateLimitStore(
+            @Value("${faq.console.login-per-ip-per-minute:10}") int limit,
+            @Value("${faq.console.login-rate-limit-store:memory}") String store,
+            Environment environment,
+            ApplicationContext context) {
+        String normalized = store == null ? "" : store.trim().toLowerCase(java.util.Locale.ROOT);
+        boolean prod = environment.acceptsProfiles(Profiles.of("prod"));
+        boolean cluster = environment.getProperty("faq.cluster.enabled", Boolean.class, false);
+        if ((prod || cluster) && !"redis".equals(normalized)) {
+            throw new IllegalStateException(
+                    "生产或多实例环境必须设置 faq.console.login-rate-limit-store=redis，" + "否则登录限流在每个实例各算一份");
+        }
+        if ("redis".equals(normalized)) {
+            StringRedisTemplate redis = lookupRedis(context);
+            if (redis == null) {
+                throw new IllegalStateException("faq.console.login-rate-limit-store=redis，但容器中没有 StringRedisTemplate："
+                        + "请引入 spring-boot-starter-data-redis 并配置 spring.data.redis");
+            }
+            return new RedisLoginRateLimiter(redis, limit);
+        }
+        if (!"memory".equals(normalized)) {
+            throw new IllegalStateException("faq.console.login-rate-limit-store 只能是 memory 或 redis，当前值：" + store);
+        }
         return new LoginRateLimiter(limit);
+    }
+
+    private StringRedisTemplate lookupRedis(ApplicationContext context) {
+        try {
+            Class<?> type = Class.forName("org.springframework.data.redis.core.StringRedisTemplate");
+            return (StringRedisTemplate) context.getBean(type);
+        } catch (ClassNotFoundException | NoSuchBeanDefinitionException ex) {
+            return null;
+        }
     }
 
     @Bean

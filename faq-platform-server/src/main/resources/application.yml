@@ -187,6 +187,10 @@ faq:
     login-lock-duration: 15m
     # 同一 IP 每分钟登录尝试上限：挡换号撞库，与账号级失败锁定叠加
     login-per-ip-per-minute: ${FAQ_CONSOLE_LOGIN_PER_IP_PER_MINUTE:10}
+    # 登录限流存储：memory 仅单实例；prod 或 cluster 模式强制 redis
+    login-rate-limit-store: ${FAQ_CONSOLE_LOGIN_RATE_LIMIT_STORE:memory}
+    # 可信反向代理 CIDR（逗号分隔）；为空表示永不读取 X-Forwarded-For
+    trusted-proxies: ${FAQ_TRUSTED_PROXIES:}
     # 手机号哈希 pepper 与密文主密钥：生产必须用环境变量注入；
     # 两者都留空时哈希退化为开发默认值并打 WARN，密文不落库（只存掩码）
     phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}
@@ -206,8 +210,8 @@ faq:
       sign-name: ${FAQ_CONSOLE_SMS_SIGN_NAME:}
       template-code: ${FAQ_CONSOLE_SMS_TEMPLATE_CODE:}
       timeout: ${FAQ_CONSOLE_SMS_TIMEOUT:5s}
-      # mock 日志是否输出验证码；默认 true，手机号始终掩码
-      log-code: ${FAQ_CONSOLE_SMS_LOG_CODE:true}
+      # mock 日志是否输出验证码；默认关闭，仅 application-dev.yml 显式开启
+      log-code: ${FAQ_CONSOLE_SMS_LOG_CODE:false}
       # HTTP 200 时校验业务码；响应体没有该字段则退回 HTTP 状态判断
       response-code-field: ${FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD:code}
       response-success-code: ${FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE:0}
@@ -298,8 +302,11 @@ faq:
     # 多实例协同（索引失效广播）：单实例保持 false
     enabled: ${FAQ_CLUSTER_ENABLED:false}
 
-# 运维端点：health 用于探活；metrics / prometheus 供 Prometheus 抓取
+# 运维端点：独立管理端口，避免 /actuator/* 暴露在业务端口
 management:
+  server:
+    port: ${FAQ_MANAGEMENT_PORT:8081}
+    address: ${FAQ_MANAGEMENT_ADDRESS:127.0.0.1}
   endpoints:
     web:
       exposure:

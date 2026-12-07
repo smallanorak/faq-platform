@@ -50,9 +50,10 @@ COPY --from=build /build/NOTICE /app/NOTICE
 RUN chown -R faq:faq /app
 
 USER 10001:10001
-EXPOSE 8080
+EXPOSE 8080 8081
 # 只探端口与进程存活；K8s 用 /actuator/health/readiness 区分"能接流量"与"还活着"
+# Actuator 在独立管理端口，默认只监听容器内回环
 HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:8080/actuator/health || exit 1
+    CMD curl -fsS http://127.0.0.1:8081/actuator/health || exit 1
 
 ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar /app/app.jar"]
