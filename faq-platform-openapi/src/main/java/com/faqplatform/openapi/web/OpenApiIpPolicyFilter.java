@@ -75,7 +75,10 @@ public class OpenApiIpPolicyFilter extends OncePerRequestFilter {
             return;
         }
         ResolvedAppCredential credential =
-                credentialResolver.resolve(info.appId()).orElse(null);
+                (ResolvedAppCredential) request.getAttribute(OpenApiSignatureFilter.CREDENTIAL_ATTRIBUTE);
+        if (credential == null) {
+            credential = credentialResolver.resolve(info.appId()).orElse(null);
+        }
         if (credential == null) {
             chain.doFilter(request, response);
             return;

@@ -183,12 +183,62 @@ class ConsoleCredentialFlowTest {
     }
 
     @Test
+    @DisplayName("IP 策略：非 OFF 至少一条已启用且未过期规则")
+    void ipPolicyRequiresEffectiveRule() {
+        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        String appId = issued.app().appId();
+
+        assertThatThrownBy(() -> service.updateIpPolicy(
+                        1L,
+                        appId,
+                        new AppCredentialService.IpPolicyCommand(
+                                "ENFORCE",
+                                List.of(new AppCredentialService.IpRuleCommand("203.0.113.0/24", null, false, null))),
+                        7L,
+                        "user:7"))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+        assertThatThrownBy(() -> service.updateIpPolicy(
+                        1L,
+                        appId,
+                        new AppCredentialService.IpPolicyCommand(
+                                "OBSERVE",
+                                List.of(new AppCredentialService.IpRuleCommand(
+                                        "203.0.113.0/24",
+                                        null,
+                                        true,
+                                        java.time.Instant.now().minusSeconds(60)))),
+                        7L,
+                        "user:7"))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        AppCredentialService.IpPolicyView saved = service.updateIpPolicy(
+                1L,
+                appId,
+                new AppCredentialService.IpPolicyCommand(
+                        "OBSERVE",
+                        List.of(new AppCredentialService.IpRuleCommand(
+                                "203.0.113.0/24",
+                                null,
+                                true,
+                                java.time.Instant.now().plusSeconds(3600)))),
+                7L,
+                "user:7");
+        assertThat(saved.mode()).isEqualTo("OBSERVE");
+    }
+
+    @Test
     @DisplayName("IP 策略：跨租户读取按不存在处理，非法 CIDR 拒绝")
     void ipPolicyValidationAndIsolation() {
         AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
         String appId = issued.app().appId();
 
         assertThatThrownBy(() -> service.getIpPolicy(2L, appId))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.updateIpPolicy(
+                        2L, appId, new AppCredentialService.IpPolicyCommand("OFF", List.of()), 7L, "user:7"))
                 .isInstanceOfSatisfying(
                         BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.NOT_FOUND));
         assertThatThrownBy(() -> service.updateIpPolicy(
@@ -199,6 +249,35 @@ class ConsoleCredentialFlowTest {
                                 List.of(new AppCredentialService.IpRuleCommand("example.com", null, true, null))),
                         7L,
                         "user:7"))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+    }
+
+    @Test
+    @DisplayName("IP 策略：重复 CIDR 与超过 50 条拒绝")
+    void ipPolicyRejectsDuplicateAndTooManyRules() {
+        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        String appId = issued.app().appId();
+
+        assertThatThrownBy(() -> service.updateIpPolicy(
+                        1L,
+                        appId,
+                        new AppCredentialService.IpPolicyCommand(
+                                "ENFORCE",
+                                List.of(
+                                        new AppCredentialService.IpRuleCommand("10.0.0.0/24", null, true, null),
+                                        new AppCredentialService.IpRuleCommand("10.0.0.7/24", null, true, null))),
+                        7L,
+                        "user:7"))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        List<AppCredentialService.IpRuleCommand> many = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            many.add(new AppCredentialService.IpRuleCommand("11.0." + i + ".0/24", null, true, null));
+        }
+        assertThatThrownBy(() -> service.updateIpPolicy(
+                        1L, appId, new AppCredentialService.IpPolicyCommand("ENFORCE", many), 7L, "user:7"))
                 .isInstanceOfSatisfying(
                         BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
     }

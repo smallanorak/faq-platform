@@ -80,6 +80,16 @@ class AppAdminControllerTest {
     }
 
     @Test
+    void forceIpPolicyOffUsesPlatformOperator() {
+        TenantContext.set(new TenantInfo(null, "ops-platform", "trace-3", "zh-CN"));
+        when(service.forceIpPolicyOff(eq("crm-portal"), any())).thenReturn(view());
+
+        controller.forceIpPolicyOff("crm-portal");
+
+        verify(service).forceIpPolicyOff("crm-portal", "ops-platform");
+    }
+
+    @Test
     void deleteDelegatesWithOperator() {
         TenantContext.set(new TenantInfo(null, "ops-platform", "trace-2", "zh-CN"));
 

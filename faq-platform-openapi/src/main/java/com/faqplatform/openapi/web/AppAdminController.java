@@ -81,6 +81,12 @@ public class AppAdminController {
                 operator()));
     }
 
+    @Operation(summary = "应急关闭 IP 策略", description = "租户管理员失联时由平台强制改为 OFF；不删除规则，租户恢复后可重新开启")
+    @PutMapping("/{appId}/ip-policy/off")
+    public ApiResponse<AppCredentialService.AppView> forceIpPolicyOff(@PathVariable String appId) {
+        return ApiResponse.ok(appCredentialService.forceIpPolicyOff(appId, operator()));
+    }
+
     @Operation(summary = "删除接入应用", description = "软删；历史调用日志仍可按 appId 追溯")
     @DeleteMapping("/{appId}")
     public ApiResponse<Void> delete(@PathVariable String appId) {

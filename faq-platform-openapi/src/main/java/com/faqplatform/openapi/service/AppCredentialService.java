@@ -307,9 +307,22 @@ public class AppCredentialService {
         requireOwner(row, tenantId, appId);
         IpPolicy.Mode mode = parseMode(command.mode());
         List<NormalizedRule> normalized = normalizeRules(command.rules());
-        if (mode != IpPolicy.Mode.OFF && normalized.isEmpty()) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "启用 IP 策略时至少需要一条 CIDR 规则");
+        if (mode != IpPolicy.Mode.OFF && !hasEffectiveRule(normalized)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "启用 IP 策略时至少需要一条已启用且未过期的 CIDR 规则");
         }
+        List<String> previousCidrs = jdbc.queryForList(
+                "SELECT cidr FROM tenant_app_ip_rule WHERE tenant_id = ? AND app_id = ?",
+                String.class,
+                tenantId,
+                appId);
+        Set<String> previous = new HashSet<>(previousCidrs);
+        Set<String> next = new HashSet<>();
+        for (NormalizedRule rule : normalized) {
+            next.add(rule.cidr());
+        }
+        int added = (int) next.stream().filter(cidr -> !previous.contains(cidr)).count();
+        int removed =
+                (int) previous.stream().filter(cidr -> !next.contains(cidr)).count();
         jdbc.update(
                 "UPDATE tenant_app SET ip_policy_mode = ? WHERE app_id = ? AND tenant_id = ? AND deleted = 0",
                 mode.name(),
@@ -334,7 +347,7 @@ public class AppCredentialService {
                 "APP_IP_POLICY_UPDATE",
                 appId,
                 tenantId,
-                "mode=" + mode.name() + ", rules=" + normalized.size(),
+                "mode=" + mode.name() + ", rules=" + normalized.size() + ", added=" + added + ", removed=" + removed,
                 operator);
         log.info(
                 "更新接入应用 IP 策略：appId={}, tenantId={}, mode={}, rules={}, operator={}",
@@ -344,6 +357,22 @@ public class AppCredentialService {
                 normalized.size(),
                 operator);
         return getIpPolicy(tenantId, appId);
+    }
+
+    /** 平台端应急关闭 IP 策略：只改模式，不删除规则，便于租户恢复后重新开启。 */
+    @Transactional
+    public AppView forceIpPolicyOff(String rawAppId, String operator) {
+        String appId = normalizeAppId(rawAppId);
+        if (properties.find(appId).isPresent()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 由配置文件管理，不能强制修改 IP 策略");
+        }
+        Map<String, Object> current = requireDbApp(appId);
+        Long tenantId = toLong(current.get("tenant_id"));
+        jdbc.update("UPDATE tenant_app SET ip_policy_mode = 'OFF' WHERE app_id = ? AND deleted = 0", appId);
+        store.invalidate(appId);
+        publish("APP_IP_POLICY_FORCE_OFF", appId, tenantId, "mode=OFF", operator);
+        log.warn("平台端强制关闭接入应用 IP 策略：appId={}, tenantId={}, operator={}", appId, tenantId, operator);
+        return findView(appId);
     }
 
     /** 应用归属迁移时同步规则表租户，避免规则仍在旧租户下被新租户读到或漏读。 */
@@ -377,6 +406,14 @@ public class AppCredentialService {
         } catch (IllegalArgumentException ex) {
             throw new BizException(ErrorCode.PARAM_INVALID, ex.getMessage());
         }
+    }
+
+    /** 有效规则：已启用且未过期；防止把 ENFORCE/OBSERVE 保存成“必然全拒”或“全部 WOULD_DENY”。 */
+    private static boolean hasEffectiveRule(List<NormalizedRule> rules) {
+        Instant now = Instant.now();
+        return rules.stream()
+                .anyMatch(rule -> rule.enabled()
+                        && (rule.expiresAt() == null || rule.expiresAt().isAfter(now)));
     }
 
     private static List<NormalizedRule> normalizeRules(List<IpRuleCommand> rawRules) {
@@ -516,6 +553,7 @@ public class AppCredentialService {
     }
 
     /** 更新元信息（租户、名称、启停）；密钥轮换走独立分支，改名不影响密钥。 */
+    @Transactional
     public AppView update(String rawAppId, UpdateCommand command, String operator) {
         String appId = normalizeAppId(rawAppId);
         Map<String, Object> current = requireDbApp(appId);

@@ -22,7 +22,7 @@ interface IpRule {
   cidr: string
   remark: string
   enabled: boolean
-  expiresAt?: string | null
+  expiresAt?: string | Date | null
 }
 
 interface IpPolicy {
@@ -105,7 +105,8 @@ async function openPolicy(app: AppItem) {
     policy.rules = (result.rules || []).map((rule) => ({
       ...rule,
       remark: rule.remark || '',
-      enabled: rule.enabled !== false
+      enabled: rule.enabled !== false,
+      expiresAt: rule.expiresAt ? new Date(rule.expiresAt) : null
     }))
   } finally {
     policyLoading.value = false
@@ -120,7 +121,20 @@ function removeRule(index: number) {
   policy.rules.splice(index, 1)
 }
 
-async function savePolicy() {
+function isExpired(rule: IpRule) {
+  return !!rule.expiresAt && new Date(rule.expiresAt).getTime() <= Date.now()
+}
+
+function hasEffectiveRule() {
+  return policy.rules.some((rule) => rule.cidr.trim() && rule.enabled && !isExpired(rule))
+}
+
+function isBroadIpv6(cidr: string) {
+  const [address, prefix] = cidr.trim().split('/')
+  return address.includes(':') && Number(prefix) > 0 && Number(prefix) < 64
+}
+
+function savePolicy() {
   const rules = policy.rules
     .filter((rule) => rule.cidr.trim())
     .map((rule) => ({
@@ -129,18 +143,32 @@ async function savePolicy() {
       enabled: rule.enabled,
       expiresAt: rule.expiresAt || null
     }))
-  if (policy.mode !== 'OFF' && !rules.some((rule) => rule.enabled)) {
-    ElMessage.warning('启用 IP 策略时至少需要一条启用的 CIDR')
+  if (rules.length > 50) {
+    ElMessage.warning('单个应用最多 50 条 CIDR 规则')
     return
   }
-  await request({
+  const cidrs = rules.map((rule) => rule.cidr)
+  if (new Set(cidrs).size !== cidrs.length) {
+    ElMessage.warning('存在重复的 CIDR')
+    return
+  }
+  if (rules.some((rule) => rule.cidr === '0.0.0.0/0' || rule.cidr === '::/0')) {
+    ElMessage.warning('/0 表示放行全部地址，不能作为白名单规则')
+    return
+  }
+  if (policy.mode !== 'OFF' && !hasEffectiveRule()) {
+    ElMessage.warning('启用 IP 策略时至少需要一条已启用且未过期的 CIDR')
+    return
+  }
+  return request({
     url: `/apps/${policy.appId}/ip-policy`,
     method: 'put',
     data: { mode: policy.mode, rules }
+  }).then(async () => {
+    ElMessage.success('IP 策略已保存')
+    policyVisible.value = false
+    await load()
   })
-  ElMessage.success('IP 策略已保存')
-  policyVisible.value = false
-  await load()
 }
 
 function policyTag(mode?: string) {
@@ -226,7 +254,7 @@ onMounted(load)
       <pre class="code">{{ curlSample(apps[0].appId) }}</pre>
     </el-card>
 
-    <el-drawer v-model="policyVisible" :title="`网络访问 · ${policyApp?.name || policy.appId}`" size="640px">
+    <el-drawer v-model="policyVisible" :title="`网络访问 · ${policyApp?.name || policy.appId}`" size="760px">
       <div v-loading="policyLoading">
         <el-alert
           type="info"
@@ -243,12 +271,28 @@ onMounted(load)
           title="该应用由配置文件管理，策略只读，请修改 faq.openapi.apps。"
         />
         <el-alert
-          v-if="policy.mode === 'ENFORCE' && !policy.rules.some((rule) => rule.enabled)"
+          v-if="policy.mode === 'ENFORCE' && !hasEffectiveRule()"
           type="error"
           :closable="false"
           show-icon
           style="margin-top: 10px"
-          title="强制拦截但没有启用规则时，该应用的所有开放接口调用都会被拒绝。"
+          title="强制拦截但没有已启用且未过期的规则时，该应用的所有开放接口调用都会被拒绝。"
+        />
+        <el-alert
+          v-if="policy.mode === 'ENFORCE'"
+          type="warning"
+          :closable="false"
+          show-icon
+          style="margin-top: 10px"
+          title="切换强制拦截前，建议先用观察模式运行至少 24 小时，确认没有漏配的业务出口 IP。"
+        />
+        <el-alert
+          v-if="policy.rules.some((rule) => isBroadIpv6(rule.cidr))"
+          type="warning"
+          :closable="false"
+          show-icon
+          style="margin-top: 10px"
+          title="存在前缀小于 /64 的 IPv6 规则，地址范围较大，请确认不是误配。"
         />
         <el-form label-position="top" style="margin-top: 16px">
           <el-form-item label="策略模式">
@@ -266,14 +310,26 @@ onMounted(load)
           <el-button v-if="policy.source !== 'CONFIG'" size="small" @click="addRule">添加规则</el-button>
         </div>
         <el-table :data="policy.rules" size="small" empty-text="还没有规则" style="margin-top: 10px">
-          <el-table-column label="CIDR" min-width="170">
+          <el-table-column label="CIDR" min-width="160">
             <template #default="{ row }">
               <el-input v-model="row.cidr" :disabled="policy.source === 'CONFIG'" placeholder="203.0.113.0/24" />
             </template>
           </el-table-column>
-          <el-table-column label="备注" min-width="150">
+          <el-table-column label="备注" min-width="130">
             <template #default="{ row }">
               <el-input v-model="row.remark" :disabled="policy.source === 'CONFIG'" placeholder="办公出口" />
+            </template>
+          </el-table-column>
+          <el-table-column label="到期时间" width="190">
+            <template #default="{ row }">
+              <el-date-picker
+                v-model="row.expiresAt"
+                type="datetime"
+                placeholder="长期有效"
+                :disabled="policy.source === 'CONFIG'"
+                clearable
+                style="width: 100%"
+              />
             </template>
           </el-table-column>
           <el-table-column label="启用" width="70">

@@ -3,6 +3,7 @@ package com.faqplatform.openapi.support;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.net.IpPolicy;
 import com.faqplatform.openapi.config.OpenApiProperties;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +33,7 @@ public class AppCredentialStore implements AppCredentialResolver {
             "SELECT tenant_id, app_secret, app_secret_cipher, status, max_qps, expires_at, ip_policy_mode "
                     + "FROM tenant_app WHERE app_id = ? AND deleted = 0";
 
-    private static final String SQL_RULES = "SELECT cidr FROM tenant_app_ip_rule "
+    private static final String SQL_RULES = "SELECT cidr, expires_at FROM tenant_app_ip_rule "
             + "WHERE tenant_id = ? AND app_id = ? AND enabled = 1 "
             + "AND (expires_at IS NULL OR expires_at > CURRENT_TIMESTAMP(3)) ORDER BY id";
 
@@ -86,12 +87,14 @@ public class AppCredentialStore implements AppCredentialResolver {
             case OK -> {
                 cache.put(
                         key,
-                        new CacheEntry(Optional.of(result.credential()), cacheExpireAt(now, result.expiresAtMillis())));
+                        new CacheEntry(
+                                Optional.of(result.credential()),
+                                cacheExpireAt(now, result.expiresAtMillis(), result.rulesExpireAtMillis())));
                 return Optional.of(result.credential());
             }
             case DISABLED -> {
                 // 表里明确停用：不回落配置，否则配置里的同名 appId 会把停用状态覆盖掉
-                cache.put(key, new CacheEntry(Optional.empty(), cacheExpireAt(now, result.expiresAtMillis())));
+                cache.put(key, new CacheEntry(Optional.empty(), cacheExpireAt(now, result.expiresAtMillis(), 0L)));
                 return Optional.empty();
             }
             case MISS -> {
@@ -152,24 +155,45 @@ public class AppCredentialStore implements AppCredentialResolver {
                 ? "OFF"
                 : row.get("ip_policy_mode").toString();
         IpPolicy ipPolicy;
+        long rulesExpireAtMillis = 0L;
         try {
-            ipPolicy = IpPolicy.of(mode, jdbc.queryForList(SQL_RULES, String.class, tenantId, appId));
+            List<Map<String, Object>> ruleRows = jdbc.queryForList(SQL_RULES, tenantId, appId);
+            List<String> cidrs = new ArrayList<>(ruleRows.size());
+            for (Map<String, Object> rule : ruleRows) {
+                Object cidr = rule.get("cidr");
+                if (cidr == null) {
+                    throw new IllegalArgumentException("tenant_app_ip_rule.cidr 为空");
+                }
+                cidrs.add(cidr.toString());
+                long ruleExpiresAt = expiresAtMillis(rule.get("expires_at"));
+                if (ruleExpiresAt > 0 && (rulesExpireAtMillis == 0 || ruleExpiresAt < rulesExpireAtMillis)) {
+                    rulesExpireAtMillis = ruleExpiresAt;
+                }
+            }
+            ipPolicy = IpPolicy.of(mode, cidrs);
         } catch (RuntimeException ex) {
             log.error("读取应用 IP 策略失败，按拒绝全部处理：appId={}, cause={}", appId, ex.toString());
             return DbResult.disabled();
         }
         return DbResult.ok(
                 new ResolvedAppCredential(appId, secret, tenantId, toInt(row.get("max_qps")), ipPolicy),
-                expiresAtMillis);
+                expiresAtMillis,
+                rulesExpireAtMillis);
     }
 
     /**
-     * 缓存到期时刻：受缓存 TTL 与凭据过期时间两者更早的那个约束，
-     * 避免凭据到期后还被缓存"续命"一个完整 TTL。
+     * 缓存到期时刻：受缓存 TTL、凭据过期时间、最早一条规则到期时间三者中最早的约束。
+     * 否则规则已过期但缓存仍命中，会多放行一个完整 TTL。
      */
-    private long cacheExpireAt(long now, long credentialExpiresAtMillis) {
-        long byTtl = now + cacheTtlMillis;
-        return credentialExpiresAtMillis > 0 ? Math.min(byTtl, credentialExpiresAtMillis) : byTtl;
+    private long cacheExpireAt(long now, long credentialExpiresAtMillis, long ruleExpiresAtMillis) {
+        long expireAt = now + cacheTtlMillis;
+        if (credentialExpiresAtMillis > 0) {
+            expireAt = Math.min(expireAt, credentialExpiresAtMillis);
+        }
+        if (ruleExpiresAtMillis > 0) {
+            expireAt = Math.min(expireAt, ruleExpiresAtMillis);
+        }
+        return expireAt;
     }
 
     /** MySQL 的 {@code DATETIME} 经 Connector/J 出来是 {@link java.time.LocalDateTime}，H2 才是 Timestamp。 */
@@ -232,22 +256,24 @@ public class AppCredentialStore implements AppCredentialResolver {
     }
 
     /**
-     * @param status          表内状态
-     * @param credential      仅 {@link Status#OK} 时有值
-     * @param expiresAtMillis 凭据过期时间戳（毫秒），0 表示永不过期
+     * @param status             表内状态
+     * @param credential         仅 {@link Status#OK} 时有值
+     * @param expiresAtMillis    凭据过期时间戳（毫秒），0 表示永不过期
+     * @param rulesExpireAtMillis 最早一条 IP 规则到期时间戳（毫秒），0 表示没有到期规则
      */
-    private record DbResult(Status status, ResolvedAppCredential credential, long expiresAtMillis) {
+    private record DbResult(
+            Status status, ResolvedAppCredential credential, long expiresAtMillis, long rulesExpireAtMillis) {
 
-        static DbResult ok(ResolvedAppCredential credential, long expiresAtMillis) {
-            return new DbResult(Status.OK, credential, expiresAtMillis);
+        static DbResult ok(ResolvedAppCredential credential, long expiresAtMillis, long rulesExpireAtMillis) {
+            return new DbResult(Status.OK, credential, expiresAtMillis, rulesExpireAtMillis);
         }
 
         static DbResult disabled() {
-            return new DbResult(Status.DISABLED, null, 0L);
+            return new DbResult(Status.DISABLED, null, 0L, 0L);
         }
 
         static DbResult miss() {
-            return new DbResult(Status.MISS, null, 0L);
+            return new DbResult(Status.MISS, null, 0L, 0L);
         }
     }
 

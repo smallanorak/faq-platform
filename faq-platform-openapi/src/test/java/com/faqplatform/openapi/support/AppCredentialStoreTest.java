@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -131,8 +132,10 @@ class AppCredentialStoreTest {
         Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
         row.put("ip_policy_mode", "ENFORCE");
         when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
-        when(jdbc.queryForList(anyString(), eq(String.class), eq(2L), eq("db-app")))
-                .thenReturn(List.of("203.0.113.0/24"));
+        Map<String, Object> rule = new HashMap<>();
+        rule.put("cidr", "203.0.113.0/24");
+        rule.put("expires_at", null);
+        when(jdbc.queryForList(anyString(), eq(2L), eq("db-app"))).thenReturn(List.of(rule));
 
         ResolvedAppCredential found = store(cipher).resolve("db-app").orElseThrow();
 
@@ -142,6 +145,30 @@ class AppCredentialStoreTest {
         assertEquals(
                 com.faqplatform.core.net.IpPolicy.Decision.DENY,
                 found.ipPolicy().evaluate("198.51.100.8"));
+    }
+
+    @Test
+    @DisplayName("规则到期后缓存随之失效，不额外放行一个 TTL")
+    void ruleExpiryLimitsCacheLifetime() throws InterruptedException {
+        Map<String, Object> row = row(2L, null, cipher.encrypt("db-secret"), "ENABLED");
+        row.put("ip_policy_mode", "ENFORCE");
+        when(jdbc.queryForList(anyString(), eq("db-app"))).thenReturn(List.of(row));
+        Map<String, Object> rule = new HashMap<>();
+        rule.put("cidr", "203.0.113.0/24");
+        rule.put("expires_at", Timestamp.from(Instant.now().plusMillis(80)));
+        when(jdbc.queryForList(anyString(), eq(2L), eq("db-app"))).thenReturn(List.of(rule), List.of());
+        AppCredentialStore store = new AppCredentialStore(
+                jdbc, properties, cipher, Duration.ofMinutes(1).toMillis());
+
+        assertTrue(store.resolve("db-app").isPresent());
+        Thread.sleep(150);
+
+        assertTrue(store.resolve("db-app").isPresent(), "应用本身未停用");
+        assertEquals(
+                com.faqplatform.core.net.IpPolicy.Decision.DENY,
+                store.resolve("db-app").orElseThrow().ipPolicy().evaluate("203.0.113.9"),
+                "规则过期后必须重新加载并拒绝");
+        verify(jdbc, times(2)).queryForList(anyString(), eq("db-app"));
     }
 
     @Test

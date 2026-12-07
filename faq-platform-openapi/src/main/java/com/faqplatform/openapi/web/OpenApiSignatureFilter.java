@@ -34,6 +34,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class OpenApiSignatureFilter extends OncePerRequestFilter {
 
+    /** 后续过滤器复用已验签的凭据，避免二次解析期间缓存失效导致策略状态不确定。 */
+    static final String CREDENTIAL_ATTRIBUTE = OpenApiSignatureFilter.class.getName() + ".credential";
+
     private static final String TRACE_KEY = "traceId";
 
     private final OpenApiProperties properties;
@@ -112,6 +115,7 @@ public class OpenApiSignatureFilter extends OncePerRequestFilter {
             writeError(response, ErrorCode.AUTH_SIGN_INVALID, "应用未配置签名密钥");
             return;
         }
+        wrapped.setAttribute(CREDENTIAL_ATTRIBUTE, credential);
 
         String expected = SignatureVerifier.sign(
                 credential.appSecret(),

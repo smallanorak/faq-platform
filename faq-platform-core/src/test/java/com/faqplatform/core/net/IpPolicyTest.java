@@ -3,6 +3,7 @@ package com.faqplatform.core.net;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -34,6 +35,27 @@ class IpPolicyTest {
         assertThat(policy.evaluate("203.0.113.10")).isEqualTo(IpPolicy.Decision.ALLOW);
         assertThat(policy.evaluate("198.51.100.10")).isEqualTo(IpPolicy.Decision.DENY);
         assertThat(policy.evaluate("unknown")).isEqualTo(IpPolicy.Decision.DENY);
+    }
+
+    @Test
+    @DisplayName("OFF 也校验 CIDR 与规则数量，坏配置不能潜伏到切换模式")
+    void offStillValidatesConfiguredCidrs() {
+        assertThatThrownBy(() -> IpPolicy.of("OFF", List.of("example.com/24")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> IpPolicy.of("OFF", List.of("10.0.0.1", "10.0.0.1")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(IpPolicy.of("OFF", List.of("10.0.0.7/24")).rules()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("超过 50 条规则拒绝")
+    void rejectsTooManyRules() {
+        List<String> cidrs = new ArrayList<>();
+        for (int i = 0; i < 51; i++) {
+            cidrs.add("10.0." + i + ".0/24");
+        }
+
+        assertThatThrownBy(() -> IpPolicy.of("ENFORCE", cidrs)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

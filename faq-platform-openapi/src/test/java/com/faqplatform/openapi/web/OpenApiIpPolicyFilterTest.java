@@ -69,6 +69,39 @@ class OpenApiIpPolicyFilterTest {
     }
 
     @Test
+    void forgedForwardedForDoesNotBypassWhenRemoteIsUntrusted() throws Exception {
+        OpenApiIpPolicyFilter filter = filter(IpPolicy.of("ENFORCE", List.of("203.0.113.0/24")));
+        TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean passed = new AtomicBoolean();
+        MockHttpServletRequest request = request("198.51.100.8", "/openapi/v1/qa/ask");
+        request.addHeader("X-Forwarded-For", "203.0.113.9");
+
+        filter.doFilter(request, response, (req, res) -> passed.set(true));
+
+        assertFalse(passed.get(), "不可信来源伪造 XFF 不能命中白名单");
+        assertEquals(403, response.getStatus());
+    }
+
+    @Test
+    void usesCredentialAttachedBySignatureFilterInsteadOfReloading() throws Exception {
+        ResolvedAppCredential credential =
+                new ResolvedAppCredential("demo-app", "secret-1234567890", 1L, 0, IpPolicy.denyAll());
+        OpenApiIpPolicyFilter filter =
+                new OpenApiIpPolicyFilter(appId -> Optional.empty(), clientIpResolver, new ObjectMapper(), null);
+        TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicBoolean passed = new AtomicBoolean();
+        MockHttpServletRequest request = request("198.51.100.8", "/openapi/v1/qa/ask");
+        request.setAttribute(OpenApiSignatureFilter.CREDENTIAL_ATTRIBUTE, credential);
+
+        filter.doFilter(request, response, (req, res) -> passed.set(true));
+
+        assertFalse(passed.get(), "已验签请求不能因二次解析失败而绕过 IP 策略");
+        assertEquals(403, response.getStatus());
+    }
+
+    @Test
     void probePathBypassesIpPolicy() throws Exception {
         OpenApiIpPolicyFilter filter = filter(IpPolicy.denyAll());
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
