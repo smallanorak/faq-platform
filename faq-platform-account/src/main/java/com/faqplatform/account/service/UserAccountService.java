@@ -112,7 +112,7 @@ public class UserAccountService {
                 ? null
                 : passwordHasher.hash(command.password());
         String tenantName = command.tenantName() == null || command.tenantName().isBlank()
-                ? phoneCodec.mask(phone) + " 的知识库"
+                ? "我的知识库"
                 : command.tenantName().trim();
         long userId = SnowflakeIds.next();
 

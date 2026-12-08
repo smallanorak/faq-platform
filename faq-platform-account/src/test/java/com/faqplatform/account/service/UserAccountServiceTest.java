@@ -217,7 +217,7 @@ class UserAccountServiceTest {
         assertThat(me.mode()).isEqualTo("FAQ");
         assertThat(me.planCode()).isEqualTo("TRIAL");
         assertThat(me.onboarded()).isFalse();
-        assertThat(me.tenantName()).contains("138****8000");
+        assertThat(me.tenantName()).isEqualTo("我的知识库");
     }
 
     @Test

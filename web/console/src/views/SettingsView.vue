@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { reactive, ref, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { request } from '@/utils/request'
@@ -7,6 +7,12 @@ import { useUserStore } from '@/stores/user'
 
 const router = useRouter()
 const userStore = useUserStore()
+
+/** 与顶部一致：旧数据里「手机号掩码 的知识库」这类自动名不展示 */
+const tenantName = computed(() => {
+  const name = userStore.me?.tenantName?.trim()
+  return !name || name.includes('****') ? '我的知识库' : name
+})
 
 const form = reactive({ oldPassword: '', newPassword: '', confirm: '' })
 const saving = ref(false)
@@ -42,7 +48,7 @@ async function changePassword() {
         <el-card>
           <template #header><b>账号信息</b></template>
           <el-descriptions :column="1" border>
-            <el-descriptions-item label="租户">{{ userStore.me?.tenantName }}</el-descriptions-item>
+            <el-descriptions-item label="租户">{{ tenantName }}</el-descriptions-item>
             <el-descriptions-item label="租户编码">{{ userStore.me?.tenantCode }}</el-descriptions-item>
             <el-descriptions-item label="手机号">{{ userStore.me?.maskedPhone }}</el-descriptions-item>
             <el-descriptions-item label="使用模式">{{ userStore.me?.mode }}</el-descriptions-item>

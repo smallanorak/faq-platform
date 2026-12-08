@@ -22,6 +22,14 @@ const menus = [
 
 const active = computed(() => route.path)
 const title = computed(() => (route.meta.title as string) || '概览')
+
+/** 旧数据里租户名可能是「手机号掩码 的知识库」，这类自动名不再展示，也不与右上角手机号重复 */
+const tenantName = computed(() => {
+  const name = store.me?.tenantName?.trim()
+  if (!name || name.includes('****')) return ''
+  if (name === store.me?.maskedPhone) return ''
+  return name
+})
 const trialTip = computed(() => (store.me?.planCode === 'TRIAL' ? '试用中' : store.me?.planCode || ''))
 const trialDaysLeft = computed(() => {
   const endsAt = store.me?.trialEndsAt
@@ -63,7 +71,7 @@ async function logout() {
         <div class="header-title">{{ title }}</div>
         <div class="header-right">
           <el-tag v-if="trialTip" size="small" type="warning" effect="plain">{{ trialTip }}</el-tag>
-          <span class="tenant">{{ store.me?.tenantName }}</span>
+          <span v-if="tenantName" class="tenant">{{ tenantName }}</span>
           <el-dropdown @command="logout">
             <span class="user">{{ store.me?.maskedPhone }}</span>
             <template #dropdown>
