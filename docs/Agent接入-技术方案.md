@@ -247,3 +247,25 @@ token = "sk-faq-" + appId + "." + appSecret
 先修第 1 步（模型通道），因为它是 2、3、4 全部验收的前提——通道不通，`chat` 和 OpenAI 兼容层接上去也只是换一种方式返回兜底话术。`qa/chat` 与 OpenAI 兼容层建议同一次发布，二者共用 `AnswerPipeline`，分两次发只会多做一轮回归。
 
 落地顺序：模型通道验证通过 → `qa/chat` + 模式矩阵 → OpenAI 兼容层 → 凭据收紧，全部收在同一个版本里。
+
+---
+
+## 10. 实施记录（2026-12-08，远程环境实测）
+
+发布版本 `a2b5fcf`（`faq-platform` 部署 `ba3586b9fc75`），nginx 新增 `/openapi/`、`/v1/` 反代到 8082，`/srv/nohub/selftest.sh` 37 项全绿。
+
+| # | 场景 | 实测 | 结论 |
+| --- | --- | --- | --- |
+| 1 | FAQ 命中（`/openapi/v1/qa/ask`、`/qa/chat`、`/v1/chat/completions`） | 200，`source=FAQ`，`costMs=11–58` | 通过 |
+| 2 | 未命中生成 | 仅用本地桩验证：`source=GENERATED`，`usage` 112 tokens；真实网关仍不可达 | **待 Key** |
+| 3 | 多轮 `faq_session_id` | 原样回显并传入 `AskCommand`，历史走 `session_turn` | 通过 |
+| 4 | FAQ 租户调 chat | 临时把租户 1 切 `FAQ`：`/qa/chat` 403 `TENANT403`，`/v1` 403 `TENANT403`；已恢复 `BOTH` | 通过 |
+| 5 | SSE | `role` 分片 → 内容分片 → `stop` + `usage` → `[DONE]`；FAQ 命中时补发整段 | 通过 |
+| 6 | OpenAI 非流式 | 结构与官方一致，含 `faq_source`、`faq_session_id` | 通过 |
+| 7 | OpenAI 流式 | 同上 | 通过 |
+| 8 | `tools` | 400 `TOOLS_NOT_SUPPORTED` | 通过 |
+| 9 | 鉴权 | 无 token / 错 secret 401 `AUTH401` | 通过 |
+| 10 | 限流 | 10 并发打 demo-app：5 个 200、5 个 429 | 通过 |
+| 11 | 模型不可达 | 连接超时 3s 即失败（原 5s），日志含 `host/connectTimeoutMs/readTimeoutMs/costMs/err=HttpConnectTimeoutException` | 通过 |
+
+**唯一未闭环项**：`FAQ_LLM_BASE_URL` 仍指向不可达的 `apihub.agnes-ai.com`，服务器上没有第二把可用模型 Key；DeepSeek / DashScope / Ark / 智谱 / Moonshot 五家从服务器均可达（401，仅缺 Key）。补一把 Key 后只需改 `FAQ_LLM_BASE_URL`、`FAQ_LLM_API_KEY`、`FAQ_LLM_MODEL` 三项并重启，无需再改代码。
