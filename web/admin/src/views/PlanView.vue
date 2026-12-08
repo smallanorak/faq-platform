@@ -13,38 +13,41 @@
 
     <div class="card">
       <el-table v-loading="loading" :data="rows" stripe empty-text="还没有套餐，点右上角新建">
-        <el-table-column prop="code" label="编码" width="120" class-name="mono" />
-        <el-table-column prop="name" label="名称" min-width="150" />
-        <el-table-column label="模式" width="110">
+        <el-table-column prop="code" label="编码" width="90" class-name="mono" />
+        <el-table-column prop="name" label="名称" min-width="100" />
+        <el-table-column label="模式" width="100">
           <template #default="{ row }">{{ row.billingMode === 'TIME' ? '周期订阅' : '按量付费' }}</template>
         </el-table-column>
-        <el-table-column label="月费" width="100">
+        <el-table-column label="月费" width="90">
           <template #default="{ row }">{{ row.billingMode === 'TIME' ? yuan(row.priceCent) : '—' }}</template>
         </el-table-column>
-        <el-table-column label="包含调用" width="100">
-          <template #default="{ row }">{{ row.includedCalls > 0 ? row.includedCalls : '不限' }}</template>
+        <el-table-column label="包含调用" width="95" align="right">
+          <template #default="{ row }">{{ row.includedCalls > 0 ? row.includedCalls.toLocaleString() : '不限' }}</template>
         </el-table-column>
-        <el-table-column label="包含 token" width="110">
-          <template #default="{ row }">{{ row.includedTokens > 0 ? row.includedTokens : '不限' }}</template>
+        <el-table-column label="包含 token" width="105" align="right">
+          <template #default="{ row }">{{ row.includedTokens > 0 ? row.includedTokens.toLocaleString() : '不限' }}</template>
         </el-table-column>
-        <el-table-column label="超额单价" width="200">
-          <template #default="{ row }">{{ yuan(row.overageCallsCent) }}/千次 · {{ yuan(row.overageTokensCent) }}/千 token</template>
+        <el-table-column label="超额单价" width="150">
+          <template #default="{ row }">
+            <div v-if="row.overageCallsCent">{{ yuan(row.overageCallsCent) }}/千次</div>
+            <div v-if="row.overageTokensCent">{{ yuan(row.overageTokensCent) }}/千 token</div>
+            <div v-if="!row.overageCallsCent && !row.overageTokensCent">—</div>
+          </template>
         </el-table-column>
-        <el-table-column label="QPS/FAQ" width="110">
+        <el-table-column label="QPS/FAQ" width="120">
           <template #default="{ row }">{{ row.maxQps }} / {{ row.maxFaq }}</template>
         </el-table-column>
-        <el-table-column label="试用" width="80">
+        <el-table-column label="试用" width="70">
           <template #default="{ row }">{{ row.trialDays > 0 ? `${row.trialDays} 天` : '—' }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="88">
+        <el-table-column label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'" effect="light">
               {{ row.status === 'ENABLED' ? '启用' : '停用' }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="sortNo" label="排序" width="72" />
-        <el-table-column label="操作" width="140" fixed="right">
+        <el-table-column label="操作" width="120" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEditor(row)">编辑</el-button>
             <el-button link @click="toggle(row)">{{ row.status === 'ENABLED' ? '停用' : '启用' }}</el-button>

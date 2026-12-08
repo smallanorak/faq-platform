@@ -154,15 +154,11 @@ onMounted(load)
             </el-form-item>
           </el-form>
           <el-alert
-            v-else
+            v-if="customAllowed"
             type="info"
             :closable="false"
             show-icon
-            :title="
-              customAllowed
-                ? '平台默认模型由平台承担调用费用；切换到自有模型后 token 从你的套餐额度里扣。'
-                : '平台默认模型由平台承担调用费用；当前套餐未开放自有模型。'
-            "
+            title="平台默认模型由平台承担调用费用；切换到自有模型后 token 从你的套餐额度里扣。"
           />
 
           <div class="actions">

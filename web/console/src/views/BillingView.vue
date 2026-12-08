@@ -104,6 +104,8 @@ const notices = ref<Notice[]>([])
 const unreadCount = computed(() => notices.value.filter((item) => item.status === 'UNREAD').length)
 
 const channelOptions = computed(() => overview.value?.channels ?? [])
+const subscribePlan = computed(() => plans.value.find((item) => item.code === subscribeForm.planCode))
+const subscribeAmount = computed(() => (subscribePlan.value?.priceCent ?? 0) * (subscribeForm.months || 1))
 const channelLabel = (channel: string) => {
   if (channel === 'MOCK') return '沙箱支付（仅开发）'
   if (channel === 'MANUAL') return '人工转账（对公）'
@@ -498,9 +500,13 @@ onMounted(async () => {
 
     <el-dialog v-model="subscribeVisible" title="订阅套餐" width="420px">
       <el-form label-position="top">
-        <el-form-item label="套餐"><el-input :model-value="subscribeForm.planCode" disabled /></el-form-item>
+        <el-form-item label="套餐"><el-input :model-value="subscribePlan?.name || subscribeForm.planCode" disabled /></el-form-item>
         <el-form-item label="时长（月）">
           <el-input-number v-model="subscribeForm.months" :min="1" :max="36" style="width: 100%" />
+        </el-form-item>
+        <el-form-item label="应付金额">
+          <span class="amount">{{ yuan(subscribeAmount) }}</span>
+          <span class="amount-hint">（{{ yuan(subscribePlan?.priceCent ?? 0) }}/月 × {{ subscribeForm.months }} 个月）</span>
         </el-form-item>
         <el-form-item label="支付通道">
           <el-select v-model="subscribeForm.channel" style="width: 100%" placeholder="请选择支付通道">
@@ -569,11 +575,30 @@ onMounted(async () => {
 }
 .plan-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 16px;
+}
+.amount {
+  font-size: 20px;
+  font-weight: 700;
+  color: #2f5fd0;
+}
+.amount-hint {
+  margin-left: 8px;
+  color: #9aa4b2;
+  font-size: 12px;
 }
 .plan {
   border: 1px solid #e5e7eb;
+  height: 100%;
+}
+.plan :deep(.el-card__body) {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.plan :deep(.el-button) {
+  margin-top: auto;
 }
 .plan.active {
   border-color: #2f5fd0;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import type { UploadFile } from 'element-plus'
 import { request } from '@/utils/request'
 import { useRouter } from 'vue-router'
 
@@ -91,7 +92,13 @@ async function removeItem(index: number) {
       <el-col :span="9">
         <el-card>
           <template #header><b>1. 选择文档</b></template>
-          <el-upload drag :auto-upload="false" :show-file-list="false" accept=".txt,.md,.markdown" :on-change="(f: any) => onFile(f.raw)">
+          <el-upload
+            drag
+            :auto-upload="false"
+            :show-file-list="false"
+            accept=".txt,.md,.markdown"
+            :on-change="(f: UploadFile) => f.raw && onFile(f.raw)"
+          >
             <div class="upload-text">拖入 txt / md 文件，或点击选择</div>
             <div class="upload-hint">最大 1MB；也可以直接粘贴到下方</div>
           </el-upload>

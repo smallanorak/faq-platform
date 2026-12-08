@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { UploadFile } from 'element-plus'
 import { request } from '@/utils/request'
 
 interface Word {
@@ -179,7 +180,22 @@ async function remove(row: Word) {
   await load()
 }
 
+async function readImportFile(file: UploadFile) {
+  if (!file.raw) return
+  if (file.raw.size > 1024 * 1024) {
+    ElMessage.warning('文件不能超过 1MB')
+    return
+  }
+  importForm.content = await file.raw.text()
+  importForm.filename = file.name || '导入.txt'
+  importResult.value = null
+}
+
 async function runImport(preview: boolean) {
+  if (!importForm.content.trim()) {
+    ElMessage.warning('请先填写或选择导入内容')
+    return
+  }
   importResult.value = await request<ImportResult>({
     url: '/sensitive-words/import',
     method: 'post',
@@ -371,6 +387,11 @@ onMounted(async () => {
       <el-form label-position="top">
         <el-form-item label="内容（每行一词，或 word,category,action；# 开头为注释）">
           <el-input v-model="importForm.content" type="textarea" :rows="8" placeholder="示例：&#10;退款到账时间,AD,MASK&#10;最便宜" />
+        </el-form-item>
+        <el-form-item label="或从 txt / csv 文件读取（≤ 1MB，读取后可在上方继续编辑）">
+          <el-upload :auto-upload="false" :show-file-list="false" accept=".txt,.csv,.md" :on-change="readImportFile">
+            <el-button>选择文件</el-button>
+          </el-upload>
         </el-form-item>
       </el-form>
       <el-alert v-if="importResult" type="info" :closable="false" style="margin-bottom: 10px">
