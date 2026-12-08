@@ -375,6 +375,37 @@ class TenantModelConfigServiceTest {
     }
 
     @Test
+    @DisplayName("自有模型被出站网关拦下返回 503 时，说明请求未到模型后端")
+    void customProbeExplainsGatewayBlock() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] bytes = "upstream connect error or disconnect/reset before headers. reset reason: connection timeout"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/plain");
+            exchange.sendResponseHeaders(503, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            TenantModelConfigService.ProbeResult result = service.probe(
+                    1L,
+                    new TenantModelConfigService.SaveCommand(
+                            "CUSTOM",
+                            null,
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                            "agnes-2.5-flash",
+                            "sk-ok"));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.message()).contains("网关", "503", "出站", "upstream connect error");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     @DisplayName("平台默认已接入生成但缺 API Key 时提示未配置，不发外部请求")
     void platformProbeWithoutKeyIsReported() {
         TenantModelConfigService platform = new TenantModelConfigService(

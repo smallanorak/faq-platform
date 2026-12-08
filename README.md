@@ -461,6 +461,32 @@ export FAQ_PIPELINE_STEPS_GENERATE=true
 
 `llm-openai` 走 OpenAI 兼容协议，DeepSeek / Qwen / 豆包 / 本地 vLLM 只改 `base-url` 与 `model`。提示词不放插件里：系统提示词由 `faq.plugin.llm.openai.system-prompt` 提供，召回候选作为「参考资料」注入，`max-context-items` 与 `max-context-chars` 控制注入量。
 
+### 远程服务器出站检查
+
+平台默认模型和租户自有模型都由**应用进程所在服务器**发起请求，控制台里的「测试连接」也是同一出口。只测 ping 或 TCP 不够：网关可能 443 可连，但 HTTP 层返回 503，请求并没到模型后端。
+
+在部署机上直接跑仓库自带脚本：
+
+```bash
+FAQ_LLM_BASE_URL=https://apihub.agnes-ai.com/v1 \
+FAQ_LLM_API_KEY=sk-xxx \
+FAQ_LLM_MODEL=agnes-2.5-flash \
+bash scripts/check-model-egress.sh
+```
+
+脚本依次检查 DNS、TCP、TLS + `POST /chat/completions`，并打印 HTTP 状态、`server` 头和响应体：
+
+| 结果 | 含义 |
+| --- | --- |
+| HTTP 2xx | 出站通，模型真实返回；控制台测试连接也应通过 |
+| HTTP 401/403 | 网络通，Key、套餐或 IP 白名单被拒 |
+| HTTP 404 | 网络通，`base-url` 少了 `/v1` 或模型名不存在 |
+| HTTP 429 | 网络通，供应商限流，降低并发或排队重试 |
+| HTTP 503 + `server: envoy` 或 `upstream connect error` | 请求被服务器出站网关/代理拦下，或供应商上游不可达；不是 Key 问题 |
+| HTTP 000 | 没拿到响应，按 curl 错误查 DNS、TLS、连接超时 |
+
+远程服务器必须放行 `base-url` 对应域名的 HTTPS 出站（通常 443）；使用 `apihub.agnes-ai.com` 时放行该域名，模型名按供应商文档填写（当前为 `agnes-2.5-flash`）。安全组、公司代理、云厂商出站策略任一层拦截，控制台都会显示失败原因。
+
 ### 提示词与计量
 
 提示词分两级：`faq.plugin.llm.openai.system-prompt` 是全局默认值，租户需要自己的口径时用管理端接口覆盖，存 `tenant.llm_system_prompt`。

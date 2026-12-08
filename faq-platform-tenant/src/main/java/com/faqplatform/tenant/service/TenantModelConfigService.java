@@ -20,6 +20,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -332,6 +333,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 message = "连接正常";
             } else if (response.statusCode() == 429) {
                 message = "模型服务限流（429）：当前并发或调用频率已超限，可能排队等待，请降低并发或稍后重试";
+            } else if (response.statusCode() == 503 && looksLikeGatewayFailure(response)) {
+                message = "模型网关返回 503：请求在到达模型服务前被中断，请检查服务器出站白名单、代理或供应商状态";
             } else if (response.statusCode() >= 500) {
                 message = "模型服务暂时不可用（" + response.statusCode() + "）";
             } else {
@@ -366,6 +369,17 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
         String text = label == null ? message : label + "：" + message;
         return new ProbeResult(ok, latencyMs, text, ok ? ProbeResult.OK : ProbeResult.FAILED);
+    }
+
+    /** 503 且来自 Envoy 等网关时，说明请求没到模型后端，通常是服务器出站被拦或上游不可达。 */
+    private static boolean looksLikeGatewayFailure(HttpResponse<String> response) {
+        String server = response.headers().firstValue("server").orElse("").toLowerCase(Locale.ROOT);
+        String body = response.body() == null ? "" : response.body().toLowerCase(Locale.ROOT);
+        return server.contains("envoy")
+                || body.contains("upstream connect error")
+                || body.contains("no healthy upstream")
+                || body.contains("connection timeout")
+                || body.contains("connection refused");
     }
 
     private static String hostOf(String endpoint) {
