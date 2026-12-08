@@ -2,6 +2,7 @@ package com.faqplatform.filter.sensitive;
 
 import com.faqplatform.core.model.FilterDecision;
 import com.faqplatform.core.spi.FilterPlugin;
+import com.faqplatform.core.text.PiiMasker;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;

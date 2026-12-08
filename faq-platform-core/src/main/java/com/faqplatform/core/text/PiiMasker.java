@@ -1,4 +1,4 @@
-package com.faqplatform.filter.sensitive;
+package com.faqplatform.core.text;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;

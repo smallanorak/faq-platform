@@ -1,4 +1,4 @@
-package com.faqplatform.filter.sensitive;
+package com.faqplatform.core.text;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,14 +73,9 @@ class PiiMaskerTest {
     }
 
     @Test
-    @DisplayName("插件关闭 PII 打码后号码原样通过")
-    void pluginCanDisablePii() {
-        SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(
-                java.util.List.of(), null, 0L, null, false);
-        assertEquals("手机 13812345678", plugin.check(1L, "手机 13812345678").text());
-
-        SensitiveWordFilterPlugin on = new SensitiveWordFilterPlugin(
-                java.util.List.of(), null, 0L, null, true);
-        assertEquals("手机 138****5678", on.check(1L, "手机 13812345678").text());
+    @DisplayName("打码是幂等的：对已打码文本再跑一次不会继续变短")
+    void idempotent() {
+        String once = PiiMasker.mask("手机 13812345678").text();
+        assertEquals(once, PiiMasker.mask(once).text());
     }
 }
