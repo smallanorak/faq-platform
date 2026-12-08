@@ -13,8 +13,12 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param enabled   是否启用
  * @param wordsFile 外部词表文件路径；为空表示不启用文件来源
+ * @param piiMask   是否对手机号、身份证、银行卡、邮箱等个人信息自动打码
  * @param words     内联词表，文件未配置或读取失败时使用
  */
 @ConfigurationProperties(prefix = "faq.filter.sensitive")
 public record SensitiveWordProperties(
-        @DefaultValue("true") boolean enabled, @DefaultValue("") String wordsFile, @DefaultValue List<String> words) {}
+        @DefaultValue("true") boolean enabled,
+        @DefaultValue("") String wordsFile,
+        @DefaultValue("true") boolean piiMask,
+        @DefaultValue List<String> words) {}

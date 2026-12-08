@@ -39,6 +39,8 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
     private final Path wordsFile;
     /** 磁盘 stat 的最小间隔；测试注入 0 以便立即观察变更。 */
     private final long reloadCheckMillis;
+    /** 是否对个人信息打码；关掉后只做词表判定。 */
+    private final boolean piiMask;
 
     /** 当前生效词表，读多写少，用 volatile 保证切换原子可见。 */
     private volatile List<String> activeWords;
@@ -57,15 +59,31 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
     }
 
     public SensitiveWordFilterPlugin(List<String> words, String wordsFile, SensitiveWordStore store) {
-        this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS, store);
+        this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS, store, true);
     }
 
-    /** 可见性放宽到包级：仅供测试把检查间隔压到 0，生产走上面三个构造器。 */
+    /** PII 打码开关由配置决定：默认开启，关闭后只走词表判定。 */
+    public SensitiveWordFilterPlugin(
+            List<String> words, String wordsFile, SensitiveWordStore store, boolean piiMask) {
+        this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS, store, piiMask);
+    }
+
+    /** 可见性放宽到包级：仅供测试把检查间隔压到 0，生产走上面几个构造器。 */
     SensitiveWordFilterPlugin(List<String> words, String wordsFile, long reloadCheckMillis) {
-        this(words, wordsFile, reloadCheckMillis, null);
+        this(words, wordsFile, reloadCheckMillis, null, true);
     }
 
     SensitiveWordFilterPlugin(List<String> words, String wordsFile, long reloadCheckMillis, SensitiveWordStore store) {
+        this(words, wordsFile, reloadCheckMillis, store, true);
+    }
+
+    SensitiveWordFilterPlugin(
+            List<String> words,
+            String wordsFile,
+            long reloadCheckMillis,
+            SensitiveWordStore store,
+            boolean piiMask) {
+        this.piiMask = piiMask;
         this.store = store;
         this.inlineWords = normalize(words);
         this.wordsFile = (wordsFile == null || wordsFile.isBlank()) ? null : Paths.get(wordsFile.trim());
@@ -99,7 +117,8 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
         }
         List<SensitiveWordEntry> entries = effectiveEntries(tenantId);
         if (entries.isEmpty()) {
-            return FilterDecision.pass(text);
+            // 没有词也要打码：真实号码泄露和词表是否为空无关
+            return FilterDecision.pass(maskPii(tenantId, text));
         }
         String masked = text;
         for (SensitiveWordEntry entry : entries) {
@@ -120,7 +139,19 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
             log.info("[tenant={}] 命中敏感词，类别={}", tenantId, entry.category());
             return FilterDecision.block("命中敏感词");
         }
-        return FilterDecision.pass(masked);
+        return FilterDecision.pass(maskPii(tenantId, masked));
+    }
+
+    /** 个人信息打码；只记条数不记原文，日志本身也不能成为泄露渠道。 */
+    private String maskPii(Long tenantId, String text) {
+        if (!piiMask || text == null || text.isEmpty()) {
+            return text;
+        }
+        PiiMasker.Result result = PiiMasker.mask(text);
+        if (result.count() > 0) {
+            log.info("[tenant={}] 命中个人信息 {} 处，已打码", tenantId, result.count());
+        }
+        return result.text();
     }
 
     /** 内联/文件词按 BLOCK 处理，库内词保留各自动作；长词优先，避免短词先命中掩盖长词。 */

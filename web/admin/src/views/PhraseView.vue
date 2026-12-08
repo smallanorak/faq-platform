@@ -109,7 +109,16 @@ const scenes = [
   { value: 'GREETING', text: '开场白' },
   { value: 'FALLBACK', text: '兜底' },
   { value: 'TRANSFER_HUMAN', text: '转人工' },
-  { value: 'CLOSING', text: '结束语' }
+  { value: 'CLOSING', text: '结束语' },
+  { value: 'SERVICE_HOURS', text: '服务时间' },
+  { value: 'ORDER_STATUS', text: '订单进度' },
+  { value: 'SHIPPING', text: '发货物流' },
+  { value: 'REFUND', text: '退款退货' },
+  { value: 'INVOICE', text: '发票开具' },
+  { value: 'ACCOUNT', text: '账号登录' },
+  { value: 'PRICE', text: '价格优惠' },
+  { value: 'COMPLAINT', text: '投诉安抚' },
+  { value: 'BUSY', text: '排队提示' }
 ]
 
 const rows = ref<Phrase[]>([])
