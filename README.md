@@ -575,6 +575,22 @@ bash scripts/check-model-egress.sh
 
 远程服务器必须放行 `base-url` 对应域名的 HTTPS 出站（通常 443）；使用 `apihub.agnes-ai.com` 时放行该域名，模型名按供应商文档填写（当前为 `agnes-2.5-flash`）。安全组、公司代理、云厂商出站策略任一层拦截，控制台都会显示失败原因。
 
+### 出站代理（可选）
+
+如果网关域名在服务器出口被 DNS 污染或 SNI 阻断（`apihub.agnes-ai.com` 就是这种情况：TCP 通、TLS 一发 ClientHello 就被 RST），不用改代码，给 faq-platform 这一个进程加 HTTP 代理即可：
+
+```bash
+# 先用任意 Clash/mihomo 内核在本机起一个 mixed-port 7890，只监听 127.0.0.1
+sudo mkdir -p /etc/systemd/system/faq-platform.service.d
+sudo tee /etc/systemd/system/faq-platform.service.d/proxy.conf >/dev/null <<'EOF'
+[Service]
+Environment="JAVA_TOOL_OPTIONS=-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=7890 -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=7890 -Dhttp.nonProxyHosts=localhost|127.0.0.1|10.0.0.4"
+EOF
+sudo systemctl daemon-reload && sudo systemctl restart faq-platform
+```
+
+代理走 `CONNECT host:443`，域名交给代理端解析，所以同时绕开 DNS 投毒与 SNI 阻断，`/etc/hosts` 改不改都没用。JDBC 不经过 HTTP 代理，数据库连接不受影响。验证：`curl -x http://127.0.0.1:7890 https://apihub.agnes-ai.com/v1/models` 返回 `401`（缺 Key）或 `200`（带 Key）即表示出站打通。
+
 ### 多网关自动切换
 
 单个网关被墙、限流或临时故障时，生成不该整段降级成兜底话术。`llm-openai` 支持「主用 + 备用」按顺序尝试：
