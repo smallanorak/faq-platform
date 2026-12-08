@@ -122,6 +122,11 @@ function yuan(cent: number) {
   return '¥' + (cent / 100).toFixed(2)
 }
 
+/** 千次/千 token 单价也按元展示，避免“分”这种内部记账单位出现在门户 */
+function perThousand(cent: number) {
+  return '¥' + (cent / 100).toFixed(2)
+}
+
 async function load() {
   const [o, p] = await Promise.all([
     request<Overview>({ url: '/billing/overview', method: 'get' }),
@@ -378,10 +383,10 @@ onMounted(async () => {
               <li v-if="plan.includedCalls">含 {{ plan.includedCalls.toLocaleString() }} 次请求</li>
               <li v-if="plan.includedTokens">含 {{ (plan.includedTokens / 1000).toLocaleString() }}k token</li>
               <li v-if="plan.overageCallsCent">
-                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ plan.overageCallsCent }} 分/千次
+                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ perThousand(plan.overageCallsCent) }}/千次
               </li>
               <li v-if="plan.overageTokensCent">
-                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ plan.overageTokensCent }} 分/千 token
+                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ perThousand(plan.overageTokensCent) }}/千 token
               </li>
               <li>QPS {{ plan.maxQps }} · FAQ 上限 {{ plan.maxFaq }}</li>
               <li>{{ plan.allowCustomModel ? '支持自有模型' : '仅平台模型' }}</li>

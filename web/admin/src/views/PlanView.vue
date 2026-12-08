@@ -18,8 +18,8 @@
         <el-table-column label="模式" width="110">
           <template #default="{ row }">{{ row.billingMode === 'TIME' ? '周期订阅' : '按量付费' }}</template>
         </el-table-column>
-        <el-table-column label="月费" width="90">
-          <template #default="{ row }">{{ row.billingMode === 'TIME' ? `${row.priceCent} 分` : '—' }}</template>
+        <el-table-column label="月费" width="100">
+          <template #default="{ row }">{{ row.billingMode === 'TIME' ? yuan(row.priceCent) : '—' }}</template>
         </el-table-column>
         <el-table-column label="包含调用" width="100">
           <template #default="{ row }">{{ row.includedCalls > 0 ? row.includedCalls : '不限' }}</template>
@@ -27,8 +27,8 @@
         <el-table-column label="包含 token" width="110">
           <template #default="{ row }">{{ row.includedTokens > 0 ? row.includedTokens : '不限' }}</template>
         </el-table-column>
-        <el-table-column label="超额单价" width="150">
-          <template #default="{ row }">{{ row.overageCallsCent }} / {{ row.overageTokensCent }}</template>
+        <el-table-column label="超额单价" width="200">
+          <template #default="{ row }">{{ yuan(row.overageCallsCent) }}/千次 · {{ yuan(row.overageTokensCent) }}/千 token</template>
         </el-table-column>
         <el-table-column label="QPS/FAQ" width="110">
           <template #default="{ row }">{{ row.maxQps }} / {{ row.maxFaq }}</template>
@@ -74,8 +74,14 @@
               <el-option label="年" value="YEAR" />
             </el-select>
           </el-form-item>
-          <el-form-item label="月费（分）">
-            <el-input-number v-model="form.priceCent" :min="0" controls-position="right" />
+          <el-form-item label="月费（元）">
+            <el-input-number
+              v-model="yuanForm.price"
+              :min="0"
+              :precision="2"
+              :step="1"
+              controls-position="right"
+            />
           </el-form-item>
           <el-form-item label="试用天数">
             <el-input-number v-model="form.trialDays" :min="0" :max="365" controls-position="right" />
@@ -86,11 +92,23 @@
           <el-form-item label="包含 token 数">
             <el-input-number v-model="form.includedTokens" :min="0" controls-position="right" />
           </el-form-item>
-          <el-form-item label="超额调用单价（分/千次）">
-            <el-input-number v-model="form.overageCallsCent" :min="0" controls-position="right" />
+          <el-form-item label="超额调用单价（元/千次）">
+            <el-input-number
+              v-model="yuanForm.overageCalls"
+              :min="0"
+              :precision="2"
+              :step="0.1"
+              controls-position="right"
+            />
           </el-form-item>
-          <el-form-item label="超额 token 单价（分/千 token）">
-            <el-input-number v-model="form.overageTokensCent" :min="0" controls-position="right" />
+          <el-form-item label="超额 token 单价（元/千 token）">
+            <el-input-number
+              v-model="yuanForm.overageTokens"
+              :min="0"
+              :precision="2"
+              :step="0.1"
+              controls-position="right"
+            />
           </el-form-item>
           <el-form-item label="QPS 上限">
             <el-input-number v-model="form.maxQps" :min="1" controls-position="right" />
@@ -153,6 +171,21 @@ const blank = (): Plan => ({
 
 const form = reactive<Plan>(blank())
 
+/** 界面上人民币统一按元录入与展示，入库仍是分，避免改动计费链路 */
+const yuanForm = reactive({ price: 0, overageCalls: 0, overageTokens: 0 })
+
+function yuan(cent: number) {
+  return '¥' + ((cent || 0) / 100).toFixed(2)
+}
+
+function toYuan(cent: number) {
+  return Math.round(cent || 0) / 100
+}
+
+function toCent(value: number) {
+  return Math.round((value || 0) * 100)
+}
+
 async function load() {
   loading.value = true
   try {
@@ -166,6 +199,9 @@ async function load() {
 
 function openEditor(row?: Plan) {
   Object.assign(form, row ? { ...row } : blank())
+  yuanForm.price = toYuan(form.priceCent)
+  yuanForm.overageCalls = toYuan(form.overageCallsCent)
+  yuanForm.overageTokens = toYuan(form.overageTokensCent)
   editingCode.value = row?.code || ''
   editorVisible.value = true
 }
@@ -179,6 +215,9 @@ async function save() {
     ...form,
     code,
     name: form.name.trim(),
+    priceCent: toCent(yuanForm.price),
+    overageCallsCent: toCent(yuanForm.overageCalls),
+    overageTokensCent: toCent(yuanForm.overageTokens),
     period: form.billingMode === 'TIME' ? form.period : null
   }
   saving.value = true
