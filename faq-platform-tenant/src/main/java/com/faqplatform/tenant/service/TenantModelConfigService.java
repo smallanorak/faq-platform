@@ -96,7 +96,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                         + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 1",
                 tenantId);
         if (rows.isEmpty()) {
-            return platformView();
+            return platformView(tenantId);
         }
         Map<String, Object> row = rows.get(0);
         return new ModelView(
@@ -110,12 +110,13 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 toInstant(row.get("last_check_at")),
                 row.get("last_check_ok") == null ? null : toBoolean(row.get("last_check_ok")),
                 row.get("last_check_msg") == null ? null : String.valueOf(row.get("last_check_msg")),
-                true);
+                true,
+                customModelAllowed(tenantId));
     }
 
     /** 平台默认模型的视图：把平台侧实际配置的模型名与生成链路状态带给门户，便于自查。 */
-    private ModelView platformView() {
-        return ModelView.platform(platformModel);
+    private ModelView platformView(long tenantId) {
+        return ModelView.platform(platformModel, customModelAllowed(tenantId));
     }
 
     /** 保存配置：PLATFORM 只清掉自有配置；CUSTOM 校验套餐开关与必填项。 */
@@ -127,7 +128,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             jdbc.update("UPDATE tenant_model_config SET deleted = 1 WHERE tenant_id = ? AND deleted = 0", tenantId);
             invalidate(tenantId);
             publish("MODEL_CONFIG_RESET", tenantId, "source=PLATFORM", operatorId);
-            return platformView();
+            return platformView(tenantId);
         }
         if (!SOURCE_CUSTOM.equals(source)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "source 只能是 PLATFORM 或 CUSTOM");
@@ -198,6 +199,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 : command.source().trim().toUpperCase();
         if (SOURCE_PLATFORM.equals(source)) {
             return probePlatform();
+        }
+        if (!customModelAllowed(tenantId)) {
+            return ProbeResult.notConfigured("当前套餐不支持自有模型，请升级到专业版");
         }
         String baseUrl = trimToNull(command.baseUrl());
         String model = trimToNull(command.model());
@@ -358,13 +362,22 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     }
 
     private void requireCustomModelAllowed(long tenantId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT p.allow_custom_model FROM tenant t JOIN plan p ON p.code = t.plan_code "
-                        + "WHERE t.id = ? AND t.deleted = 0",
-                tenantId);
-        boolean allowed = !rows.isEmpty() && toBoolean(rows.get(0).get("allow_custom_model"));
-        if (!allowed) {
+        if (!customModelAllowed(tenantId)) {
             throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "当前套餐不支持自有模型，请升级到专业版");
+        }
+    }
+
+    /** 套餐是否开放自有模型；查询异常时按放开处理，避免基础设施抖动误伤正常租户。 */
+    private boolean customModelAllowed(long tenantId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT p.allow_custom_model FROM tenant t JOIN plan p ON p.code = t.plan_code "
+                            + "WHERE t.id = ? AND t.deleted = 0",
+                    tenantId);
+            return !rows.isEmpty() && toBoolean(rows.get(0).get("allow_custom_model"));
+        } catch (RuntimeException ex) {
+            log.debug("读取套餐自有模型开关失败，按放开处理：tenantId={}", tenantId, ex);
+            return true;
         }
     }
 
@@ -462,8 +475,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     public record SaveCommand(String source, String provider, String baseUrl, String model, String apiKey) {}
 
     /**
-     * @param keyMasked       Key 永不回明文，只给一个固定掩码提示「已配置」
-     * @param generateEnabled 平台默认模型是否接入生成链路；自有模型固定为 true，前端据此展示状态
+     * @param keyMasked          Key 永不回明文，只给一个固定掩码提示「已配置」
+     * @param generateEnabled    平台默认模型是否接入生成链路；自有模型固定为 true，前端据此展示状态
+     * @param customModelAllowed 当前套餐是否开放自有模型；false 时前端在切换来源时就提示，不必等保存/探测报错
      */
     public record ModelView(
             Long id,
@@ -476,13 +490,18 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             Instant lastCheckAt,
             Boolean lastCheckOk,
             String lastCheckMsg,
-            Boolean generateEnabled) {
+            Boolean generateEnabled,
+            Boolean customModelAllowed) {
 
         public static ModelView platform() {
-            return platform(PlatformModel.absent());
+            return platform(PlatformModel.absent(), true);
         }
 
         public static ModelView platform(PlatformModel platform) {
+            return platform(platform, true);
+        }
+
+        public static ModelView platform(PlatformModel platform, boolean customModelAllowed) {
             PlatformModel model = platform == null ? PlatformModel.absent() : platform;
             return new ModelView(
                     null,
@@ -495,7 +514,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     null,
                     null,
                     null,
-                    model.generateStepEnabled() && model.enabled());
+                    model.generateStepEnabled() && model.enabled(),
+                    customModelAllowed);
         }
     }
 
@@ -527,5 +547,6 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
     }
 }
+
 
 

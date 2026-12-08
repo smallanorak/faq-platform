@@ -72,6 +72,7 @@ class ConsoleModelControllerTest {
                         Instant.parse("2026-12-06T00:00:00Z"),
                         true,
                         "连接正常",
+                        true,
                         true));
 
         mockMvc.perform(put("/api/v1/console/model")

@@ -15,6 +15,7 @@ interface ModelView {
   lastCheckOk?: boolean
   lastCheckMsg?: string
   generateEnabled?: boolean
+  customModelAllowed?: boolean
 }
 
 interface ProbeResult {
@@ -30,6 +31,16 @@ const probing = ref(false)
 const probeResult = ref<ProbeResult | null>(null)
 const form = reactive({ source: 'PLATFORM', provider: 'OPENAI_COMPAT', baseUrl: '', model: '', apiKey: '' })
 
+/** 套餐未开放自有模型时，切换来源即拦截，不让用户填完再在保存/探测处吃报错 */
+const customAllowed = computed(() => current.value?.customModelAllowed !== false)
+
+function onSourceChange(value: string | number | boolean | undefined) {
+  if (value === 'CUSTOM' && !customAllowed.value) {
+    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
+    form.source = 'PLATFORM'
+  }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -43,6 +54,10 @@ async function load() {
 }
 
 async function save() {
+  if (form.source === 'CUSTOM' && !customAllowed.value) {
+    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
+    return
+  }
   await request({
     url: '/model',
     method: 'put',
@@ -67,6 +82,10 @@ function probeError(error: unknown) {
 }
 
 async function probe() {
+  if (form.source === 'CUSTOM' && !customAllowed.value) {
+    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
+    return
+  }
   if (form.source === 'CUSTOM' && (!form.baseUrl.trim() || !form.model.trim())) {
     ElMessage.warning('请先填写 Base URL 与模型名')
     return
@@ -109,10 +128,19 @@ onMounted(load)
       <el-col :span="14">
         <el-card v-loading="loading">
           <template #header><b>模型来源</b></template>
-          <el-radio-group v-model="form.source">
+          <el-radio-group v-model="form.source" @change="onSourceChange">
             <el-radio-button value="PLATFORM">平台默认</el-radio-button>
             <el-radio-button value="CUSTOM">自有模型</el-radio-button>
           </el-radio-group>
+
+          <el-alert
+            v-if="!customAllowed"
+            type="warning"
+            :closable="false"
+            show-icon
+            style="margin-top: 12px"
+            title="当前套餐未开放自有模型，切到自有模型会被拦回平台默认；升级到专业版后可用。"
+          />
 
           <el-form v-if="form.source === 'CUSTOM'" label-position="top" style="margin-top: 18px">
             <el-form-item label="Base URL（OpenAI 兼容，含 /v1）">
@@ -130,7 +158,11 @@ onMounted(load)
             type="info"
             :closable="false"
             show-icon
-            title="平台默认模型由平台承担调用费用；切换到自有模型后 token 从你的套餐额度里扣。"
+            :title="
+              customAllowed
+                ? '平台默认模型由平台承担调用费用；切换到自有模型后 token 从你的套餐额度里扣。'
+                : '平台默认模型由平台承担调用费用；当前套餐未开放自有模型。'
+            "
           />
 
           <div class="actions">

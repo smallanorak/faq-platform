@@ -126,6 +126,22 @@ class TenantModelConfigServiceTest {
     }
 
     @Test
+    @DisplayName("试用套餐在视图里就标记自有模型不可用，探测直接提示升级而不发请求")
+    void trialPlanBlocksCustomModelUpfront() {
+        TenantModelConfigService.ModelView view = service.current(2L);
+
+        assertThat(view.source()).isEqualTo("PLATFORM");
+        assertThat(view.customModelAllowed()).isFalse();
+
+        TenantModelConfigService.ProbeResult result = service.probe(
+                2L, new TenantModelConfigService.SaveCommand(
+                        "CUSTOM", null, "https://api.example.com/v1", "m", "sk-1"));
+
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.NOT_CONFIGURED);
+        assertThat(result.message()).contains("套餐不支持自有模型");
+    }
+
+    @Test
     @DisplayName("平台默认未接入生成时，测试连接返回说明而不是参数错误")
     void platformProbeWithoutGenerationExplains() {
         TenantModelConfigService platform = new TenantModelConfigService(
