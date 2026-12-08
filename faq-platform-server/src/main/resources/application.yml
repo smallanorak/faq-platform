@@ -76,6 +76,7 @@ faq:
     steps:
       filter: ${FAQ_PIPELINE_STEPS_FILTER:true}
       rerank: ${FAQ_PIPELINE_STEPS_RERANK:false}
+      # 平台默认生成总开关；租户在门户配好自有模型后按租户生效，不受此开关限制
       generate: ${FAQ_PIPELINE_STEPS_GENERATE:false}
     # 命中与生成的取舍：
     #   faq-first 高分直出，有候选但分数不足才交给模型，零候选直接兜底（默认）
@@ -113,8 +114,9 @@ faq:
         api-key: ${FAQ_RERANK_API_KEY:}
         model: ${FAQ_RERANK_MODEL:text-embedding-3-small}
         timeout-ms: ${FAQ_RERANK_TIMEOUT_MS:5000}
-    # 生成插件（OpenAI 兼容协议）。默认关闭：未配密钥时不产生任何外部请求。
-    # 打开需要同时设 FAQ_LLM_ENABLED=true 与 faq.pipeline.steps.generate=true。
+    # 生成插件（OpenAI 兼容协议）。平台默认是否启用由 enabled 决定；
+    # 租户在门户保存自有模型后，即使这里关闭、pipeline.steps.generate=false，也按租户配置参与生成。
+    # 平台默认生成需要同时设 FAQ_LLM_ENABLED=true 与 faq.pipeline.steps.generate=true。
     # 门户「测试连接」按本段 base-url/model/api-key 组装真实请求，不受 enabled / generate 开关影响；
     # 缺任一项返回缺项说明，配置齐全则返回真实状态码、响应体与耗时。
     llm:

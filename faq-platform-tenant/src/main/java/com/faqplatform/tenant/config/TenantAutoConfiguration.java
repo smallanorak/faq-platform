@@ -79,8 +79,10 @@ public class TenantAutoConfiguration {
     public TenantModeGate tenantModeGate(
             DataSource dataSource,
             @Value("${faq.tenant.mode-cache-ttl:30s}") Duration modeCacheTtl,
-            ObjectProvider<com.faqplatform.core.tenant.QuotaGate> quotaGate) {
-        return new TenantModeGate(new JdbcTemplate(dataSource), modeCacheTtl, quotaGate.getIfAvailable());
+            ObjectProvider<com.faqplatform.core.tenant.QuotaGate> quotaGate,
+            ObjectProvider<com.faqplatform.core.spi.TenantLlmConfigStore> modelStore) {
+        return new TenantModeGate(
+                new JdbcTemplate(dataSource), modeCacheTtl, quotaGate.getIfAvailable(), modelStore.getIfAvailable());
     }
 
     /**

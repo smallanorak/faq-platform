@@ -6,18 +6,17 @@ import com.faqplatform.plugin.llm.openai.OpenAiQueryRewritePlugin;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
 /**
- * 生成插件装配。默认关闭：未配置密钥时不应产生任何外部请求，
- * 打开方式是 {@code faq.plugin.llm.openai.enabled=true} 并同时打开
- * {@code faq.pipeline.steps.generate}。
+ * 生成插件装配。插件始终装配，平台默认是否启用由 {@code faq.plugin.llm.openai.enabled}
+ * 控制；租户自有模型不受平台开关影响，只要配置可用就按租户生效。
+ *
+ * <p>平台默认生成还需要同时打开 {@code faq.pipeline.steps.generate}。</p>
  */
 @AutoConfiguration
 @EnableConfigurationProperties(OpenAiLlmProperties.class)
-@ConditionalOnProperty(prefix = "faq.plugin.llm.openai", name = "enabled", havingValue = "true")
 public class OpenAiLlmAutoConfiguration {
 
     @Bean

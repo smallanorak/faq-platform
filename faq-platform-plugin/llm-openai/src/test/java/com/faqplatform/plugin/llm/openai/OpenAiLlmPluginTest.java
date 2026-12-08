@@ -121,6 +121,58 @@ class OpenAiLlmPluginTest {
     }
 
     @Test
+    void nonStreamingJsonResponseIsAccepted() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = ("{\"choices\":[{\"message\":{\"content\":\"整段答案\"}}],"
+                            + "\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":3}}")
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(properties(baseUrl()));
+
+        LlmCompletion completion = plugin.complete(request(), null);
+
+        assertEquals("整段答案", completion.text(), "兼容只回整段 JSON 的服务");
+        assertTrue(completion.usage() != null && completion.usage().promptTokens() == 7);
+    }
+
+    @Test
+    void tenantOverrideMakesPluginAvailableWhenPlatformDisabled() {
+        TenantLlmConfigStore store = tenantId -> tenantId != null && tenantId == 9L
+                ? java.util.Optional.of(
+                        new TenantLlmConfigStore.LlmOverride("http://127.0.0.1:1/v1", "tenant-model", "tenant-key"))
+                : java.util.Optional.empty();
+        ObjectProvider<TenantLlmConfigStore> provider = org.mockito.Mockito.mock(ObjectProvider.class);
+        org.mockito.Mockito.when(provider.getIfAvailable()).thenReturn(store);
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(
+                new OpenAiLlmProperties(
+                        false,
+                        "http://127.0.0.1:1/v1",
+                        "",
+                        "platform-model",
+                        3000,
+                        256,
+                        0.2,
+                        "默认提示",
+                        3,
+                        600,
+                        200,
+                        true),
+                provider);
+
+        assertTrue(plugin.availableFor(9L), "租户配了自有模型，平台开关关闭也应可用");
+        assertTrue(plugin.tenantConfigured(9L));
+        assertTrue(!plugin.availableFor(1L), "没有自有配置的租户仍走平台开关");
+    }
+
+    @Test
     void tenantOverrideRedirectsModelAndKey() throws Exception {
         List<String> seenAuth = new ArrayList<>();
         List<String> seenBody = new ArrayList<>();

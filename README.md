@@ -934,7 +934,7 @@ faq:
     steps:
       filter: true
       rerank: false
-      generate: false            # 内网默认不调用大模型，FAQ 直出
+      generate: false            # 平台默认不调用大模型；租户配好自有模型后按租户生效，不受此开关限制
     answer-strategy: ${FAQ_PIPELINE_ANSWER_STRATEGY:faq-first}   # faq-first / hybrid / llm-first
     session-history-turns: ${FAQ_PIPELINE_SESSION_TURNS:3}       # 0 关闭多轮，写入也停止
     generate-max-tokens: ${FAQ_PIPELINE_GENERATE_MAX_TOKENS:512}
@@ -943,7 +943,8 @@ faq:
       enabled: true
       min-score: ${FAQ_MEMORY_MIN_SCORE:0.2}            # 召回分数下限，低于该值直接丢弃
     llm:
-      openai:                    # OpenAI 兼容协议，默认关闭
+      openai:                    # OpenAI 兼容协议；平台默认是否启用看 enabled
+        # 租户在门户保存自有模型后，即使这里 enabled=false、steps.generate=false，也按租户配置参与生成
         enabled: ${FAQ_LLM_ENABLED:false}
         base-url: ${FAQ_LLM_BASE_URL:https://api.openai.com/v1}
         api-key: ${FAQ_LLM_API_KEY:}                     # 只从环境变量注入
@@ -970,7 +971,7 @@ faq:
                                  # 写 redis 但容器没有 StringRedisTemplate 时启动失败
     # 凭据加密主密钥（64 位十六进制 = 32 字节）：配置后平台端可签发/轮换凭据，tenant_app 存密文；
     # 未配置时只能使用下面 apps 里的配置凭据（本地开发场景）
-    secret-key: ${FAQ_APP_SECRET_KEY:}
+    secret-key: ${FAQ_APP_SECRET_KEY:}   # 门户保存自有模型 Key 依赖这把主密钥；缺失时保存接口明确提示缺项
     # 上一把主密钥（可选）：轮换灰度期专用，当前密钥解不开才回落；加密永远用 secret-key
     secret-key-previous: ${FAQ_APP_SECRET_KEY_PREVIOUS:}
     # 凭据缓存时长：停用/轮换的最长生效延迟

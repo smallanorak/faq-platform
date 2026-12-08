@@ -1,5 +1,6 @@
 package com.faqplatform.core.config;
 
+import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.pipeline.AnswerPipeline;
 import com.faqplatform.core.pipeline.PipelineProperties;
 import com.faqplatform.core.pipeline.PluginRegistry;
@@ -14,6 +15,7 @@ import com.faqplatform.core.web.TraceIdFilter;
 import jakarta.servlet.Filter;
 import java.util.List;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -29,6 +31,24 @@ import org.springframework.context.annotation.Bean;
 @AutoConfiguration
 @EnableConfigurationProperties(PipelineProperties.class)
 public class FaqCoreAutoConfiguration {
+
+    /**
+     * 敏感字段主密钥：租户模型 Key、WebHook 与支付渠道密钥共用。
+     *
+     * <p>未配置时返回 null（Spring 注册为 NullBean），依赖方按「没有主密钥」明确报错，
+     * 而不是让保存流程看起来成功。生产环境启动门禁会要求该配置存在。</p>
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    public SecretCipher secretCipher(
+            @Value("${faq.openapi.secret-key:}") String secretKey,
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+        SecretCipher current = SecretCipher.fromHex(secretKey).orElse(null);
+        if (current == null) {
+            return null;
+        }
+        return SecretCipher.fromHex(previousKey).map(current::withPrevious).orElse(current);
+    }
 
     @Bean
     @ConditionalOnMissingBean

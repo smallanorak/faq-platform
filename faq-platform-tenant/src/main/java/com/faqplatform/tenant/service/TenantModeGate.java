@@ -1,5 +1,6 @@
 package com.faqplatform.tenant.service;
 
+import com.faqplatform.core.spi.TenantLlmConfigStore;
 import com.faqplatform.core.tenant.GenerationGate;
 import com.faqplatform.core.tenant.QuotaGate;
 import java.time.Duration;
@@ -35,16 +36,25 @@ public class TenantModeGate implements GenerationGate {
     private final JdbcTemplate jdbcTemplate;
     private final long ttlMillis;
     private final QuotaGate quotaGate;
+    /** 可选：租户自有模型存储。配了自有模型时不再受 FAQ-only 模式限制，但仍受额度约束。 */
+    private final TenantLlmConfigStore modelStore;
+
     private final Map<Long, CachedMode> cache = new ConcurrentHashMap<>();
 
     public TenantModeGate(JdbcTemplate jdbcTemplate, Duration ttl) {
-        this(jdbcTemplate, ttl, null);
+        this(jdbcTemplate, ttl, null, null);
     }
 
     public TenantModeGate(JdbcTemplate jdbcTemplate, Duration ttl, QuotaGate quotaGate) {
+        this(jdbcTemplate, ttl, quotaGate, null);
+    }
+
+    public TenantModeGate(
+            JdbcTemplate jdbcTemplate, Duration ttl, QuotaGate quotaGate, TenantLlmConfigStore modelStore) {
         this.jdbcTemplate = jdbcTemplate;
         this.ttlMillis = Math.max(0L, ttl.toMillis());
         this.quotaGate = quotaGate;
+        this.modelStore = modelStore;
     }
 
     @Override
@@ -53,10 +63,28 @@ public class TenantModeGate implements GenerationGate {
             return true;
         }
         String mode = modeOf(tenantId);
-        if (FAQ.equals(mode)) {
+        if (FAQ.equals(mode) && !hasCustomModel(tenantId)) {
             return false;
         }
         return quotaAllows(tenantId);
+    }
+
+    /**
+     * 租户在门户里显式配好自有模型时，视为该租户已选择生成能力。
+     *
+     * <p>接入模式 FAQ 是「默认只召回」；自有模型是更强的显式选择，不应出现「配了模型却永远
+     * 不参与回答」。额度闸门仍然生效，不能借自有模型绕过套餐次数。</p>
+     */
+    private boolean hasCustomModel(Long tenantId) {
+        if (modelStore == null) {
+            return false;
+        }
+        try {
+            return modelStore.findOverride(tenantId).isPresent();
+        } catch (RuntimeException ex) {
+            log.debug("[tenant={}] 读取自有模型配置失败，按 FAQ-only 处理", tenantId, ex);
+            return false;
+        }
     }
 
     /** 额度闸门取数失败一律放行：计费库故障不应扩大成大面积兜底。 */

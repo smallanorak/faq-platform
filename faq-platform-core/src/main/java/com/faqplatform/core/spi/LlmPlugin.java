@@ -51,4 +51,24 @@ public interface LlmPlugin extends FaqPlugin {
     default boolean streaming() {
         return false;
     }
+
+    /**
+     * 该租户当前是否有可用的生成能力。
+     *
+     * <p>默认等于全局 {@link #enabled()}；支持租户自有模型的实现可在租户配置可用时返回
+     * true，这样平台默认未接入生成链路时，租户自己配好的模型仍能真正参与问答。</p>
+     */
+    default boolean availableFor(Long tenantId) {
+        return enabled();
+    }
+
+    /**
+     * 该租户是否显式配置了自有模型。
+     *
+     * <p>Pipeline 用它判断「全局生成开关关闭时是否仍按租户配置生成」：平台开关是运维默认，
+     * 租户在门户里主动配好模型则视为该租户已选择生成。</p>
+     */
+    default boolean tenantConfigured(Long tenantId) {
+        return false;
+    }
 }

@@ -84,6 +84,18 @@ public class PluginRegistry {
         return llmPlugins.stream().filter(FaqPlugin::enabled).findFirst();
     }
 
+    /**
+     * 按租户取可用生成插件：平台开关关闭时，仍能识别租户自己配置的模型。
+     *
+     * <p>与 {@link #llm()} 的区别是判定粒度。能力矩阵仍用 {@link #llm()} 反映平台默认是否
+     * 接入生成链路，问答编排用本方法按租户决定。</p>
+     */
+    public Optional<LlmPlugin> llmFor(Long tenantId) {
+        return llmPlugins.stream()
+                .filter(plugin -> plugin.availableFor(tenantId))
+                .findFirst();
+    }
+
     public List<FilterPlugin> filters() {
         return filterPlugins.stream().filter(FaqPlugin::enabled).toList();
     }

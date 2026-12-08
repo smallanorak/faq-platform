@@ -177,6 +177,29 @@ class AnswerPipelineTest {
     }
 
     @Test
+    void tenantConfiguredModelGeneratesEvenWhenGlobalStepOff() {
+        StubLlm llm = new StubLlm();
+        llm.tenantConfigured = true;
+        AnswerPipeline pipeline = pipeline(0.3, 2, PipelineProperties.AnswerStrategy.FAQ_FIRST, false, llm, null);
+
+        AnswerResult result = pipeline.answer(command("换个说法问同一件事"));
+
+        assertEquals(AnswerResult.Source.GENERATED, result.source(), "租户已配置自有模型，不应被全局生成开关挡住");
+        assertEquals(1, llm.calls);
+    }
+
+    @Test
+    void globalStepOffStillFallsBackWithoutTenantConfig() {
+        StubLlm llm = new StubLlm();
+        AnswerPipeline pipeline = pipeline(0.3, 2, PipelineProperties.AnswerStrategy.FAQ_FIRST, false, llm, null);
+
+        assertEquals(
+                AnswerResult.Source.FALLBACK,
+                pipeline.answer(command("换个说法问同一件事")).source());
+        assertEquals(0, llm.calls);
+    }
+
+    @Test
     void hybridGeneratesEvenWithoutCandidates() {
         StubLlm llm = new StubLlm();
         AnswerPipeline pipeline = pipeline(0, 0, PipelineProperties.AnswerStrategy.HYBRID, true, llm, null);
@@ -461,6 +484,12 @@ class AnswerPipelineTest {
         private String answer = "模型答案";
         private LlmUsage usage = new LlmUsage(11, 4);
         private int calls;
+        private boolean tenantConfigured;
+
+        @Override
+        public boolean tenantConfigured(Long tenantId) {
+            return tenantConfigured;
+        }
 
         @Override
         public String name() {

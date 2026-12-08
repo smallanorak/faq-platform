@@ -243,9 +243,11 @@ public class AnswerPipeline {
         FaqHit top = hits.isEmpty() ? null : hits.get(0);
         boolean direct = top != null && top.score() >= request.threshold();
         boolean generationAllowed = generationAllowed(command.tenantId());
+        LlmPlugin llm = registry.llmFor(command.tenantId()).orElse(null);
+        // 平台默认生成开关是运维默认；租户显式配置自有模型时按该租户放行，否则「配了不能用」。
         boolean llmReady = generationAllowed
-                && properties.steps().generate()
-                && registry.llm().isPresent();
+                && llm != null
+                && (properties.steps().generate() || llm.tenantConfigured(command.tenantId()));
         PipelineProperties.AnswerStrategy strategy = properties.answerStrategy();
 
         if (direct && strategy != PipelineProperties.AnswerStrategy.LLM_FIRST) {
@@ -420,7 +422,7 @@ public class AnswerPipeline {
 
     private AnswerResult generate(
             SearchRequest request, List<FaqHit> hits, List<LlmTurn> history, String traceId, Consumer<String> onDelta) {
-        LlmPlugin plugin = registry.llm().orElse(null);
+        LlmPlugin plugin = registry.llmFor(request.tenantId()).orElse(null);
         if (plugin == null) {
             return fallback(request.tenantId(), hits, traceId);
         }

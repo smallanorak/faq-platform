@@ -329,6 +329,10 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             if (rows.isEmpty()) {
                 return null;
             }
+            if (!customModelAllowed(tenantId)) {
+                // 套餐降档后历史配置仍在库里，但不能继续生效，否则等于绕过套餐限制。
+                return null;
+            }
             Map<String, Object> row = rows.get(0);
             cipherText = row.get("api_key_enc") == null ? null : String.valueOf(row.get("api_key_enc"));
             baseUrl = row.get("base_url") == null ? null : String.valueOf(row.get("base_url"));

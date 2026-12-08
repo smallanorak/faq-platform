@@ -102,7 +102,7 @@ public class FaqDocumentService {
     }
 
     private QaPair toQaPair(long tenantId, String segment) {
-        LlmPlugin llm = llmPlugin();
+        LlmPlugin llm = llmPlugin(tenantId);
         if (llm != null) {
             try {
                 LlmCompletion completion =
@@ -120,13 +120,13 @@ public class FaqDocumentService {
         return fallbackPair(segment);
     }
 
-    private LlmPlugin llmPlugin() {
+    private LlmPlugin llmPlugin(long tenantId) {
         PluginRegistry registry = registryProvider.getIfAvailable();
         if (registry == null) {
             return null;
         }
         try {
-            return registry.llm().orElse(null);
+            return registry.llmFor(tenantId).orElse(null);
         } catch (RuntimeException ex) {
             return null;
         }

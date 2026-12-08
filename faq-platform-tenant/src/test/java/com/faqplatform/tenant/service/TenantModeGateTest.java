@@ -78,6 +78,30 @@ class TenantModeGateTest {
     }
 
     @Test
+    @DisplayName("FAQ 模式下配了自有模型也允许生成，但仍受额度约束")
+    void customModelUnlocksFaqMode() {
+        TenantModeGate withModel = new TenantModeGate(
+                jdbc,
+                Duration.ofMinutes(5),
+                tenantId -> true,
+                tenantId -> tenantId != null && tenantId == 1L
+                        ? java.util.Optional.of(new com.faqplatform.core.spi.TenantLlmConfigStore.LlmOverride(
+                                "http://127.0.0.1:9099/v1", "m", "sk"))
+                        : java.util.Optional.empty());
+
+        assertThat(withModel.allowGeneration(1L)).isTrue();
+        assertThat(withModel.allowGeneration(2L)).isTrue();
+
+        TenantModeGate quotaBlocked = new TenantModeGate(
+                jdbc,
+                Duration.ofMinutes(5),
+                tenantId -> false,
+                tenantId -> java.util.Optional.of(new com.faqplatform.core.spi.TenantLlmConfigStore.LlmOverride(
+                        "http://127.0.0.1:9099/v1", "m", "sk")));
+        assertThat(quotaBlocked.allowGeneration(1L)).isFalse();
+    }
+
+    @Test
     @DisplayName("额度闸门抛异常时放行，避免计费库故障扩面")
     void quotaFailureFailsOpen() {
         TenantModeGate quotaAware = new TenantModeGate(jdbc, Duration.ofMinutes(5), tenantId -> {

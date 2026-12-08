@@ -82,6 +82,17 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         return properties.enabled();
     }
 
+    /** 平台默认关闭时，只要租户配置了自有模型，这个插件对该租户仍然可用。 */
+    @Override
+    public boolean availableFor(Long tenantId) {
+        return enabled() || tenantConfigured(tenantId);
+    }
+
+    @Override
+    public boolean tenantConfigured(Long tenantId) {
+        return overrideFor(tenantId) != null;
+    }
+
     @Override
     public boolean streaming() {
         return true;
@@ -131,6 +142,11 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         if (response.statusCode() != 200) {
             throw new IllegalStateException("模型服务返回 " + response.statusCode() + "：" + readBriefly(response.body()));
         }
+        // 部分 OpenAI 兼容服务即使请求了 stream 也直接回整段 JSON，不能只按 SSE 解析。
+        String contentType = response.headers().firstValue("Content-Type").orElse("");
+        if (contentType.contains("application/json") && !contentType.contains("text/event-stream")) {
+            return readJsonCompletion(response.body(), onDelta);
+        }
         StringBuilder answer = new StringBuilder();
         LlmUsage usage = readStream(response.body(), delta -> {
             answer.append(delta);
@@ -139,6 +155,34 @@ public class OpenAiLlmPlugin implements LlmPlugin {
             }
         });
         return new LlmCompletion(answer.toString(), usage);
+    }
+
+    /** 非流式回包：从 choices[0].message.content 取整段答案，并解析 usage。 */
+    private LlmCompletion readJsonCompletion(InputStream body, java.util.function.Consumer<String> onDelta) {
+        try (InputStream in = body) {
+            JsonNode root = MAPPER.readTree(in.readAllBytes());
+            String content =
+                    root.path("choices").path(0).path("message").path("content").asText("");
+            if (onDelta != null && !content.isEmpty()) {
+                onDelta.accept(content);
+            }
+            return new LlmCompletion(content, usageOf(root.path("usage")));
+        } catch (IOException ex) {
+            throw new IllegalStateException("读取模型响应失败：" + ex.getMessage(), ex);
+        }
+    }
+
+    private static LlmUsage usageOf(JsonNode reported) {
+        if (!reported.isObject()) {
+            return null;
+        }
+        return new LlmUsage(
+                reported.hasNonNull("prompt_tokens")
+                        ? reported.get("prompt_tokens").asInt()
+                        : null,
+                reported.hasNonNull("completion_tokens")
+                        ? reported.get("completion_tokens").asInt()
+                        : null);
     }
 
     /**
@@ -165,13 +209,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 }
                 JsonNode reported = node.path("usage");
                 if (reported.isObject()) {
-                    usage = new LlmUsage(
-                            reported.hasNonNull("prompt_tokens")
-                                    ? reported.get("prompt_tokens").asInt()
-                                    : null,
-                            reported.hasNonNull("completion_tokens")
-                                    ? reported.get("completion_tokens").asInt()
-                                    : null);
+                    usage = usageOf(reported);
                 }
             }
         } catch (IOException ex) {
