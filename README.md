@@ -575,6 +575,29 @@ bash scripts/check-model-egress.sh
 
 远程服务器必须放行 `base-url` 对应域名的 HTTPS 出站（通常 443）；使用 `apihub.agnes-ai.com` 时放行该域名，模型名按供应商文档填写（当前为 `agnes-2.5-flash`）。安全组、公司代理、云厂商出站策略任一层拦截，控制台都会显示失败原因。
 
+### 多网关自动切换
+
+单个网关被墙、限流或临时故障时，生成不该整段降级成兜底话术。`llm-openai` 支持「主用 + 备用」按顺序尝试：
+
+```bash
+# 主用
+export FAQ_LLM_BASE_URL=https://apihub.agnes-ai.com/v1
+export FAQ_LLM_API_KEY=sk-xxx
+export FAQ_LLM_MODEL=agnes-3.0-flash
+# 备用（按需配，最多两条；base-url 留空自动跳过，api-key/model 留空继承主用）
+export FAQ_LLM_FALLBACK_1_BASE_URL=https://api.deepseek.com/v1
+export FAQ_LLM_FALLBACK_1_API_KEY=sk-yyy
+export FAQ_LLM_FALLBACK_1_MODEL=deepseek-chat
+```
+
+切换规则：
+
+- **会切**：连接失败、建连/读超时、`401/403/404/408/425/429`、`5xx`、响应读取出错
+- **不切**：`400/413/422` 这类请求本身非法，换网关没意义，直接失败
+- **不切**：已经向调用方输出过内容（流式已发 delta），避免两个网关各写半段
+- **租户自有模型不回落**：走租户自己的 `base-url`，失败就失败，不会偷偷用平台网关（口径与计费一致）
+- 全部失败时异常信息为 `所有模型网关均不可用：primary@host=...; fallback#1@host=...`，日志里 `role` 字段标明本次是哪个网关
+
 ### 提示词与计量
 
 提示词分两级：`faq.plugin.llm.openai.system-prompt` 是全局默认值，租户需要自己的口径时用管理端接口覆盖，存 `tenant.llm_system_prompt`。

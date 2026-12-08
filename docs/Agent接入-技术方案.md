@@ -269,3 +269,67 @@ token = "sk-faq-" + appId + "." + appSecret
 | 11 | 模型不可达 | 连接超时 3s 即失败（原 5s），日志含 `host/connectTimeoutMs/readTimeoutMs/costMs/err=HttpConnectTimeoutException` | 通过 |
 
 **唯一未闭环项**：`FAQ_LLM_BASE_URL` 仍指向不可达的 `apihub.agnes-ai.com`，服务器上没有第二把可用模型 Key；DeepSeek / DashScope / Ark / 智谱 / Moonshot 五家从服务器均可达（401，仅缺 Key）。补一把 Key 后只需改 `FAQ_LLM_BASE_URL`、`FAQ_LLM_API_KEY`、`FAQ_LLM_MODEL` 三项并重启，无需再改代码。
+
+---
+
+## 11. 多网关自动切换（P0-1 增强，2026-12-08）
+
+### 11.1 要解决的问题
+
+单网关是硬单点：`apihub.agnes-ai.com` 被 DNS 污染 + SNI 阻断（实测 TLS ClientHello 即 RST），整条生成链路退化成固定兜底话术。换一个网关只是把风险搬到另一家；真正需要的是**主用 + 备用，坏一个换下一个**。
+
+### 11.2 配置形态
+
+```yaml
+faq:
+  plugin:
+    llm:
+      openai:
+        base-url: ${FAQ_LLM_BASE_URL:}
+        api-key: ${FAQ_LLM_API_KEY:}
+        model: ${FAQ_LLM_MODEL:}
+        fallbacks:
+          - base-url: ${FAQ_LLM_FALLBACK_1_BASE_URL:}
+            api-key: ${FAQ_LLM_FALLBACK_1_API_KEY:}
+            model: ${FAQ_LLM_FALLBACK_1_MODEL:}
+          - base-url: ${FAQ_LLM_FALLBACK_2_BASE_URL:}
+            api-key: ${FAQ_LLM_FALLBACK_2_API_KEY:}
+            model: ${FAQ_LLM_FALLBACK_2_MODEL:}
+```
+
+- 顺序即优先级：主用 → `fallback#1` → `fallback#2`（默认模板两条，够覆盖「国产主用 + 海外备用」）。
+- `base-url` 留空的条目直接跳过，环境变量只配一条也能跑。
+- `api-key` / `model` 留空继承主用；同厂商不同区域时只改 `base-url` 即可。
+
+### 11.3 切换规则
+
+| 情况 | 是否切换 | 理由 |
+| --- | --- | --- |
+| 连接失败、建连/读超时（`IOException`） | 切 | 典型网络层故障，换后端大概率恢复 |
+| `401 / 403` | 切 | Key 失效、IP 白名单、配额封禁，备用网关各有各的 Key |
+| `404` | 切 | `base-url` 少了 `/v1` 或模型名不存在，换网关可绕开单点配置错误 |
+| `408 / 425 / 429` | 切 | 超时与限流，备用可分担 |
+| `5xx` | 切 | 网关自身故障 |
+| `400 / 413 / 422` | **不切** | 请求本身非法，换谁都一样，早失败省时间也省配额 |
+| 已向调用方输出过内容（流式已发 delta） | **不切** | 两个网关各写半段会造成答案拼接错乱；此时直接抛错让上层走兜底 |
+| 租户自有模型 | **不回落平台网关** | 计费与数据口径必须一致，租户 Key 失败就是失败 |
+
+全部失败时抛 `所有模型网关均不可用：primary@host=...; fallback#1@host=...`，把每个网关的失败原因串起来，排查时一眼能看出是网络、Key 还是模型名的问题。
+
+### 11.4 观测
+
+每次尝试都打一条 `[plugin=llm-openai][tenant=…]` 日志，新增 `role` 字段（`primary` / `fallback#N`），与 `host`、`status`、`costMs`、`err` 并列；切换到备用时额外一条 INFO 记录「主用网关不可用，已切到 fallback#N」。
+
+### 11.5 验收判据
+
+| 用例 | 判据 |
+| --- | --- |
+| 主用不可达、备用可用 | 返回备用内容，`source=GENERATED`，日志出现 `role=primary` 失败 + `role=fallback#1` 成功 |
+| 主用 500、备用可用 | 同上，切换发生在秒级而非等满超时 |
+| 主用 400 | 不切换，异常含 `400`，备用网关无请求记录 |
+| 全部不可达 | 异常含 `所有模型网关均不可用`，且列出每个网关节点的失败原因 |
+| 备用 `base-url` 为空 | 该条目被跳过，序号连续，不影响主用 |
+| 流式已输出后失败 | 不切换，已发内容不回滚，上层按兜底收尾 |
+| 租户自有模型失败 | 不回落平台网关 |
+
+单元测试覆盖：`OpenAiLlmPluginTest` 共 12 例（含 `fallsBackToNextGatewayWhenPrimaryIsUnreachable`、`triesEveryGatewayBeforeGivingUp`、`requestErrorIsNotRetriedOnFallback`、`blankFallbackBaseUrlIsIgnored`）。

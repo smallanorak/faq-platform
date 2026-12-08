@@ -140,6 +140,16 @@ faq:
         history-chars: ${FAQ_LLM_HISTORY_CHARS:200}
         # 请求服务端在流末尾回传 token 用量；个别兼容实现不支持时置 false
         report-usage: ${FAQ_LLM_REPORT_USAGE:true}
+        # 备用网关：主用连接失败/超时/401/403/404/408/429/5xx 时按顺序切换；
+        # base-url 留空的条目自动跳过，方便只配其中一两个。api-key/model 留空则继承主用。
+        # 注意：已经向调用方输出过内容后不再切换，避免两个网关各写半段回答。
+        fallbacks:
+          - base-url: ${FAQ_LLM_FALLBACK_1_BASE_URL:}
+            api-key: ${FAQ_LLM_FALLBACK_1_API_KEY:}
+            model: ${FAQ_LLM_FALLBACK_1_MODEL:}
+          - base-url: ${FAQ_LLM_FALLBACK_2_BASE_URL:}
+            api-key: ${FAQ_LLM_FALLBACK_2_API_KEY:}
+            model: ${FAQ_LLM_FALLBACK_2_MODEL:}
   filter:
     sensitive:
       enabled: ${FAQ_SENSITIVE_ENABLED:true}
