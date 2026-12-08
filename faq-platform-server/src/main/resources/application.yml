@@ -274,6 +274,9 @@ faq:
     secret-key: ${FAQ_APP_SECRET_KEY:}
     # 上一把主密钥（可选）：只用于轮换灰度，解密时当前密钥失败才回落到它；加密永远用 secret-key
     secret-key-previous: ${FAQ_APP_SECRET_KEY_PREVIOUS:}
+    # 未配置 secret-key 时的本地开发密钥文件；留空用 ~/.faq-platform/dev-secret.key。
+    # 生产 profile 仍要求显式 secret-key，不会使用该文件。
+    dev-key-file: ${FAQ_APP_DEV_KEY_FILE:}
     # 凭据缓存时长：停用/轮换的最长生效延迟，与 faq.tenant.cache-ttl 同一套心智模型
     credential-cache-ttl: ${FAQ_APP_CREDENTIAL_CACHE_TTL:60s}
     # 租户未取到 max_qps 时的兜底限流值（应用级 > 租户级 > 这里）

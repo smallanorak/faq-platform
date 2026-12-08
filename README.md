@@ -969,9 +969,10 @@ faq:
     store: memory                # memory（单实例，进程内）/ redis（多实例共享 nonce 与限流）
                                  # 其它取值（含 Redis 这类大小写不符）回退 memory 并打 WARN；
                                  # 写 redis 但容器没有 StringRedisTemplate 时启动失败
-    # 凭据加密主密钥（64 位十六进制 = 32 字节）：配置后平台端可签发/轮换凭据，tenant_app 存密文；
-    # 未配置时只能使用下面 apps 里的配置凭据（本地开发场景）
-    secret-key: ${FAQ_APP_SECRET_KEY:}   # 门户保存自有模型 Key 依赖这把主密钥；缺失时保存接口明确提示缺项
+    # 凭据加密主密钥（64 位十六进制 = 32 字节）：配置后平台端可签发/轮换凭据，tenant_app 存密文。
+    # 未配置时本地开发自动生成并复用 dev-key-file；生产 profile 的启动门禁仍要求显式配置。
+    secret-key: ${FAQ_APP_SECRET_KEY:}   # 门户保存自有模型 Key 依赖这把主密钥；本地缺失时自动生成本地密钥文件
+    dev-key-file: ${FAQ_APP_DEV_KEY_FILE:}   # 本地密钥文件，留空用 ~/.faq-platform/dev-secret.key
     # 上一把主密钥（可选）：轮换灰度期专用，当前密钥解不开才回落；加密永远用 secret-key
     secret-key-previous: ${FAQ_APP_SECRET_KEY_PREVIOUS:}
     # 凭据缓存时长：停用/轮换的最长生效延迟
