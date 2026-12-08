@@ -87,6 +87,7 @@ class OpenAiQueryRewritePluginTest {
                 600,
                 200,
                 true,
-                3000);
+                3000,
+                List.of());
     }
 }

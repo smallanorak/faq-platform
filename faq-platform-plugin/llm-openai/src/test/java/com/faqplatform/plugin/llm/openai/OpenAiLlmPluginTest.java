@@ -165,7 +165,8 @@ class OpenAiLlmPluginTest {
                         600,
                         200,
                         true,
-                        3000),
+                        3000,
+                        List.of()),
                 provider);
 
         assertTrue(plugin.availableFor(9L), "租户配了自有模型，平台开关关闭也应可用");
@@ -202,6 +203,71 @@ class OpenAiLlmPluginTest {
         assertTrue(seenBody.get(0).contains("\"model\":\"tenant-model\""));
     }
 
+    @Test
+    void fallsBackToNextGatewayWhenPrimaryIsUnreachable() throws Exception {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] body = "data: {\"choices\":[{\"delta\":{\"content\":\"来自备用\"}}]}\n\ndata: [DONE]\n\n"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+            exchange.sendResponseHeaders(200, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(propertiesWithFallbacks("http://127.0.0.1:1/v1", baseUrl()));
+
+        assertEquals("来自备用", plugin.generate(request()), "主用连不上时应切到备用");
+    }
+
+    @Test
+    void triesEveryGatewayBeforeGivingUp() {
+        OpenAiLlmPlugin plugin =
+                new OpenAiLlmPlugin(propertiesWithFallbacks("http://127.0.0.1:1/v1", "http://127.0.0.1:2/v1"));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
+
+        assertTrue(ex.getMessage().contains("所有模型网关均不可用"), "全部失败要给出汇总信息");
+        assertTrue(ex.getMessage().contains("primary@"), "汇总里要能看出哪个网关失败");
+        assertTrue(ex.getMessage().contains("fallback#1@"));
+    }
+
+    @Test
+    void requestErrorIsNotRetriedOnFallback() throws Exception {
+        List<String> hits = new ArrayList<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            hits.add("primary");
+            byte[] body = "{\"error\":\"bad request\"}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(400, body.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.createContext("/fallback/chat/completions", exchange -> hits.add("fallback"));
+        server.start();
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(
+                propertiesWithFallbacks(baseUrl(), "http://127.0.0.1:" + server.getAddress().getPort() + "/fallback"));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
+
+        assertTrue(ex.getMessage().contains("400"));
+        assertEquals(List.of("primary"), hits, "400 是请求本身的问题，换网关没有意义");
+    }
+
+    @Test
+    void blankFallbackBaseUrlIsIgnored() {
+        OpenAiLlmPlugin plugin =
+                new OpenAiLlmPlugin(propertiesWithFallbacks("http://127.0.0.1:1/v1", "", "http://127.0.0.1:2/v1"));
+
+        IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
+
+        assertTrue(ex.getMessage().contains("fallback#1@"), "空条目应被跳过，序号仍按声明顺序");
+        assertTrue(!ex.getMessage().contains("fallback#2@"), "只有两个有效网关");
+    }
+
     private OpenAiLlmPlugin pluginWith(String sse) throws Exception {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/v1/chat/completions", exchange -> {
@@ -223,7 +289,30 @@ class OpenAiLlmPluginTest {
 
     private OpenAiLlmProperties properties(String baseUrl) {
         return new OpenAiLlmProperties(
-                true, baseUrl, "test-key", "test-model", 3000, 256, 0.2, "默认提示", 3, 600, 200, true, 3000);
+                true, baseUrl, "test-key", "test-model", 3000, 256, 0.2, "默认提示", 3, 600, 200, true, 3000, List.of());
+    }
+
+    /** 主用 + 备用多个网关；备用留空 base-url 的条目应被忽略。 */
+    private OpenAiLlmProperties propertiesWithFallbacks(String primaryBaseUrl, String... fallbackBaseUrls) {
+        List<OpenAiLlmProperties.Endpoint> fallbacks = new ArrayList<>();
+        for (String url : fallbackBaseUrls) {
+            fallbacks.add(new OpenAiLlmProperties.Endpoint(url, "", ""));
+        }
+        return new OpenAiLlmProperties(
+                true,
+                primaryBaseUrl,
+                "primary-key",
+                "primary-model",
+                3000,
+                256,
+                0.2,
+                "默认提示",
+                3,
+                600,
+                200,
+                true,
+                3000,
+                fallbacks);
     }
 
     private LlmRequest request() {
