@@ -112,4 +112,24 @@ class SensitiveWordAdminServiceTest {
         assertThat(view.counts()).containsEntry("ILLEGAL", 1).containsEntry("AD", 0);
         assertThat(view.versions()).isEmpty();
     }
+
+    @Test
+    @DisplayName("试跑：平台词参与匹配、租户词打码、白名单不拦截、命中词不露原文")
+    void checkMatchesTemplateAndMasks() {
+        service.create(1L, "内部报价", "AD", "MASK", 9L);
+        service.create(1L, "平台词", "ILLEGAL", "ALLOW", 9L);
+
+        SensitiveWordAdminService.CheckResult blocked = service.check(1L, "这里有平台词");
+        assertThat(blocked.decision()).isEqualTo("PASS");
+        assertThat(blocked.hits()).isEmpty();
+
+        SensitiveWordAdminService.CheckResult masked = service.check(1L, "内部报价单和内部报价表");
+        assertThat(masked.decision()).isEqualTo("MASK");
+        assertThat(masked.masked()).isEqualTo(1);
+        assertThat(masked.sanitized()).isEqualTo("***单和***表");
+        assertThat(masked.hits())
+                .extracting(SensitiveWordAdminService.Hit::word)
+                .containsExactly("内***");
+        assertThat(masked.blocked()).isZero();
+    }
 }

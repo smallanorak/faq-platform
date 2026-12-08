@@ -272,8 +272,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             message = "探测被中断";
         } catch (HttpConnectTimeoutException ex) {
             ok = false;
-            message = "连接超时：" + probeTimeout.toSeconds() + " 秒内无法建立到 " + host
-                    + " 的连接，请检查该地址是否可达（网络、代理或 DNS）";
+            message = "连接超时：" + probeTimeout.toSeconds() + " 秒内无法建立到 " + host + " 的连接，请检查该地址是否可达（网络、代理或 DNS）";
         } catch (ConnectException ex) {
             ok = false;
             message = "连接失败：" + host + " 拒绝连接";
@@ -451,11 +450,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
      * <p>{@code apiKey} 只在本服务内部用于发探测请求，任何接口都只回是否已配置，不回明文。</p>
      */
     public record PlatformModel(
-            String baseUrl,
-            String model,
-            String apiKey,
-            boolean enabled,
-            boolean generateStepEnabled) {
+            String baseUrl, String model, String apiKey, boolean enabled, boolean generateStepEnabled) {
 
         public static PlatformModel absent() {
             return new PlatformModel(null, null, null, false, false);
@@ -547,6 +542,3 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
     }
 }
-
-
-

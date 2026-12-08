@@ -92,6 +92,12 @@ public class ConsoleSensitiveWordController {
         return ApiResponse.ok(service.template());
     }
 
+    @Operation(summary = "试跑检测", description = "按当前生效词库匹配一段文本，命中词只露首字")
+    @PostMapping("/check")
+    public ApiResponse<SensitiveWordAdminService.CheckResult> check(@Valid @RequestBody CheckRequest request) {
+        return ApiResponse.ok(service.check(ConsolePrincipal.tenantId(), request.text()));
+    }
+
     /**
      * @param word     词条，后端归一化为小写去空白
      * @param category 类别；缺省 ILLEGAL
@@ -112,4 +118,8 @@ public class ConsoleSensitiveWordController {
             @Size(max = 255, message = "文件名不能超过 255 字") String filename,
             @NotBlank(message = "导入内容不能为空") @Size(max = 500_000, message = "单次导入内容过大") String content,
             Boolean preview) {}
+
+    /** @param text 待检测文本，最长 5000 字 */
+    public record CheckRequest(
+            @NotBlank(message = "待检测文本不能为空") @Size(max = 5000, message = "单次检测文本不能超过 5000 字") String text) {}
 }

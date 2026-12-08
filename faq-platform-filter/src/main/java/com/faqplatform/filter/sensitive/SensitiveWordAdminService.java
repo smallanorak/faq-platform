@@ -9,6 +9,7 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -16,6 +17,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -36,6 +38,8 @@ public class SensitiveWordAdminService {
     private static final int MAX_WORD_LENGTH = 64;
 
     private static final int MAX_WORDS_PER_TENANT = 5000;
+
+    private static final int MAX_CHECK_HITS = 50;
 
     private final JdbcTemplate jdbc;
 
@@ -202,6 +206,60 @@ public class SensitiveWordAdminService {
                 errors,
                 preview,
                 accepted.stream().map(item -> item[0]).limit(20).toList());
+    }
+
+    /**
+     * 试跑检测：按当前生效词库（平台模板 ∪ 租户词 − 白名单）匹配一段文本。
+     *
+     * <p>返回的命中词只保留首字其余打码，避免把平台模板词原文披露给租户；
+     * 打码后的文本一并返回，便于运营直接确认 MASK 效果。</p>
+     */
+    public CheckResult check(long tenantId, String text) {
+        if (text == null || text.isBlank()) {
+            return new CheckResult("PASS", "", 0, 0, 0, List.of());
+        }
+        List<SensitiveWordEntry> entries = new ArrayList<>(store.effective(tenantId));
+        entries.sort(Comparator.comparingInt(
+                        (SensitiveWordEntry entry) -> entry.word().length())
+                .reversed());
+        String sanitized = text;
+        List<Hit> hits = new ArrayList<>();
+        int blocked = 0;
+        int masked = 0;
+        int warned = 0;
+        for (SensitiveWordEntry entry : entries) {
+            if (hits.size() >= MAX_CHECK_HITS) {
+                break;
+            }
+            String word = entry.word();
+            if (word == null
+                    || word.isEmpty()
+                    || !sanitized.toLowerCase(Locale.ROOT).contains(word)) {
+                continue;
+            }
+            String action = entry.action() == null ? "BLOCK" : entry.action();
+            if ("MASK".equals(action)) {
+                masked++;
+                sanitized = Pattern.compile(Pattern.quote(word), Pattern.CASE_INSENSITIVE)
+                        .matcher(sanitized)
+                        .replaceAll("***");
+            } else if ("WARN".equals(action)) {
+                warned++;
+            } else {
+                blocked++;
+            }
+            hits.add(new Hit(maskWord(word), entry.category(), action));
+        }
+        String decision = blocked > 0 ? "BLOCK" : masked > 0 ? "MASK" : warned > 0 ? "WARN" : "PASS";
+        return new CheckResult(decision, sanitized, blocked, masked, warned, hits);
+    }
+
+    /** 只露首字：平台模板词不给原文。 */
+    private static String maskWord(String word) {
+        if (word.length() <= 1) {
+            return "*";
+        }
+        return word.substring(0, 1) + "*".repeat(Math.min(word.length() - 1, 6));
     }
 
     /** 模板：只披露类别与条数，不返回具体词条。 */
@@ -395,4 +453,13 @@ public class SensitiveWordAdminService {
     public record TemplateView(int total, Map<String, Integer> counts, List<TemplateVersion> versions) {}
 
     public record TemplateVersion(String code, String name, String version, int wordCount, String status) {}
+
+    /**
+     * @param decision  BLOCK / MASK / WARN / PASS，按最严动作汇总
+     * @param sanitized 经过 MASK 处理后的文本，可直接对照效果
+     * @param hits      命中规则，词只露首字
+     */
+    public record CheckResult(String decision, String sanitized, int blocked, int masked, int warned, List<Hit> hits) {}
+
+    public record Hit(String word, String category, String action) {}
 }

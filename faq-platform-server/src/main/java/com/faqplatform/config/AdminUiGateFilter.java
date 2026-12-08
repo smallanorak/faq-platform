@@ -20,7 +20,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class AdminUiGateFilter extends OncePerRequestFilter {
 
     /** 受控页面：管理台前端入口与兼容入口，以及内置凭据的演示页。 */
-    private static final Set<String> PAGES = Set.of("/admin", "/admin/", "/admin/index.html", "/admin.html", "/demo.html");
+    private static final Set<String> PAGES =
+            Set.of("/admin", "/admin/", "/admin/index.html", "/admin.html", "/demo.html");
 
     private final boolean enabled;
 

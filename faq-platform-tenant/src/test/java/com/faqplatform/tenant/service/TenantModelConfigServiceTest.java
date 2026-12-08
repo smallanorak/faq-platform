@@ -134,8 +134,8 @@ class TenantModelConfigServiceTest {
         assertThat(view.customModelAllowed()).isFalse();
 
         TenantModelConfigService.ProbeResult result = service.probe(
-                2L, new TenantModelConfigService.SaveCommand(
-                        "CUSTOM", null, "https://api.example.com/v1", "m", "sk-1"));
+                2L,
+                new TenantModelConfigService.SaveCommand("CUSTOM", null, "https://api.example.com/v1", "m", "sk-1"));
 
         assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.NOT_CONFIGURED);
         assertThat(result.message()).contains("套餐不支持自有模型");
@@ -153,8 +153,8 @@ class TenantModelConfigServiceTest {
                 new TenantModelConfigService.PlatformModel(
                         "https://api.openai.com/v1", "gpt-4o-mini", null, false, false));
 
-        TenantModelConfigService.ProbeResult result = platform.probe(
-                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+        TenantModelConfigService.ProbeResult result =
+                platform.probe(1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
 
         assertThat(result.ok()).isFalse();
         assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
@@ -174,8 +174,8 @@ class TenantModelConfigServiceTest {
                 new TenantModelConfigService.PlatformModel(
                         "https://api.openai.com/v1", "gpt-4o-mini", "sk-platform", true, false));
 
-        TenantModelConfigService.ProbeResult result = platform.probe(
-                1L, new TenantModelConfigService.SaveCommand(null, null, null, null, null));
+        TenantModelConfigService.ProbeResult result =
+                platform.probe(1L, new TenantModelConfigService.SaveCommand(null, null, null, null, null));
 
         assertThat(result.ok()).isFalse();
         assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
@@ -214,14 +214,13 @@ class TenantModelConfigServiceTest {
                 new TenantModelConfigService.PlatformModel(
                         "http://127.0.0.1:1/v1", "gpt-4o-mini", "sk-platform", true, true));
 
-        TenantModelConfigService.ProbeResult result = platform.probe(
-                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+        TenantModelConfigService.ProbeResult result =
+                platform.probe(1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
 
         assertThat(result.ok()).isFalse();
         assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.FAILED);
         assertThat(result.message()).contains("连接失败");
-        assertThat(jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM tenant_model_config WHERE tenant_id = 1", Integer.class))
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tenant_model_config WHERE tenant_id = 1", Integer.class))
                 .isZero();
     }
 
@@ -237,8 +236,8 @@ class TenantModelConfigServiceTest {
                 new TenantModelConfigService.PlatformModel(
                         "https://api.openai.com/v1", "gpt-4o-mini", null, true, true));
 
-        TenantModelConfigService.ProbeResult result = platform.probe(
-                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+        TenantModelConfigService.ProbeResult result =
+                platform.probe(1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
 
         assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.NOT_CONFIGURED);
         assertThat(result.message()).contains("API Key");
