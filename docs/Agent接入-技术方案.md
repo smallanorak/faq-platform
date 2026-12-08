@@ -333,3 +333,22 @@ faq:
 | 租户自有模型失败 | 不回落平台网关 |
 
 单元测试覆盖：`OpenAiLlmPluginTest` 共 12 例（含 `fallsBackToNextGatewayWhenPrimaryIsUnreachable`、`triesEveryGatewayBeforeGivingUp`、`requestErrorIsNotRetriedOnFallback`、`blankFallbackBaseUrlIsIgnored`）。
+
+### 11.6 远程实测（版本 `a016224`，部署 `5172100b0379`）
+
+主用临时指向死端口 `http://127.0.0.1:9/v1`，备用指向服务器本机 OpenAI 兼容桩 `http://127.0.0.1:18080/v1`，请求 `POST /openapi/v1/qa/chat`（问「量子纠缠和公司年假有什么关系」，必然未命中 FAQ）：
+
+```json
+{"source":"GENERATED","answer":"备用网关已接管，这是来自 fallback 的回答。","costMs":135}
+```
+
+日志对应两条：
+
+```text
+WARN  [plugin=llm-openai][tenant=1] 调用模型服务失败 role=primary host=127.0.0.1 connectTimeoutMs=3000 readTimeoutMs=15000 costMs=30 err=ConnectException
+INFO  [plugin=llm-openai][tenant=1] 主用网关不可用，已切到 fallback#1 host=127.0.0.1
+```
+
+验证点：主用 30ms 内失败、整体 135ms 完成切换与作答，没有等到读超时；`source` 从 `FALLBACK` 变成 `GENERATED`。验证后已恢复 `/etc/apps/faq.env`（`FAQ_LLM_BASE_URL=https://apihub.agnes-ai.com/v1`，无 `FALLBACK` 行）并停掉桩，`/srv/nohub/selftest.sh` 37 项全绿，FAQ 命中与 `/v1/chat/completions` 回归正常。
+
+**仍未闭环**：服务器上只有 agnes 一把 Key，该域名被 SNI 阻断；填一把国内网关 Key 到 `FAQ_LLM_FALLBACK_1_*` 即可让生产真正具备「主用挂了走备用」的能力，不需要再改代码。
