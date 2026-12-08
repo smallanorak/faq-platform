@@ -185,6 +185,15 @@ onMounted(load)
             title="当前套餐未开放自有模型，切到自有模型会被拦回平台默认；升级到专业版后可用。"
           />
 
+          <el-alert
+            v-if="form.source === 'PLATFORM'"
+            type="info"
+            :closable="false"
+            show-icon
+            style="margin-top: 12px"
+            title="平台默认模型是所有租户共享的通道：高峰期供应商并发受限时可能排队等待、延迟升高或返回 429；自有模型（专业版）使用独立配额。"
+          />
+
           <el-form v-if="form.source === 'CUSTOM'" label-position="top" style="margin-top: 18px">
             <el-form-item label="Base URL（OpenAI 兼容，含 /v1）">
               <el-input v-model="form.baseUrl" placeholder="https://api.deepseek.com/v1" />

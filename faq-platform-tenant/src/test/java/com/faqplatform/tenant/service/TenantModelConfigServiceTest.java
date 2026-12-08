@@ -345,6 +345,36 @@ class TenantModelConfigServiceTest {
     }
 
     @Test
+    @DisplayName("自有模型返回 429 时说明并发/频率超限与排队等待")
+    void customProbeExplainsRateLimit() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] bytes = "{\"error\":{\"message\":\"rate limit exceeded\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(429, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            TenantModelConfigService.ProbeResult result = service.probe(
+                    1L,
+                    new TenantModelConfigService.SaveCommand(
+                            "CUSTOM",
+                            null,
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                            "gpt-4o-mini",
+                            "sk-ok"));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.message()).contains("429", "并发", "排队", "rate limit exceeded");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     @DisplayName("平台默认已接入生成但缺 API Key 时提示未配置，不发外部请求")
     void platformProbeWithoutKeyIsReported() {
         TenantModelConfigService platform = new TenantModelConfigService(

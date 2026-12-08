@@ -14,6 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -302,7 +303,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             return ProbeResult.notConfigured(facts + "；缺 API Key（FAQ_LLM_API_KEY），无法发起真实请求");
         }
         String label = "平台默认模型 " + model
-                + (platformModel.enabled() && platformModel.generateStepEnabled() ? "" : "（生成链路未启用，仅手动探测）");
+                + "（平台共享通道，供应商并发受限时可能排队等待或返回 429）"
+                + (platformModel.enabled() && platformModel.generateStepEnabled() ? "" : "；生成链路未启用，仅手动探测");
         return sendProbe(baseUrl, model, platformModel.apiKey().trim(), label);
     }
 
@@ -326,7 +328,15 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     .build();
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             ok = response.statusCode() >= 200 && response.statusCode() < 300;
-            message = ok ? "连接正常" : "模型服务返回 " + response.statusCode();
+            if (ok) {
+                message = "连接正常";
+            } else if (response.statusCode() == 429) {
+                message = "模型服务限流（429）：当前并发或调用频率已超限，可能排队等待，请降低并发或稍后重试";
+            } else if (response.statusCode() >= 500) {
+                message = "模型服务暂时不可用（" + response.statusCode() + "）";
+            } else {
+                message = "模型服务返回 " + response.statusCode();
+            }
             if (!ok && response.body() != null && response.body().length() > 0) {
                 message = message + "：" + brief(response.body());
             }
@@ -337,6 +347,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         } catch (HttpConnectTimeoutException ex) {
             ok = false;
             message = "连接超时：" + probeTimeout.toSeconds() + " 秒内无法建立到 " + host + " 的连接，请检查该地址是否可达（网络、代理或 DNS）";
+        } catch (HttpTimeoutException ex) {
+            ok = false;
+            message = "响应超时：" + probeTimeout.toSeconds() + " 秒内模型未返回，可能排队或负载过高";
         } catch (ConnectException ex) {
             ok = false;
             message = "连接失败：" + host + " 拒绝连接";
