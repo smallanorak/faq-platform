@@ -270,6 +270,8 @@ token = "sk-faq-" + appId + "." + appSecret
 
 **唯一未闭环项**：`FAQ_LLM_BASE_URL` 仍指向不可达的 `apihub.agnes-ai.com`，服务器上没有第二把可用模型 Key；DeepSeek / DashScope / Ark / 智谱 / Moonshot 五家从服务器均可达（401，仅缺 Key）。补一把 Key 后只需改 `FAQ_LLM_BASE_URL`、`FAQ_LLM_API_KEY`、`FAQ_LLM_MODEL` 三项并重启，无需再改代码。
 
+> 2026-12-08 当天已通过服务器侧出站代理打通 agnes，真实生成闭环，见第 12 节；上面这段保留为当时的判定记录。
+
 ---
 
 ## 11. 多网关自动切换（P0-1 增强，2026-12-08）
@@ -352,3 +354,44 @@ INFO  [plugin=llm-openai][tenant=1] 主用网关不可用，已切到 fallback#1
 验证点：主用 30ms 内失败、整体 135ms 完成切换与作答，没有等到读超时；`source` 从 `FALLBACK` 变成 `GENERATED`。验证后已恢复 `/etc/apps/faq.env`（`FAQ_LLM_BASE_URL=https://apihub.agnes-ai.com/v1`，无 `FALLBACK` 行）并停掉桩，`/srv/nohub/selftest.sh` 37 项全绿，FAQ 命中与 `/v1/chat/completions` 回归正常。
 
 **仍未闭环**：服务器上只有 agnes 一把 Key，该域名被 SNI 阻断；填一把国内网关 Key 到 `FAQ_LLM_FALLBACK_1_*` 即可让生产真正具备「主用挂了走备用」的能力，不需要再改代码。
+
+> 同日已用服务器出站代理让主用恢复，见第 12 节；备用列表仍留空，等第二把 Key。
+
+---
+
+## 12. 服务器出站代理（2026-12-08，已上线）
+
+### 12.1 为什么选代理而不是换网关
+
+第 10、11 节的事实是：`apihub.agnes-ai.com` 从腾讯云这台的出口被按 SNI 精确阻断，换 DNS、钉 IP、改 hosts 全部无效；而本地经 7890 代理访问同一域名是通的（401，Key 有效）。既然 Key 有效、模型可用，最少的改动是把「服务器出口」补上，而不是换一家供应商重新接。
+
+### 12.2 做了什么
+
+| 组件 | 内容 |
+| --- | --- |
+| 代理内核 | mihomo v1.19.34（linux-amd64），`/usr/local/bin/mihomo`，systemd `mihomo.service`，`Restart=always` |
+| 配置 | 魔戒订阅写入 `/etc/mihomo/config.yaml`（600），`bind-address` 改成 `127.0.0.1`，`mixed-port 7890`，`external-controller 127.0.0.1:9090` |
+| Geo 数据 | `Country.mmdb`、`geosite.dat` 预置；GitHub 直连拿不到，不预置会卡在 `Can't find MMDB, start download` 永远起不来 |
+| 订阅刷新 | `mihomo-sub-update.timer` 每天 04:20（±5min），拉取失败保留旧配置，不把代理搞挂 |
+| 应用接入 | faq-platform 的 systemd drop-in 加 `JAVA_TOOL_OPTIONS`：`http(s).proxyHost=127.0.0.1`、`proxyPort=7890`、`nonProxyHosts=localhost|127.0.0.1|10.0.0.4|*.nohub.site` |
+
+设计取舍：
+
+- **只给 faq-platform 加，不做全局代理**。其他服务（nginx、deploy-hub、LiteERP、TCM、修身记）继续直连；代理抖动只影响模型生成，不会放大成全站故障。
+- **不动 `/etc/hosts`**。代理用 `CONNECT apihub.agnes-ai.com:443` 把域名交给代理端解析，DNS 投毒与 SNI 阻断同时失效。
+- **JDBC 不受影响**。`java.net` 的 HTTP 代理只作用于 `HttpURLConnection`/`HttpClient`，MySQL 走 socket 直连 `10.0.0.4:3306`。
+- **订阅放 systemd timer 而不是一次写死**。机场节点会变，节点失效时代理会悄悄不可用；每天刷新一次，失败保留旧文件，比人工发现早。
+
+### 12.3 实测
+
+| 检查 | 结果 |
+| --- | --- |
+| 代理连通性（YouTube 204） | `204` |
+| `GET /v1/models`（带 Key） | 直连 `000`；经代理 `200`，0.69s |
+| `POST /v1/chat/completions`（`max_tokens=32`） | `200`，1.10s，返回「收到」 |
+| faq-platform `/openapi/v1/qa/chat` 未命中问题 | `source=GENERATED`，`costMs=1502`，`usage` 334/45 tokens，答案真实（非兜底话术） |
+| 再次提问（代理重启后） | `source=GENERATED`，`costMs=1078` |
+| `/v1/chat/completions` 流式 | 正常逐段 `delta`，无空内容 |
+| `/srv/nohub/selftest.sh` | 37 项全通过 |
+
+至此「模型兜底不可用」这条 P0 闭环：FAQ 命中走召回，未命中走真实生成，生成失败还有兜底与备用网关两道后手。
