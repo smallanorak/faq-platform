@@ -2,7 +2,7 @@
 
 [![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](https://smallanorak.github.io/faq-platform/)
+[![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](http://www.nohub.site/console/)
 
 **面向全行业的 FAQ + 智能客服 AI 应用落地平台。** 把 FAQ 知识治理、检索增强生成、多轮会话、流式回答、网页客服挂件、多租户隔离与套餐计费收敛成一套可私有化、可托管、可嵌入的平台化产品。默认只依赖 MySQL，2C4G 可以运行。
 
@@ -14,7 +14,19 @@
 
 ## 先看到效果
 
-不装环境：[在线演示](https://smallanorak.github.io/faq-platform/) 用 500 条演示 FAQ 在浏览器里先看知识层召回；完整平台再叠加智能客服、挂件、多租户与计费。
+**线上环境，注册就能用**：打开 [http://www.nohub.site/console/](http://www.nohub.site/console/) ，手机号 + 短信验证码注册，注册即开通 14 天试用租户（TRIAL），登录后自助申请接入凭据、导入 FAQ、配模型、看用量与账单，不需要装环境，也不需要找运营开账号。
+
+演示环境的短信是 mock 通道：点「获取验证码」后验证码直接回显在页面上，同时写入服务端日志 `【开发短信】… code=xxxxxx`；同一手机号 60 秒内只能取一次。新用户按「开通引导」四步（选择接入模式 → 创建接入凭据 → 准备 FAQ 内容 → 标记开通完成）走完，就能发出第一个签名请求。
+
+只想看知识层召回、连后端都不想连时，还有一个零安装的[静态演示页](https://smallanorak.github.io/faq-platform/)：500 条演示 FAQ 跑在浏览器里，签名用 WebCrypto 现算，只演示召回与兜底，不含多租户、计费与门户。
+
+线上环境的三套入口：
+
+| 入口 | 地址 | 给谁用 |
+| --- | --- | --- |
+| 自助门户 | `http://www.nohub.site/console/` | 租户自己：注册、开通、建凭据、导 FAQ、看用量账单 |
+| 管理台 | `http://www.nohub.site/faq/admin/` | 平台运营：FAQ 治理、租户管理、接入凭据、管理令牌 |
+| 开放接口 | `http://www.nohub.site/openapi/v1/qa/ask` | 外部系统：AppKey + HMAC 签名调用 |
 
 有 Docker 时不用装 JDK，镜像已在 GHCR，本地不编译：
 
@@ -94,7 +106,9 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 ### 后端集成方
 
 1. 起服务：`docker compose -f docker/docker-compose-ghcr.yml up -d`，或 `./scripts/demo-up.sh`
-2. 建租户、签发接入应用，拿到 `appId` / `appSecret`（管理台「租户管理」→「接入凭据」）
+2. 拿接入凭据，两条路任选：
+   - **租户自助**（线上默认）：门户 → 开通引导 → 接入管理 → 申请凭据，`appId` 与 `secret` 当场只回显一次，之后列表只显示 `v1:cipher` 掩码；同一页可轮换密钥、配 IP 白名单、停用/删除，单租户上限 3 条
+   - **平台代发**：管理台「接入凭据」页，或 `POST /api/v1/platform/app`（头 `X-Platform-Token`）；配置文件里的内置 `demo-app` 走 `faq.openapi.apps`，不占自助额度
 3. 按 [接入指南](docs/接入指南-外部系统.md) 签名调用 `POST /openapi/v1/qa/ask`，或直接引 [`sdk/faq-client`](sdk/faq-client)
 
 ### 运营 / 客服主管
@@ -259,6 +273,8 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 http://localhost:8080/admin/
 ```
 
+线上环境的入口是 `http://www.nohub.site/faq/admin/`（nginx 把 `/faq/` 反代到业务端口，管理口另起在 8085 仅供健康检查）。
+
 开发时在 `web/admin` 执行 `npm install && npm run dev`，生产构建 `npm run build` 输出到 `faq-platform-server/src/main/resources/static/admin`。`/admin.html` 只保留 302 兼容跳转，不再提供单文件静态页。
 
 > 不打算对外提供这个页面时，设 `FAQ_ADMIN_UI_ENABLED=false` 重启即可，`/admin/*` 直接 404，接口与 Swagger 不受影响。
@@ -309,13 +325,72 @@ http://localhost:8080/admin/
 
 ## 自助门户（Vue3）
 
-管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 TRIAL 租户，登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。
+管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 TRIAL 租户，登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。线上地址 `http://www.nohub.site/console/`，本地跑起来后是 `http://localhost:8080/console`。
 
-入口（已构建产物随 jar 发布）：
+### 新用户注册与开通
 
-```
-http://localhost:8080/console
-```
+注册不需要邀请码，也不需要运营介入，四个字段即可：手机号、短信验证码、口令（可空，空则只能用验证码登录）、租户名称（可空，默认取手机号后四位）。
+
+1. 门户「注册」页填手机号，点「获取验证码」。mock 模式下验证码直接回显在页面，同时写入服务端日志；真实网关需配 `faq.console.sms.url`。
+2. 「注册并开通」后立即得到一个 14 天 TRIAL 租户，自动登录并跳「开通引导」。
+3. 开通引导四步：选择接入模式（FAQ 优先 / 生成优先 / 两者都开）→ 创建接入凭据 → 准备 FAQ 内容（手写或 txt/md 导入）→ 标记开通完成。四步不强制顺序，标记完成后「概览」页才可进入。
+
+![注册](docs/assets/console-register.png)
+
+![登录](docs/assets/console-login.png)
+
+![开通引导](docs/assets/console-onboarding.png)
+
+### 用户配置管理
+
+门户左侧导航就是租户的全部配置面：概览、开通引导、接入管理、FAQ 管理、文档导入、模型设置、敏感词、用量统计、费用管理、账号设置。下面几张是接入与运营配置页的实拍。
+
+**接入管理**：自助申请凭据的入口。列表给出 App ID、名称、密钥掩码、来源（DB / CONFIG）、网络访问模式与最近使用时间，操作列可配网络访问、轮换密钥、停用、删除；单租户上限默认 3 条（`faq.console.max-apps-per-tenant`），配置文件里的 `demo-app` 不占额度。页面下方直接给当前凭据的 curl 签名示例，复制即用。
+
+![接入管理](docs/assets/console-access.png)
+
+**申请凭据**：填应用名称和备注即可，不需要审批。
+
+![申请接入凭据](docs/assets/console-access-create.png)
+
+**密钥只显示一次**：创建成功后弹窗给出 `appId` 和 `secret` 明文，各带复制按钮；关掉弹窗后列表只显示 `v1:cipher` 掩码，丢了只能轮换。
+
+![一次性密钥](docs/assets/console-access-secret.png)
+
+**模型设置**：默认走平台共享模型通道；自有模型需要套餐支持，Key AES-GCM 加密入库、查询只回掩码，可一键「测试连接」并把最近 10 次探测结果（时间、来源、结果、耗时、失败原因）列出来。
+
+![模型设置](docs/assets/console-model.png)
+
+**用量统计**：今日请求、命中率、生成、拦截四个指标卡，近 7 / 30 / 90 天趋势（历史读日聚合、今天读明细，缺数据补 0 保证曲线连续），支持导出 CSV。
+
+![用量统计](docs/assets/console-usage.png)
+
+**费用管理**：当前套餐、本周期用量、账户余额、账单与流水；订阅按月预付、超额按量，余额可直接支付账单。
+
+![费用管理](docs/assets/console-billing.png)
+
+### 门户自助接口
+
+门户调的是 `/api/v1/console/**`，用同源 Cookie 会话（`faq_console_session`，默认 7 天），不需要另配 CORS 和 token：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/api/v1/console/auth/sms/send` | 发验证码，body `{"phone":"13800000000","scene":"REGISTER"}`；`scene` 取 `REGISTER`/`LOGIN`/`RESET`/`BIND`。mock 模式响应带 `devCode`，同号 60 秒冷却（`USR1005`），同 IP 每小时有上限 |
+| POST | `/api/v1/console/auth/register` | 注册并开通，body `{"phone","smsCode","password?","tenantName?"}`；成功即建 TRIAL 租户并写会话 Cookie |
+| POST | `/api/v1/console/auth/login` | 登录，body `{"phone","password"}` 或 `{"phone","smsCode"}` 二选一 |
+| POST | `/api/v1/console/auth/reset-password` | 忘记口令：`RESET` 验证码校验后设新口令，同时解除失败锁定、吊销全部会话 |
+| GET | `/api/v1/console/auth/me` | 当前登录态与租户信息，门户路由守卫用它决定是否跳登录/开通引导 |
+| GET | `/api/v1/console/onboarding` | 开通引导状态（当前步骤、模式、是否已标记完成） |
+| PUT | `/api/v1/console/onboarding/mode` | 保存接入模式 `FAQ` / `BOT` / `BOTH` |
+| PUT | `/api/v1/console/onboarding/complete` | 标记开通完成，之后才能进「概览」 |
+| GET/POST | `/api/v1/console/apps` | 本租户接入凭据列表 / 自助申请，POST 响应含一次性 `secret`，超出上限返回 400 |
+| PUT/DELETE | `/api/v1/console/apps/{appId}` | 改名称、启停、删除（配置文件来源的只读） |
+| POST | `/api/v1/console/apps/{appId}/rotate` | 轮换密钥，返回新明文，旧密钥立即失效 |
+| GET/PUT | `/api/v1/console/apps/{appId}/ip-policy` | 应用级 IP 策略：关闭 / 观察 / 强制拦截 + CIDR 规则表 |
+
+未登录访问以上接口一律 401。自助签发的凭据与平台端 `POST /api/v1/platform/app` 签发的是同一张表，两条通道互不影响：租户自己管理自己那几条，平台侧可以兜底改配额与到期时间。
+
+### 实现与配置
 
 - 技术栈 Vue3 + TypeScript + Vite + Element Plus + Pinia + ECharts，hash 路由，同源 Cookie 会话，不需要 CORS。
 - 源码在 `web/console`，改造后重新构建：`cd web/console && npm ci && npm run build`，产物直接写入 `faq-platform-server/src/main/resources/static/console`。
