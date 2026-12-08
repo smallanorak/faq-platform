@@ -126,6 +126,109 @@ class TenantModelConfigServiceTest {
     }
 
     @Test
+    @DisplayName("平台默认未接入生成时，测试连接返回说明而不是参数错误")
+    void platformProbeWithoutGenerationExplains() {
+        TenantModelConfigService platform = new TenantModelConfigService(
+                jdbc,
+                cipher,
+                events::add,
+                Duration.ofMinutes(1),
+                Duration.ofSeconds(2),
+                new TenantModelConfigService.PlatformModel(
+                        "https://api.openai.com/v1", "gpt-4o-mini", null, false, false));
+
+        TenantModelConfigService.ProbeResult result = platform.probe(
+                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
+        assertThat(result.message()).contains("FAQ 召回模式");
+        assertThat(result.message()).contains("gpt-4o-mini", "https://api.openai.com/v1");
+    }
+
+    @Test
+    @DisplayName("测试连接不传 source 时按平台默认处理，不报参数错误")
+    void platformProbeTreatsMissingSourceAsPlatform() {
+        TenantModelConfigService platform = new TenantModelConfigService(
+                jdbc,
+                cipher,
+                events::add,
+                Duration.ofMinutes(1),
+                Duration.ofSeconds(2),
+                new TenantModelConfigService.PlatformModel(
+                        "https://api.openai.com/v1", "gpt-4o-mini", "sk-platform", true, false));
+
+        TenantModelConfigService.ProbeResult result = platform.probe(
+                1L, new TenantModelConfigService.SaveCommand(null, null, null, null, null));
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
+    }
+
+    @Test
+    @DisplayName("平台默认视图带出平台配置的模型名与生成链路状态，Key 只提示平台托管")
+    void platformViewShowsConfiguredModel() {
+        TenantModelConfigService platform = new TenantModelConfigService(
+                jdbc,
+                cipher,
+                events::add,
+                Duration.ofMinutes(1),
+                Duration.ofSeconds(2),
+                new TenantModelConfigService.PlatformModel(
+                        "https://api.openai.com/v1", "gpt-4o-mini", "sk-platform", true, true));
+
+        TenantModelConfigService.ModelView view = platform.current(1L);
+
+        assertThat(view.source()).isEqualTo("PLATFORM");
+        assertThat(view.model()).isEqualTo("gpt-4o-mini");
+        assertThat(view.keyMasked()).isEqualTo("平台托管");
+        assertThat(view.baseUrl()).isEqualTo("https://api.openai.com/v1");
+        assertThat(view.generateEnabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("平台默认已接入生成但连不通时返回失败，不抛异常也不落租户配置")
+    void platformProbeFailureIsReported() {
+        TenantModelConfigService platform = new TenantModelConfigService(
+                jdbc,
+                cipher,
+                events::add,
+                Duration.ofMinutes(1),
+                Duration.ofSeconds(1),
+                new TenantModelConfigService.PlatformModel(
+                        "http://127.0.0.1:1/v1", "gpt-4o-mini", "sk-platform", true, true));
+
+        TenantModelConfigService.ProbeResult result = platform.probe(
+                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+
+        assertThat(result.ok()).isFalse();
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.FAILED);
+        assertThat(result.message()).contains("连接失败");
+        assertThat(jdbc.queryForObject(
+                        "SELECT COUNT(*) FROM tenant_model_config WHERE tenant_id = 1", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("平台默认已接入生成但缺 API Key 时提示未配置，不发外部请求")
+    void platformProbeWithoutKeyIsReported() {
+        TenantModelConfigService platform = new TenantModelConfigService(
+                jdbc,
+                cipher,
+                events::add,
+                Duration.ofMinutes(1),
+                Duration.ofSeconds(1),
+                new TenantModelConfigService.PlatformModel(
+                        "https://api.openai.com/v1", "gpt-4o-mini", null, true, true));
+
+        TenantModelConfigService.ProbeResult result = platform.probe(
+                1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.NOT_CONFIGURED);
+        assertThat(result.message()).contains("API Key");
+    }
+
+    @Test
     @DisplayName("未配置主密钥时保存 Key 直接报不可用")
     void missingCipherRejectsKey() {
         TenantModelConfigService withoutCipher =

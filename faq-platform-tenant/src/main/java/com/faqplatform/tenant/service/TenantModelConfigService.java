@@ -53,6 +53,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
     private final HttpClient httpClient;
 
+    private final PlatformModel platformModel;
+
     private final Map<Long, CachedOverride> overrides = new ConcurrentHashMap<>();
 
     public TenantModelConfigService(
@@ -61,6 +63,16 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             ApplicationEventPublisher events,
             Duration cacheTtl,
             Duration probeTimeout) {
+        this(jdbc, cipher, events, cacheTtl, probeTimeout, PlatformModel.absent());
+    }
+
+    public TenantModelConfigService(
+            JdbcTemplate jdbc,
+            SecretCipher cipher,
+            ApplicationEventPublisher events,
+            Duration cacheTtl,
+            Duration probeTimeout,
+            PlatformModel platformModel) {
         this.jdbc = jdbc;
         this.cipher = cipher;
         this.events = events;
@@ -70,6 +82,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 .followRedirects(HttpClient.Redirect.NORMAL)
                 .build();
         this.probeTimeout = probeTimeout;
+        this.platformModel = platformModel == null ? PlatformModel.absent() : platformModel;
     }
 
     /** 门户查询：没有有效配置时返回 PLATFORM 视图。 */
@@ -80,7 +93,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                         + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 1",
                 tenantId);
         if (rows.isEmpty()) {
-            return ModelView.platform();
+            return platformView();
         }
         Map<String, Object> row = rows.get(0);
         return new ModelView(
@@ -93,7 +106,13 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 toBoolean(row.get("enabled")),
                 toInstant(row.get("last_check_at")),
                 row.get("last_check_ok") == null ? null : toBoolean(row.get("last_check_ok")),
-                row.get("last_check_msg") == null ? null : String.valueOf(row.get("last_check_msg")));
+                row.get("last_check_msg") == null ? null : String.valueOf(row.get("last_check_msg")),
+                true);
+    }
+
+    /** 平台默认模型的视图：把平台侧实际配置的模型名与生成链路状态带给门户，便于自查。 */
+    private ModelView platformView() {
+        return ModelView.platform(platformModel);
     }
 
     /** 保存配置：PLATFORM 只清掉自有配置；CUSTOM 校验套餐开关与必填项。 */
@@ -105,7 +124,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             jdbc.update("UPDATE tenant_model_config SET deleted = 1 WHERE tenant_id = ? AND deleted = 0", tenantId);
             invalidate(tenantId);
             publish("MODEL_CONFIG_RESET", tenantId, "source=PLATFORM", operatorId);
-            return ModelView.platform();
+            return platformView();
         }
         if (!SOURCE_CUSTOM.equals(source)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "source 只能是 PLATFORM 或 CUSTOM");
@@ -166,8 +185,17 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         return current(tenantId);
     }
 
-    /** 连通性探测：发一条最小请求，失败只记录状态，不阻断保存。 */
+    /**
+     * 连通性探测。source=PLATFORM 时探测平台内置模型：未接入生成链路只返回说明，不报参数错误；
+     * CUSTOM 仍按提交的 baseUrl/model/Key 发一条最小请求，失败只记录状态，不阻断保存。
+     */
     public ProbeResult probe(long tenantId, SaveCommand command) {
+        String source = command.source() == null
+                ? SOURCE_PLATFORM
+                : command.source().trim().toUpperCase();
+        if (SOURCE_PLATFORM.equals(source)) {
+            return probePlatform();
+        }
         String baseUrl = trimToNull(command.baseUrl());
         String model = trimToNull(command.model());
         if (baseUrl == null || model == null) {
@@ -177,6 +205,38 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         if (apiKey == null) {
             apiKey = storedKey(tenantId).orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "探测前必须填 API Key"));
         }
+        ProbeResult result = sendProbe(baseUrl, model, apiKey, null);
+        jdbc.update(
+                "UPDATE tenant_model_config SET last_check_at = CURRENT_TIMESTAMP(3), last_check_ok = ?, "
+                        + "last_check_msg = ? WHERE tenant_id = ? AND deleted = 0",
+                result.ok(),
+                brief(result.message()),
+                tenantId);
+        publish("MODEL_CONFIG_PROBE", tenantId, "ok=" + result.ok() + ", latencyMs=" + result.latencyMs(), null);
+        return result;
+    }
+
+    /** 平台默认模型探测：先看平台侧配置，没接入生成链路时给出结论而不是报错。 */
+    private ProbeResult probePlatform() {
+        String baseUrl = trimToNull(platformModel.baseUrl());
+        String model = trimToNull(platformModel.model());
+        String facts = "平台默认配置：模型=" + (model == null ? "未配置" : model)
+                + "，Base URL=" + (baseUrl == null ? "未配置" : baseUrl)
+                + "，API Key=" + (platformModel.keyConfigured() ? "已配置" : "未配置");
+        if (!platformModel.generateStepEnabled() || !platformModel.enabled()) {
+            return ProbeResult.disabled(facts + "；当前未接入生成链路（FAQ 召回模式），无需连接测试");
+        }
+        if (baseUrl == null || model == null) {
+            return ProbeResult.notConfigured(facts + "；缺 base-url 或 model（faq.plugin.llm.openai.*），生成暂不可用");
+        }
+        if (!platformModel.keyConfigured()) {
+            return ProbeResult.notConfigured(facts + "；缺 API Key（FAQ_LLM_API_KEY），生成暂不可用");
+        }
+        return sendProbe(baseUrl, model, platformModel.apiKey().trim(), "平台默认模型 " + model);
+    }
+
+    /** 发一条 8 token 的最小请求；label 非空时作为成功/失败消息前缀。 */
+    private ProbeResult sendProbe(String baseUrl, String model, String apiKey, String label) {
         long start = System.nanoTime();
         boolean ok;
         String message;
@@ -206,14 +266,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             message = "连接失败：" + ex.getClass().getSimpleName();
         }
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
-        jdbc.update(
-                "UPDATE tenant_model_config SET last_check_at = CURRENT_TIMESTAMP(3), last_check_ok = ?, "
-                        + "last_check_msg = ? WHERE tenant_id = ? AND deleted = 0",
-                ok,
-                brief(message),
-                tenantId);
-        publish("MODEL_CONFIG_PROBE", tenantId, "ok=" + ok + ", latencyMs=" + latencyMs, null);
-        return new ProbeResult(ok, latencyMs, message);
+        String text = label == null ? message : label + "：" + message;
+        return new ProbeResult(ok, latencyMs, text, ok ? ProbeResult.OK : ProbeResult.FAILED);
     }
 
     /** 生成插件入口：只认启用的 CUSTOM 配置，解不开密文时按无覆盖处理。 */
@@ -355,6 +409,27 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     private record CachedOverride(Instant expiresAt, LlmOverride override) {}
 
     /**
+     * 平台默认模型配置（只读自 yml / 环境变量）：用于门户展示「平台配置了什么」并按需探测。
+     *
+     * <p>{@code apiKey} 只在本服务内部用于发探测请求，任何接口都只回是否已配置，不回明文。</p>
+     */
+    public record PlatformModel(
+            String baseUrl,
+            String model,
+            String apiKey,
+            boolean enabled,
+            boolean generateStepEnabled) {
+
+        public static PlatformModel absent() {
+            return new PlatformModel(null, null, null, false, false);
+        }
+
+        public boolean keyConfigured() {
+            return apiKey != null && !apiKey.isBlank();
+        }
+    }
+
+    /**
      * @param source  PLATFORM / CUSTOM
      * @param baseUrl OpenAI 兼容版本段，如 {@code https://api.deepseek.com/v1}
      * @param model   模型名
@@ -362,7 +437,10 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
      */
     public record SaveCommand(String source, String provider, String baseUrl, String model, String apiKey) {}
 
-    /** @param keyMasked Key 永不回明文，只给一个固定掩码提示「已配置」 */
+    /**
+     * @param keyMasked       Key 永不回明文，只给一个固定掩码提示「已配置」
+     * @param generateEnabled 平台默认模型是否接入生成链路；自有模型固定为 true，前端据此展示状态
+     */
     public record ModelView(
             Long id,
             String source,
@@ -373,13 +451,55 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             boolean enabled,
             Instant lastCheckAt,
             Boolean lastCheckOk,
-            String lastCheckMsg) {
+            String lastCheckMsg,
+            Boolean generateEnabled) {
 
         public static ModelView platform() {
-            return new ModelView(null, "PLATFORM", "OPENAI_COMPAT", "", "", null, true, null, null, null);
+            return platform(PlatformModel.absent());
+        }
+
+        public static ModelView platform(PlatformModel platform) {
+            PlatformModel model = platform == null ? PlatformModel.absent() : platform;
+            return new ModelView(
+                    null,
+                    "PLATFORM",
+                    "OPENAI_COMPAT",
+                    model.baseUrl() == null ? "" : model.baseUrl(),
+                    model.model() == null ? "" : model.model(),
+                    model.keyConfigured() ? "平台托管" : null,
+                    true,
+                    null,
+                    null,
+                    null,
+                    model.generateStepEnabled() && model.enabled());
         }
     }
 
-    /** @param latencyMs 探测耗时（毫秒），失败时也返回，便于前端展示 */
-    public record ProbeResult(boolean ok, long latencyMs, String message) {}
+    /**
+     * @param latencyMs 探测耗时（毫秒），失败时也返回，便于前端展示
+     * @param status    OK / FAILED 表示探测结果；DISABLED / NOT_CONFIGURED 表示平台未接入生成，前端按说明展示而不是报错
+     */
+    public record ProbeResult(boolean ok, long latencyMs, String message, String status) {
+
+        public static final String OK = "OK";
+
+        public static final String FAILED = "FAILED";
+
+        public static final String DISABLED = "DISABLED";
+
+        public static final String NOT_CONFIGURED = "NOT_CONFIGURED";
+
+        /** 兼容旧调用方：未显式给状态时按 ok 推断 */
+        public ProbeResult(boolean ok, long latencyMs, String message) {
+            this(ok, latencyMs, message, ok ? OK : FAILED);
+        }
+
+        public static ProbeResult notConfigured(String message) {
+            return new ProbeResult(false, 0, message, NOT_CONFIGURED);
+        }
+
+        public static ProbeResult disabled(String message) {
+            return new ProbeResult(false, 0, message, DISABLED);
+        }
+    }
 }

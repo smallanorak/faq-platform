@@ -35,7 +35,8 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return true
   const me = await store.load()
   if (!me) return { path: '/login', query: { redirect: to.fullPath } }
-  if (!me.onboarded && to.name !== 'onboarding') return { path: '/onboarding' }
+  // 开通引导只做首次落地页，不阻断接入、导入等引导内动作
+  if (!me.onboarded && to.path === '/dashboard') return { path: '/onboarding' }
   return true
 })
 

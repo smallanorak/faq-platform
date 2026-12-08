@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { request } from '@/utils/request'
 
@@ -14,12 +14,20 @@ interface ModelView {
   lastCheckAt?: string
   lastCheckOk?: boolean
   lastCheckMsg?: string
+  generateEnabled?: boolean
+}
+
+interface ProbeResult {
+  ok: boolean
+  latencyMs: number
+  message: string
+  status?: 'OK' | 'FAILED' | 'DISABLED' | 'NOT_CONFIGURED'
 }
 
 const current = ref<ModelView | null>(null)
 const loading = ref(false)
 const probing = ref(false)
-const probeResult = ref<{ ok: boolean; latencyMs: number; message: string } | null>(null)
+const probeResult = ref<ProbeResult | null>(null)
 const form = reactive({ source: 'PLATFORM', provider: 'OPENAI_COMPAT', baseUrl: '', model: '', apiKey: '' })
 
 async function load() {
@@ -52,18 +60,42 @@ async function save() {
   await load()
 }
 
+function probeError(error: unknown) {
+  const response = (error as { response?: { data?: { message?: string } } }).response
+  if (response?.data?.message) return response.data.message
+  return error instanceof Error ? error.message : '连接失败'
+}
+
 async function probe() {
+  if (form.source === 'CUSTOM' && (!form.baseUrl.trim() || !form.model.trim())) {
+    ElMessage.warning('请先填写 Base URL 与模型名')
+    return
+  }
   probing.value = true
   try {
-    probeResult.value = await request({
+    probeResult.value = await request<ProbeResult>({
       url: '/model/test',
       method: 'post',
       data: { source: form.source, provider: form.provider, baseUrl: form.baseUrl, model: form.model, apiKey: form.apiKey || null }
     })
+  } catch (error) {
+    probeResult.value = { ok: false, latencyMs: 0, message: probeError(error), status: 'FAILED' }
   } finally {
     probing.value = false
   }
 }
+
+const probeAlert = computed(() => {
+  const result = probeResult.value
+  if (!result) return { type: 'info' as const, title: '' }
+  if (result.status === 'DISABLED' || result.status === 'NOT_CONFIGURED') {
+    return { type: 'info' as const, title: result.message }
+  }
+  return {
+    type: (result.ok ? 'success' : 'error') as 'success' | 'error',
+    title: `${result.message}（${result.latencyMs} ms）`
+  }
+})
 
 onMounted(load)
 </script>
@@ -108,8 +140,8 @@ onMounted(load)
 
           <el-alert
             v-if="probeResult"
-            :type="probeResult.ok ? 'success' : 'error'"
-            :title="`${probeResult.ok ? '连接正常' : '连接失败'}（${probeResult.latencyMs} ms）：${probeResult.message}`"
+            :type="probeAlert.type"
+            :title="probeAlert.title"
             :closable="false"
             style="margin-top: 14px"
           />
@@ -121,9 +153,16 @@ onMounted(load)
           <template #header><b>当前状态</b></template>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="来源">{{ current?.source === 'CUSTOM' ? '自有模型' : '平台默认' }}</el-descriptions-item>
-            <el-descriptions-item label="Base URL">{{ current?.baseUrl || '平台内置' }}</el-descriptions-item>
-            <el-descriptions-item label="模型">{{ current?.model || '平台内置' }}</el-descriptions-item>
-            <el-descriptions-item label="Key">{{ current?.keyMasked || '不适用' }}</el-descriptions-item>
+            <el-descriptions-item label="Base URL">{{ current?.baseUrl || '未配置' }}</el-descriptions-item>
+            <el-descriptions-item label="模型">{{ current?.model || '未配置' }}</el-descriptions-item>
+            <el-descriptions-item label="Key">
+              {{ current?.keyMasked || (current?.source === 'CUSTOM' ? '不适用' : '未配置') }}
+            </el-descriptions-item>
+            <el-descriptions-item v-if="current?.source !== 'CUSTOM'" label="生成链路">
+              <el-tag :type="current?.generateEnabled ? 'success' : 'info'" size="small">
+                {{ current?.generateEnabled ? '已接入生成' : 'FAQ 召回模式' }}
+              </el-tag>
+            </el-descriptions-item>
             <el-descriptions-item label="最近探测">
               <el-tag v-if="current?.lastCheckAt" :type="current.lastCheckOk ? 'success' : 'danger'" size="small">
                 {{ current.lastCheckOk ? '正常' : '失败' }}

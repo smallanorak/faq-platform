@@ -71,7 +71,8 @@ class ConsoleModelControllerTest {
                         true,
                         Instant.parse("2026-12-06T00:00:00Z"),
                         true,
-                        "连接正常"));
+                        "连接正常",
+                        true));
 
         mockMvc.perform(put("/api/v1/console/model")
                         .requestAttr(ConsoleAuthFilter.USER_ID_ATTR, 5L)

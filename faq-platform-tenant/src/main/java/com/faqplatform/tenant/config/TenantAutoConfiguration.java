@@ -95,9 +95,24 @@ public class TenantAutoConfiguration {
             ObjectProvider<com.faqplatform.core.crypto.SecretCipher> cipher,
             ApplicationEventPublisher events,
             @Value("${faq.tenant.model-cache-ttl:60s}") Duration modelCacheTtl,
-            @Value("${faq.tenant.model-probe-timeout:8s}") Duration probeTimeout) {
+            @Value("${faq.tenant.model-probe-timeout:8s}") Duration probeTimeout,
+            @Value("${faq.plugin.llm.openai.enabled:false}") boolean platformLlmEnabled,
+            @Value("${faq.plugin.llm.openai.base-url:https://api.openai.com/v1}") String platformLlmBaseUrl,
+            @Value("${faq.plugin.llm.openai.api-key:}") String platformLlmApiKey,
+            @Value("${faq.plugin.llm.openai.model:gpt-4o-mini}") String platformLlmModel,
+            @Value("${faq.pipeline.steps.generate:false}") boolean platformGenerateStep) {
         return new TenantModelConfigService(
-                new JdbcTemplate(dataSource), cipher.getIfAvailable(), events, modelCacheTtl, probeTimeout);
+                new JdbcTemplate(dataSource),
+                cipher.getIfAvailable(),
+                events,
+                modelCacheTtl,
+                probeTimeout,
+                new TenantModelConfigService.PlatformModel(
+                        platformLlmBaseUrl,
+                        platformLlmModel,
+                        platformLlmApiKey,
+                        platformLlmEnabled,
+                        platformGenerateStep));
     }
 
     @Bean

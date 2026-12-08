@@ -19,7 +19,7 @@ interface FaqItem {
 }
 
 interface PageResult {
-  items: FaqItem[]
+  records: FaqItem[]
   total: number
   page: number
   size: number
@@ -60,7 +60,7 @@ async function load() {
   loading.value = true
   try {
     const data = await request<PageResult>({ url: '/faq', method: 'get', params: query })
-    rows.value = data.items
+    rows.value = data.records ?? []
     total.value = data.total
   } finally {
     loading.value = false
