@@ -1,6 +1,7 @@
 package com.faqplatform.tenant.service;
 
 import com.faqplatform.core.spi.TenantLlmConfigStore;
+import com.faqplatform.core.tenant.ChatGate;
 import com.faqplatform.core.tenant.GenerationGate;
 import com.faqplatform.core.tenant.QuotaGate;
 import java.time.Duration;
@@ -20,7 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>每次问答都查库太重，这里做短 TTL 的进程内缓存；门户改模式时由
  * {@link TenantAdminService#updateMode} 主动失效，多实例下最长等一个 TTL。</p>
  */
-public class TenantModeGate implements GenerationGate {
+public class TenantModeGate implements GenerationGate, ChatGate {
 
     private static final Logger log = LoggerFactory.getLogger(TenantModeGate.class);
 
@@ -67,6 +68,20 @@ public class TenantModeGate implements GenerationGate {
             return false;
         }
         return quotaAllows(tenantId);
+    }
+
+    /**
+     * 对话入口闸门：{@code FAQ} 只做召回问答，不开放多轮对话；{@code BOT} / {@code BOTH} 开放。
+     *
+     * <p>读不到模式（库故障/租户不存在）时放行，与生成闸门的「故障不扩面」策略一致；
+     * 真正的隔离由租户拦截器与签名鉴权负责。</p>
+     */
+    @Override
+    public boolean allowChat(Long tenantId) {
+        if (tenantId == null) {
+            return true;
+        }
+        return !FAQ.equals(modeOf(tenantId));
     }
 
     /**

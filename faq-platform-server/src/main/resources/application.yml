@@ -127,6 +127,8 @@ faq:
         api-key: ${FAQ_LLM_API_KEY:}
         model: ${FAQ_LLM_MODEL:gpt-4o-mini}
         timeout-ms: ${FAQ_LLM_TIMEOUT_MS:15000}
+        # 建连超时与读超时分开：网关不可达时快速失败，避免把整段 timeout-ms 等满
+        connect-timeout-ms: ${FAQ_LLM_CONNECT_TIMEOUT_MS:3000}
         max-tokens: ${FAQ_LLM_MAX_TOKENS:512}
         temperature: ${FAQ_LLM_TEMPERATURE:0.2}
         # 注入提示词的候选条数与截断长度
@@ -295,6 +297,18 @@ faq:
       - app-id: demo-app
         app-secret: ${FAQ_DEMO_APP_SECRET:demo-secret-please-change}
         tenant-id: 1
+        # 内置演示凭据只用于文档示例，限 5 QPS；生产对外前应把密钥换成独立值或直接下掉本条
+        max-qps: ${FAQ_DEMO_APP_MAX_QPS:5}
+  # OpenAI 兼容层：让 Dify / Coze / LangChain / OpenAI SDK 改 base_url 直接接
+  # 鉴权用 Authorization: Bearer sk-faq-<appId>.<secret>，凭据复用 faq.openapi 的 appId/secret
+  openai-compat:
+    enabled: ${FAQ_OPENAI_COMPAT_ENABLED:false}
+    # 回显给客户端的模型名；真实模型由租户/平台配置决定
+    default-model: ${FAQ_OPENAI_COMPAT_MODEL:faq-platform}
+    max-tokens: ${FAQ_OPENAI_COMPAT_MAX_TOKENS:1024}
+    max-messages: ${FAQ_OPENAI_COMPAT_MAX_MESSAGES:40}
+    # 一期不支持工具调用：false 时带 tools/functions 直接 400
+    allow-tools: ${FAQ_OPENAI_COMPAT_ALLOW_TOOLS:false}
   stat:
     aggregation:
       # 日聚合：每 5 分钟重算「今天 + 最近 backfill-days 天」，覆盖晚到与补录的数据；聚合幂等，多实例同时跑无副作用

@@ -19,6 +19,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param maxContextChars  每条候选答案截断长度
  * @param historyChars     历史轮次中每条答案的截断长度
  * @param reportUsage      是否请求服务端在流末尾回传 token 用量（stream_options.include_usage）
+ * @param connectTimeoutMs 建立连接超时；与读超时分开，网关不可达时快速失败，不再等满整个 timeout-ms
  */
 @ConfigurationProperties(prefix = "faq.plugin.llm.openai")
 public record OpenAiLlmProperties(
@@ -33,7 +34,8 @@ public record OpenAiLlmProperties(
         @DefaultValue("3") int maxContextItems,
         @DefaultValue("600") int maxContextChars,
         @DefaultValue("200") int historyChars,
-        @DefaultValue("true") boolean reportUsage) {
+        @DefaultValue("true") boolean reportUsage,
+        @DefaultValue("3000") int connectTimeoutMs) {
 
     /**
      * 内置默认提示词。yml 里把 system-prompt 写成环境变量占位（默认空串）时，
