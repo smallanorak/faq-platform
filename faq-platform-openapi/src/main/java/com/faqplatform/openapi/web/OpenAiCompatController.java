@@ -220,10 +220,21 @@ public class OpenAiCompatController {
             streamExecutor.execute(() -> {
                 try {
                     sendChunk(emitter, closed, chunk(completionId, sessionId, Map.of("role", "assistant"), null));
+                    StringBuilder emitted = new StringBuilder();
                     AnswerResult result = pipeline.streamAnswer(
                             new AskCommand(app.tenantId(), app.appId(), question, null, sessionId, traceId),
-                            delta -> sendChunk(
-                                    emitter, closed, chunk(completionId, sessionId, Map.of("content", delta), null)));
+                            delta -> {
+                                emitted.append(delta);
+                                sendChunk(
+                                        emitter, closed, chunk(completionId, sessionId, Map.of("content", delta), null));
+                            });
+                    if (emitted.length() == 0) {
+                        // 命中 FAQ 或兜底时没有增量，整段补发一次，避免客户端收到空消息
+                        sendChunk(
+                                emitter,
+                                closed,
+                                chunk(completionId, sessionId, Map.of("content", result.answer()), null));
+                    }
                     sendChunk(
                             emitter,
                             closed,
