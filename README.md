@@ -99,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 
 ### 运营 / 客服主管
 
-1. 打开 `http://localhost:8080/admin.html`，填入管理令牌
+1. 打开 `http://localhost:8080/admin/`，填入管理令牌
 2. 「FAQ 管理」新建或导入条目；「未命中待办」处理答不上的问题，可找相似、并入同义问法
 3. 「统计」看命中率与未命中趋势，按周清空待办
 
@@ -251,15 +251,17 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 
 界面选型的完整对比（Swagger / 轻量单页 / 完整后台，含工作量拆解）见 `docs/前端方案-A-B-C.md`。
 
-## 管理台页面（轻量单页）
+## 管理台页面（Vue 3 + Vite 前端工程）
 
-随 jar 一起发布，无需 node，也不需要构建，浏览器直接打开：
+源码在 `web/admin`，构建产物随 jar 一起发布；运行时不需要 node，浏览器直接打开：
 
 ```
-http://localhost:8080/admin.html
+http://localhost:8080/admin/
 ```
 
-> 不打算对外提供这个页面时，设 `FAQ_ADMIN_UI_ENABLED=false` 重启即可，`/admin.html` 直接 404，接口与 Swagger 不受影响。
+开发时在 `web/admin` 执行 `npm install && npm run dev`，生产构建 `npm run build` 输出到 `faq-platform-server/src/main/resources/static/admin`。`/admin.html` 只保留 302 兼容跳转，不再提供单文件静态页。
+
+> 不打算对外提供这个页面时，设 `FAQ_ADMIN_UI_ENABLED=false` 重启即可，`/admin/*` 直接 404，接口与 Swagger 不受影响。
 
 登录时填两个令牌（可只填一个，各自的菜单才会出现；只存在本标签页 sessionStorage，关标签页即清）：
 
@@ -283,7 +285,7 @@ http://localhost:8080/admin.html
 - **关键词走子串匹配**：`keyword` 同时匹配问题与答案，用 `LIKE '%x%'`，用不上索引，适合单租户千级 FAQ；上万级要换全文索引或搜索引擎插件。用户输入里的 `%`、`_` 按字面处理（转义符用 `!`，避免反斜杠在 MySQL 与 H2 语义不一致）。
 - **导入是贴 CSV 文本**：不走文件选择器，避免再引一个上传接口；导出的文件可以直接贴回去。
 - **无权限细分**：两个令牌都填就能看到两个菜单，没做角色互斥。真要分权得先有账号体系。
-- **页面本身不鉴权**：`/admin.html` 是公开静态资源，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
+- **页面本身不鉴权**：`/admin/` 是公开静态前端，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
 
 三张实拍（1440 宽，默认演示数据）：
 
@@ -1009,7 +1011,7 @@ faq:
 | 连接池 | `FAQ_DB_MAX_LIFETIME` / `FAQ_DB_IDLE_TIMEOUT` / `FAQ_DB_POOL_NAME` | 1800000ms / 600000ms / `faq-pool` | `max-lifetime` 必须短于 MySQL `wait_timeout`，否则会拿到被服务端关掉的连接 |
 | 鉴权 | `FAQ_ADMIN_TOKEN` / `FAQ_PLATFORM_TOKEN` / `FAQ_DEMO_APP_SECRET` | 均为开发默认值 | **prod profile 下仍是默认值或过短则拒绝启动**（`SecurityBaselineCheck`） |
 | 接入凭据 | `FAQ_APP_SECRET_KEY` / `FAQ_APP_SECRET_KEY_PREVIOUS` / `FAQ_APP_CREDENTIAL_CACHE_TTL` | 空 / 空 / 60s | 64 位 hex（`openssl rand -hex 32`）；**接入凭据与 WebHook 订阅密钥共用这一对**；不配主密钥则平台端不能签发凭据、库里密文凭据不可用、WebHook 密钥退回明文存；`PREVIOUS` 只在轮换灰度期填，填错格式启动即失败 |
-| 管理台页面 | `FAQ_ADMIN_UI_ENABLED` | true | false 时 `/admin.html` 返回 404；页面仍在 jar 内，其它静态资源与接口不受影响 |
+| 管理台页面 | `FAQ_ADMIN_UI_ENABLED` | true | false 时 `/admin/*` 与兼容入口 `/admin.html` 返回 404；构建产物仍在 jar 内，其它静态资源与接口不受影响 |
 | 门户短信 | `FAQ_CONSOLE_SMS_MOCK_ENABLED` / `FAQ_CONSOLE_SMS_URL` / `FAQ_CONSOLE_SMS_TOKEN` / `FAQ_CONSOLE_SMS_SIGN_NAME` / `FAQ_CONSOLE_SMS_TEMPLATE_CODE` / `FAQ_CONSOLE_SMS_TIMEOUT` / `FAQ_CONSOLE_SMS_LOG_CODE` / `FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD` / `FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE` | true / 空 / 空 / 空 / 空 / 5s / false / code / 0 | mock 只打日志且手机号掩码，验证码默认不落日志；生产必须关 mock 并配 http/https 网关，未配 url 启动失败；`prod` profile 下 mock 会拒绝启动 |
 | 月结账单 | `FAQ_BILLING_BILL_JOB_ENABLED` | true | 每月 1 日 02:00 生成上月账单并尝试余额扣款；cron 可用 `faq.billing.bill-cron` 覆盖；账单按 `(tenant_id, period)` 唯一，重复执行不重复出账 |
 | 额度闸门 | `FAQ_BILLING_QUOTA_GATE_ENABLED` | true | 生成前的套餐/余额/未付账单检查；关闭后只保留召回与原有生成逻辑 |

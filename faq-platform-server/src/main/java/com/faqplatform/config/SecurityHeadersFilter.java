@@ -45,7 +45,9 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
     }
 
     private static boolean isConsole(String path) {
-        return path.equals("/admin.html")
+        return path.equals("/admin")
+                || path.startsWith("/admin/")
+                || path.equals("/admin.html")
                 || path.equals("/demo.html")
                 || path.equals("/console")
                 || path.startsWith("/console/");

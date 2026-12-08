@@ -46,3 +46,7 @@ web/console/test-results/
 web/console/playwright-report/
 web/console/blob-report/
 web/console/.playwright/
+web/admin/node_modules/
+web/admin/.vite/
+web/admin/test-results/
+web/admin/coverage/

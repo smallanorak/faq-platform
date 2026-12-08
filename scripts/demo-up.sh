@@ -25,5 +25,5 @@ else
 fi
 
 echo "在线体验  http://127.0.0.1:$PORT/"
-echo "管理台    http://127.0.0.1:$PORT/admin.html   （Token: local-admin-token）"
+echo "管理台    http://127.0.0.1:$PORT/admin/   （Token: local-admin-token）"
 echo "接口文档  http://127.0.0.1:$PORT/swagger-ui.html"

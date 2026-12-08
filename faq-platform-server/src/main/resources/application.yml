@@ -61,7 +61,7 @@ faq:
   # 构建版本：默认留空，由 spring-boot-maven-plugin 生成的 META-INF/build-info.properties 提供；
   # 容器里需要打灰度标签时用 FAQ_BUILD_VERSION 覆盖
   build-version: ${FAQ_BUILD_VERSION:}
-  # 管理台页面开关：false 时 /admin.html 返回 404（页面仍在 jar 里，只是不对外）
+  # 管理台页面开关：false 时 /admin/* 与 /admin.html 返回 404（构建产物仍在 jar 里，只是不对外）
   admin-ui:
     enabled: ${FAQ_ADMIN_UI_ENABLED:true}
   pipeline:

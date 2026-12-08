@@ -49,7 +49,7 @@ $demo = "http://127.0.0.1:$Port/demo.html"
 Write-Host ""
 Write-Host "就绪：" -ForegroundColor Green
 Write-Host "  在线体验   $demo"
-Write-Host "  管理台     http://127.0.0.1:$Port/admin.html   （Token: local-admin-token）"
+Write-Host "  管理台     http://127.0.0.1:$Port/admin/   （Token: local-admin-token）"
 Write-Host "  指标端点   http://127.0.0.1:$Port/actuator/prometheus"
 Write-Host ""
 if (-not $NoBrowser) { Start-Process $demo }

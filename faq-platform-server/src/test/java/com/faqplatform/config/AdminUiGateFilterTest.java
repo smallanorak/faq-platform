@@ -12,8 +12,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 /**
  * 页面开关：关掉时受控页面 404 且不进入后续链路，打开时正常放行。
  *
- * <p>受控范围是 {@code /admin.html} 与 {@code /demo.html}——后者内置演示凭据，
- * 只关管理台不算收口。</p>
+ * <p>受控范围是 {@code /admin/} 前端入口、{@code /admin.html} 兼容入口与 {@code /demo.html}
+ * ——后者内置演示凭据，只关管理台不算收口。</p>
  */
 class AdminUiGateFilterTest {
 
@@ -54,6 +54,32 @@ class AdminUiGateFilterTest {
 
         assertEquals(200, response.getStatus());
         assertNotNull(chain.getRequest(), "打开时应继续走后续链路");
+    }
+
+    @Test
+    void disabledBlocksAdminHistoryRoute() throws Exception {
+        AdminUiGateFilter filter = new AdminUiGateFilter(false);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/admin/faq");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(404, response.getStatus());
+        assertNull(chain.getRequest());
+    }
+
+    @Test
+    void disabledStillServesAdminAssets() throws Exception {
+        AdminUiGateFilter filter = new AdminUiGateFilter(false);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/admin/assets/index-abc.js");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(200, response.getStatus());
+        assertNotNull(chain.getRequest(), "关闭入口不应连带拦截静态资源");
     }
 
     @Test

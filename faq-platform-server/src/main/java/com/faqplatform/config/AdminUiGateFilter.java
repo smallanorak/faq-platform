@@ -19,8 +19,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class AdminUiGateFilter extends OncePerRequestFilter {
 
-    /** 受控页面路径，精确匹配，不影响其它静态资源。 */
-    private static final Set<String> PAGES = Set.of("/admin.html", "/demo.html");
+    /** 受控页面：管理台前端入口与兼容入口，以及内置凭据的演示页。 */
+    private static final Set<String> PAGES = Set.of("/admin", "/admin/", "/admin/index.html", "/admin.html", "/demo.html");
 
     private final boolean enabled;
 
@@ -31,10 +31,18 @@ public class AdminUiGateFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
-        if (!enabled && PAGES.contains(request.getRequestURI())) {
+        if (!enabled && isControlledPage(request.getRequestURI())) {
             response.sendError(HttpServletResponse.SC_NOT_FOUND);
             return;
         }
         chain.doFilter(request, response);
+    }
+
+    private static boolean isControlledPage(String path) {
+        if (PAGES.contains(path)) {
+            return true;
+        }
+        // history 路由只拦页面路径；/admin/assets/** 下的 JS/CSS 仍按静态资源返回。
+        return path.startsWith("/admin/") && !path.startsWith("/admin/assets/") && !path.contains(".");
     }
 }
