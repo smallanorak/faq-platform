@@ -192,7 +192,7 @@ async function copy(text: string) {
 }
 
 function curlSample(appId: string) {
-  return `curl -X POST https://your-host/api/v1/open/ask \\
+  return `curl -X POST https://your-host/openapi/v1/qa/ask \\
   -H 'Content-Type: application/json' \\
   -H 'X-App-Id: ${appId}' \\
   -H 'X-Timestamp: $(date +%s)' \\
