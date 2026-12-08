@@ -6,9 +6,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.sun.net.httpserver.HttpServer;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -142,7 +147,7 @@ class TenantModelConfigServiceTest {
     }
 
     @Test
-    @DisplayName("平台默认未接入生成时，测试连接返回说明而不是参数错误")
+    @DisplayName("平台默认缺 Key 时按真实配置说明缺项，不发外部请求")
     void platformProbeWithoutGenerationExplains() {
         TenantModelConfigService platform = new TenantModelConfigService(
                 jdbc,
@@ -157,28 +162,29 @@ class TenantModelConfigServiceTest {
                 platform.probe(1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
 
         assertThat(result.ok()).isFalse();
-        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
-        assertThat(result.message()).contains("FAQ 召回模式");
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.NOT_CONFIGURED);
+        assertThat(result.message()).contains("API Key");
         assertThat(result.message()).contains("gpt-4o-mini", "https://api.openai.com/v1");
     }
 
     @Test
-    @DisplayName("测试连接不传 source 时按平台默认处理，不报参数错误")
+    @DisplayName("测试连接不传 source 时按平台默认处理并真实发起请求，不报参数错误")
     void platformProbeTreatsMissingSourceAsPlatform() {
         TenantModelConfigService platform = new TenantModelConfigService(
                 jdbc,
                 cipher,
                 events::add,
                 Duration.ofMinutes(1),
-                Duration.ofSeconds(2),
+                Duration.ofSeconds(1),
                 new TenantModelConfigService.PlatformModel(
-                        "https://api.openai.com/v1", "gpt-4o-mini", "sk-platform", true, false));
+                        "http://127.0.0.1:1/v1", "gpt-4o-mini", "sk-platform", true, false));
 
         TenantModelConfigService.ProbeResult result =
                 platform.probe(1L, new TenantModelConfigService.SaveCommand(null, null, null, null, null));
 
         assertThat(result.ok()).isFalse();
-        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.DISABLED);
+        assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.FAILED);
+        assertThat(result.message()).contains("连接");
     }
 
     @Test
@@ -222,6 +228,84 @@ class TenantModelConfigServiceTest {
         assertThat(result.message()).contains("连接失败");
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tenant_model_config WHERE tenant_id = 1", Integer.class))
                 .isZero();
+    }
+
+    @Test
+    @DisplayName("平台默认按平台配置组装真实请求，生成链路关闭也照常探测")
+    void platformProbeSendsRealRequestWithPlatformConfig() throws Exception {
+        AtomicReference<String> path = new AtomicReference<>();
+        AtomicReference<String> auth = new AtomicReference<>();
+        AtomicReference<String> payload = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            path.set(exchange.getRequestURI().getPath());
+            auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            payload.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] bytes = "{\"choices\":[{\"message\":{\"content\":\"pong\"}}]}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            TenantModelConfigService platform = new TenantModelConfigService(
+                    jdbc,
+                    cipher,
+                    events::add,
+                    Duration.ofMinutes(1),
+                    Duration.ofSeconds(2),
+                    new TenantModelConfigService.PlatformModel(
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                            "agnes-2.5-flash",
+                            "sk-platform",
+                            true,
+                            false));
+
+            TenantModelConfigService.ProbeResult result =
+                    platform.probe(1L, new TenantModelConfigService.SaveCommand("PLATFORM", null, null, null, null));
+
+            assertThat(result.ok()).isTrue();
+            assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.OK);
+            assertThat(result.message()).contains("agnes-2.5-flash", "仅手动探测");
+            assertThat(path.get()).isEqualTo("/v1/chat/completions");
+            assertThat(auth.get()).isEqualTo("Bearer sk-platform");
+            assertThat(payload.get()).contains("\"model\":\"agnes-2.5-flash\"");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("自有模型返回 401 时透出真实状态码与渠道错误信息")
+    void customProbeSurfacesRealHttpError() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            byte[] bytes = "{\"error\":{\"message\":\"invalid api key\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(401, bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        });
+        server.start();
+        try {
+            TenantModelConfigService.ProbeResult result = service.probe(
+                    1L,
+                    new TenantModelConfigService.SaveCommand(
+                            "CUSTOM",
+                            null,
+                            "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                            "gpt-4o-mini",
+                            "sk-bad"));
+
+            assertThat(result.ok()).isFalse();
+            assertThat(result.status()).isEqualTo(TenantModelConfigService.ProbeResult.FAILED);
+            assertThat(result.message()).contains("401", "invalid api key");
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

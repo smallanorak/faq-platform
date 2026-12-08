@@ -107,7 +107,7 @@ async function probe() {
 const probeAlert = computed(() => {
   const result = probeResult.value
   if (!result) return { type: 'info' as const, title: '' }
-  if (result.status === 'DISABLED' || result.status === 'NOT_CONFIGURED') {
+  if (result.status === 'NOT_CONFIGURED') {
     return { type: 'info' as const, title: result.message }
   }
   return {

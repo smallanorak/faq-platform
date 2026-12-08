@@ -223,23 +223,22 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         return result;
     }
 
-    /** 平台默认模型探测：先看平台侧配置，没接入生成链路时给出结论而不是报错。 */
+    /** 平台默认模型探测：按平台侧真实配置组装请求；缺项如实说明，配置齐全就发真实请求。 */
     private ProbeResult probePlatform() {
         String baseUrl = trimToNull(platformModel.baseUrl());
         String model = trimToNull(platformModel.model());
         String facts = "平台默认配置：模型=" + (model == null ? "未配置" : model)
                 + "，Base URL=" + (baseUrl == null ? "未配置" : baseUrl)
                 + "，API Key=" + (platformModel.keyConfigured() ? "已配置" : "未配置");
-        if (!platformModel.generateStepEnabled() || !platformModel.enabled()) {
-            return ProbeResult.disabled(facts + "；当前未接入生成链路（FAQ 召回模式），无需连接测试");
-        }
         if (baseUrl == null || model == null) {
-            return ProbeResult.notConfigured(facts + "；缺 base-url 或 model（faq.plugin.llm.openai.*），生成暂不可用");
+            return ProbeResult.notConfigured(facts + "；缺 base-url 或 model（faq.plugin.llm.openai.*），无法发起测试");
         }
         if (!platformModel.keyConfigured()) {
-            return ProbeResult.notConfigured(facts + "；缺 API Key（FAQ_LLM_API_KEY），生成暂不可用");
+            return ProbeResult.notConfigured(facts + "；缺 API Key（FAQ_LLM_API_KEY），无法发起真实请求");
         }
-        return sendProbe(baseUrl, model, platformModel.apiKey().trim(), "平台默认模型 " + model);
+        String label = "平台默认模型 " + model
+                + (platformModel.enabled() && platformModel.generateStepEnabled() ? "" : "（生成链路未启用，仅手动探测）");
+        return sendProbe(baseUrl, model, platformModel.apiKey().trim(), label);
     }
 
     /** 发一条 8 token 的最小请求；label 非空时作为成功/失败消息前缀。 */
@@ -516,15 +515,13 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
     /**
      * @param latencyMs 探测耗时（毫秒），失败时也返回，便于前端展示
-     * @param status    OK / FAILED 表示探测结果；DISABLED / NOT_CONFIGURED 表示平台未接入生成，前端按说明展示而不是报错
+     * @param status    OK / FAILED 表示真实探测结果；NOT_CONFIGURED 表示平台配置缺项，前端按说明展示而不是报错
      */
     public record ProbeResult(boolean ok, long latencyMs, String message, String status) {
 
         public static final String OK = "OK";
 
         public static final String FAILED = "FAILED";
-
-        public static final String DISABLED = "DISABLED";
 
         public static final String NOT_CONFIGURED = "NOT_CONFIGURED";
 
@@ -535,10 +532,6 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
         public static ProbeResult notConfigured(String message) {
             return new ProbeResult(false, 0, message, NOT_CONFIGURED);
-        }
-
-        public static ProbeResult disabled(String message) {
-            return new ProbeResult(false, 0, message, DISABLED);
         }
     }
 }
