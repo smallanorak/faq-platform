@@ -7,8 +7,11 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.spi.TenantLlmConfigStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.net.ConnectException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -238,6 +241,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     /** 发一条 8 token 的最小请求；label 非空时作为成功/失败消息前缀。 */
     private ProbeResult sendProbe(String baseUrl, String model, String apiKey, String label) {
         long start = System.nanoTime();
+        String endpoint = resolveEndpoint(baseUrl);
+        String host = hostOf(endpoint);
         boolean ok;
         String message;
         try {
@@ -245,7 +250,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             body.put("model", model);
             body.put("max_tokens", 8);
             body.putArray("messages").addObject().put("role", "user").put("content", "ping");
-            HttpRequest request = HttpRequest.newBuilder(URI.create(resolveEndpoint(baseUrl)))
+            HttpRequest request = HttpRequest.newBuilder(URI.create(endpoint))
                     .timeout(probeTimeout)
                     .header("Content-Type", "application/json")
                     .header("Authorization", "Bearer " + apiKey)
@@ -261,13 +266,32 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             Thread.currentThread().interrupt();
             ok = false;
             message = "探测被中断";
+        } catch (HttpConnectTimeoutException ex) {
+            ok = false;
+            message = "连接超时：" + probeTimeout.toSeconds() + " 秒内无法建立到 " + host
+                    + " 的连接，请检查该地址是否可达（网络、代理或 DNS）";
+        } catch (ConnectException ex) {
+            ok = false;
+            message = "连接失败：" + host + " 拒绝连接";
+        } catch (UnknownHostException ex) {
+            ok = false;
+            message = "域名解析失败：" + host + "，请检查 Base URL 拼写或 DNS";
         } catch (Exception ex) {
             ok = false;
-            message = "连接失败：" + ex.getClass().getSimpleName();
+            message = "连接失败：" + host + " " + ex.getClass().getSimpleName();
         }
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
         String text = label == null ? message : label + "：" + message;
         return new ProbeResult(ok, latencyMs, text, ok ? ProbeResult.OK : ProbeResult.FAILED);
+    }
+
+    private static String hostOf(String endpoint) {
+        try {
+            String host = URI.create(endpoint).getHost();
+            return host == null || host.isBlank() ? endpoint : host;
+        } catch (RuntimeException ex) {
+            return endpoint;
+        }
     }
 
     /** 生成插件入口：只认启用的 CUSTOM 配置，解不开密文时按无覆盖处理。 */
@@ -503,3 +527,5 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
     }
 }
+
+
