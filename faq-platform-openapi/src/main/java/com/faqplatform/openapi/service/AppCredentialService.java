@@ -46,9 +46,12 @@ public class AppCredentialService {
 
     private static final java.security.SecureRandom RANDOM = new java.security.SecureRandom();
 
+    /** 门户自助应用的默认 QPS：凭据一旦外发就在公网裸奔，默认值必须有限。 */
+    private static final int SELF_SERVICE_DEFAULT_QPS = 10;
+
     private static final String SQL_INSERT_SELF = "INSERT INTO tenant_app (tenant_id, app_id, app_secret_cipher, "
             + "name, status, max_qps, expires_at, remark, created_by, secret_rotated_at) "
-            + "VALUES (?, ?, ?, ?, 'ENABLED', 0, NULL, ?, ?, CURRENT_TIMESTAMP(3))";
+            + "VALUES (?, ?, ?, ?, 'ENABLED', ?, NULL, ?, ?, CURRENT_TIMESTAMP(3))";
 
     private static final String SQL_LIST = "SELECT app_id, tenant_id, name, status, max_qps, expires_at, "
             + "ip_policy_mode, app_secret, app_secret_cipher, secret_rotated_at, updated_at FROM tenant_app "
@@ -198,7 +201,15 @@ public class AppCredentialService {
         String appId = generateAppId();
         String secret = generateSecret();
         String displayName = name == null || name.isBlank() ? "默认应用" : name.trim();
-        jdbc.update(SQL_INSERT_SELF, tenantId, appId, cipher.encrypt(secret), displayName, remark, createdBy);
+        jdbc.update(
+                SQL_INSERT_SELF,
+                tenantId,
+                appId,
+                cipher.encrypt(secret),
+                displayName,
+                SELF_SERVICE_DEFAULT_QPS,
+                remark,
+                createdBy);
         store.invalidate(appId);
         publish("APP_SELF_CREATE", appId, tenantId, "name=" + nullToDash(displayName) + ", source=CONSOLE", operator);
         log.info("门户申请接入应用：appId={}, tenantId={}, operator={}", appId, tenantId, operator);

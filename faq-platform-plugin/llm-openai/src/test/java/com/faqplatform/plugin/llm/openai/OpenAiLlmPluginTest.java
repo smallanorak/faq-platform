@@ -164,7 +164,8 @@ class OpenAiLlmPluginTest {
                         3,
                         600,
                         200,
-                        true),
+                        true,
+                        3000),
                 provider);
 
         assertTrue(plugin.availableFor(9L), "租户配了自有模型，平台开关关闭也应可用");
@@ -222,7 +223,7 @@ class OpenAiLlmPluginTest {
 
     private OpenAiLlmProperties properties(String baseUrl) {
         return new OpenAiLlmProperties(
-                true, baseUrl, "test-key", "test-model", 3000, 256, 0.2, "默认提示", 3, 600, 200, true);
+                true, baseUrl, "test-key", "test-model", 3000, 256, 0.2, "默认提示", 3, 600, 200, true, 3000);
     }
 
     private LlmRequest request() {

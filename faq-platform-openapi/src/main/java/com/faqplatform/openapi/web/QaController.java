@@ -11,6 +11,7 @@ import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.AskCommand;
 import com.faqplatform.core.pipeline.AnswerPipeline;
+import com.faqplatform.core.tenant.ChatGate;
 import com.faqplatform.core.web.ApiResponse;
 import com.faqplatform.openapi.support.IdempotencyStore;
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -79,6 +80,8 @@ public class QaController {
     private final UsageMeterPort usageMeter;
 
     private final Duration idempotencyTtl;
+    /** 对话入口闸门；未装配租户模块时按放行处理。 */
+    private final ChatGate chatGate;
     /** 流式生成专用线程池：不能用请求线程，否则 SseEmitter 返回后无法继续写。 */
     private final ExecutorService streamExecutor;
 
@@ -91,12 +94,36 @@ public class QaController {
             @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
             @Value("${faq.openapi.stream-threads:4}") int streamThreads,
             @Value("${faq.openapi.stream-queue:64}") int streamQueue) {
+        this(
+                pipeline,
+                eventPublisher,
+                idempotencyStore,
+                objectMapper,
+                usageMeterProvider,
+                idempotencyTtl,
+                streamThreads,
+                streamQueue,
+                null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public QaController(
+            AnswerPipeline pipeline,
+            ApplicationEventPublisher eventPublisher,
+            IdempotencyStore idempotencyStore,
+            ObjectMapper objectMapper,
+            ObjectProvider<UsageMeterPort> usageMeterProvider,
+            @Value("${faq.openapi.idempotency-ttl:24h}") Duration idempotencyTtl,
+            @Value("${faq.openapi.stream-threads:4}") int streamThreads,
+            @Value("${faq.openapi.stream-queue:64}") int streamQueue,
+            ObjectProvider<ChatGate> chatGateProvider) {
         this.pipeline = pipeline;
         this.eventPublisher = eventPublisher;
         this.idempotencyStore = idempotencyStore;
         this.objectMapper = objectMapper;
         this.usageMeter = usageMeterProvider == null ? null : usageMeterProvider.getIfAvailable();
         this.idempotencyTtl = idempotencyTtl;
+        this.chatGate = chatGateProvider == null ? ChatGate.ALWAYS : chatGateProvider.getIfAvailable(() -> ChatGate.ALWAYS);
         AtomicInteger seq = new AtomicInteger();
         // 有界队列 + 拒绝策略：模型变慢时排队会无限增长，最终先到的请求在 60s 超时后拿到空响应。
         // 队列满直接拒绝，调用方收到明确的 busy 事件，可以退避重试或走普通问答接口。
@@ -180,6 +207,50 @@ public class QaController {
     }
 
     @Operation(
+            summary = "多轮对话（受租户接入模式约束）",
+            description = "签名规则与 /qa/ask 相同，签名串第三段为 /openapi/v1/qa/chat。"
+                    + "sessionId 必填，服务端按 tenantId + sessionId 取落库历史，客户端不必重传上下文。"
+                    + "租户接入模式为 FAQ 时返回 403 TENANT403；BOT / BOTH 开放。"
+                    + "响应在问答结果外带回 sessionId，字段结构与 /qa/ask 的 data 一致。")
+    @Parameters({
+        @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识，平台端签发"),
+        @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "秒或毫秒 Unix 时间戳，容差 ±300s"),
+        @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串，重试必须换新值"),
+        @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "按六段签名串计算的 HMAC-SHA256")
+    })
+    @PostMapping("/qa/chat")
+    public ApiResponse<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
+        TenantInfo info = requireTenant();
+        requireChatAllowed(info);
+        AnswerResult result = answer(info, request.question(), request.topK(), request.sessionId());
+        return ApiResponse.ok(new ChatResponse(request.sessionId(), result));
+    }
+
+    @Operation(
+            summary = "流式多轮对话（SSE）",
+            description = "与 /qa/chat 同参数、同模式约束，签名串第三段为 /openapi/v1/qa/chat/stream。"
+                    + "事件序列 start → delta… → done，done 的载荷为 ChatResponse（含 sessionId）。")
+    @Parameters({
+        @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识"),
+        @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "Unix 时间戳，容差 ±300s"),
+        @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串"),
+        @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "HMAC-SHA256 签名")
+    })
+    @PostMapping(value = "/qa/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public SseEmitter chatStream(@Valid @RequestBody ChatRequest request) {
+        TenantInfo info = requireTenant();
+        requireChatAllowed(info);
+        return streamAnswer(info, request.question(), request.topK(), request.sessionId(), true);
+    }
+
+    /** 对话闸门：FAQ 模式只做召回问答，不把平台当聊天机器人挂出去。 */
+    private void requireChatAllowed(TenantInfo info) {
+        if (!chatGate.allowChat(info.tenantId())) {
+            throw new BizException(ErrorCode.TENANT_MODE_DENIED, "当前租户接入模式为 FAQ，未开放对话入口；请在门户切换到 BOT 或 BOTH");
+        }
+    }
+
+    @Operation(
             summary = "流式问答（SSE）",
             description = "签名规则与 /qa/ask 相同，签名串第三段为 /openapi/v1/qa/ask/stream。"
                     + "返回 text/event-stream，依次推送 start（traceId）、若干 delta（增量文本）、"
@@ -195,7 +266,12 @@ public class QaController {
     })
     @PostMapping(value = "/qa/ask/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter askStream(@Valid @RequestBody AskRequest request) {
-        TenantInfo info = requireTenant();
+        return streamAnswer(requireTenant(), request.question(), request.topK(), request.sessionId(), false);
+    }
+
+    /** 流式问答与流式对话共用：事件序列与计费口径完全一致，只有入口路径与模式校验不同。 */
+    private SseEmitter streamAnswer(
+            TenantInfo info, String question, Integer topK, String sessionId, boolean chatMode) {
         SseEmitter emitter = new SseEmitter(STREAM_TIMEOUT_MS);
         AtomicBoolean closed = new AtomicBoolean(false);
         try {
@@ -216,9 +292,9 @@ public class QaController {
                             new AskCommand(
                                     info.tenantId(),
                                     info.appId(),
-                                    request.question(),
-                                    request.topK(),
-                                    request.sessionId(),
+                                    question,
+                                    topK,
+                                    sessionId,
                                     info.traceId()),
                             delta -> {
                                 emitted.append(delta);
@@ -229,9 +305,8 @@ public class QaController {
                         send(emitter, closed, "delta", Map.of("text", result.answer()));
                     }
                     recordUsage(info, result);
-                    send(emitter, closed, "done", result);
-                    eventPublisher.publishEvent(
-                            new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
+                    send(emitter, closed, "done", chatMode ? new ChatResponse(sessionId, result) : result);
+                    eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
                     emitter.complete();
                 } catch (RuntimeException ex) {
                     log.error("[tenant={}][trace={}] 流式问答失败", info.tenantId(), info.traceId(), ex);
@@ -324,19 +399,18 @@ public class QaController {
     }
 
     private AnswerResult answer(TenantInfo info, AskRequest request) {
+        return answer(info, request.question(), request.topK(), request.sessionId());
+    }
+
+    private AnswerResult answer(TenantInfo info, String question, Integer topK, String sessionId) {
         if (!reserveUsage(info)) {
             throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "可用额度不足，请充值后重试");
         }
         AnswerResult result = pipeline.answer(new AskCommand(
-                info.tenantId(),
-                info.appId(),
-                request.question(),
-                request.topK(),
-                request.sessionId(),
-                info.traceId()));
+                info.tenantId(), info.appId(), question, topK, sessionId, info.traceId()));
         recordUsage(info, result);
         eventPublisher.publishEvent(
-                new AnswerCompletedEvent(info.tenantId(), info.appId(), request.question(), result));
+                new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
         return result;
     }
 

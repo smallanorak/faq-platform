@@ -22,6 +22,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 
 /**
@@ -38,6 +40,8 @@ public class OpenAiLlmPlugin implements LlmPlugin {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    private static final Logger log = LoggerFactory.getLogger(OpenAiLlmPlugin.class);
+
     private final OpenAiLlmProperties properties;
     private final HttpClient httpClient;
     private final URI endpoint;
@@ -52,7 +56,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         this.properties = properties;
         this.overrideStore = overrideStore;
         this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(Math.min(5000, properties.timeoutMs())))
+                .connectTimeout(Duration.ofMillis(Math.max(500, properties.connectTimeoutMs())))
                 .build();
         this.endpoint = URI.create(resolveEndpoint(properties.baseUrl()));
     }
@@ -131,15 +135,31 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
                 .build();
         HttpResponse<InputStream> response;
+        long startedAt = System.currentTimeMillis();
         try {
             response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IOException ex) {
+            log.warn(
+                    "[plugin=llm-openai][tenant={}] 调用模型服务失败 host={} connectTimeoutMs={} readTimeoutMs={} costMs={} err={}",
+                    request.tenantId(),
+                    target.getHost(),
+                    properties.connectTimeoutMs(),
+                    properties.timeoutMs(),
+                    System.currentTimeMillis() - startedAt,
+                    ex.getClass().getSimpleName(),
+                    ex);
             throw new IllegalStateException("调用模型服务失败：" + ex.getMessage(), ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("调用模型服务被中断", ex);
         }
         if (response.statusCode() != 200) {
+            log.warn(
+                    "[plugin=llm-openai][tenant={}] 模型服务返回非 200 host={} status={} costMs={}",
+                    request.tenantId(),
+                    target.getHost(),
+                    response.statusCode(),
+                    System.currentTimeMillis() - startedAt);
             throw new IllegalStateException("模型服务返回 " + response.statusCode() + "：" + readBriefly(response.body()));
         }
         // 部分 OpenAI 兼容服务即使请求了 stream 也直接回整段 JSON，不能只按 SSE 解析。

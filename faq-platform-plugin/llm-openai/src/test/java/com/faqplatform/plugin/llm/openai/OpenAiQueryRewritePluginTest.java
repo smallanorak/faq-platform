@@ -86,6 +86,7 @@ class OpenAiQueryRewritePluginTest {
                 3,
                 600,
                 200,
-                true);
+                true,
+                3000);
     }
 }

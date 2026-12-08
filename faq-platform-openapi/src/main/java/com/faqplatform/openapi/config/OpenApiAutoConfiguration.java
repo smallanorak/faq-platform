@@ -53,7 +53,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
  */
 @AutoConfiguration(
         after = {JacksonAutoConfiguration.class, RedisAutoConfiguration.class, DataSourceAutoConfiguration.class})
-@EnableConfigurationProperties(OpenApiProperties.class)
+@EnableConfigurationProperties({OpenApiProperties.class, OpenAiCompatProperties.class})
 public class OpenApiAutoConfiguration {
 
     private static final Logger log = LoggerFactory.getLogger(OpenApiAutoConfiguration.class);

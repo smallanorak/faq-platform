@@ -439,12 +439,20 @@ public class AnswerPipeline {
                 properties.generateMaxTokens());
         String text;
         LlmUsage usage;
+        long startedAt = System.currentTimeMillis();
         try {
             LlmCompletion completion = plugin.complete(llmRequest, onDelta);
             text = completion == null || completion.text() == null ? "" : completion.text();
             usage = completion == null ? null : completion.usage();
         } catch (RuntimeException ex) {
-            log.error("[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案", request.tenantId(), traceId, plugin.name(), ex);
+            log.error(
+                    "[tenant={}][trace={}][plugin={}] 生成失败，降级为兜底答案 costMs={} err={}",
+                    request.tenantId(),
+                    traceId,
+                    plugin.name(),
+                    System.currentTimeMillis() - startedAt,
+                    ex.getClass().getSimpleName(),
+                    ex);
             return fallback(request.tenantId(), hits, traceId);
         }
         if (text.isEmpty()) {

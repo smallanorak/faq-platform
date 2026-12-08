@@ -1,0 +1,249 @@
+# Agent 接入技术方案（模型通道 / chat 入口 / OpenAI 兼容层 / 凭据治理）
+
+面向「让外部 agent 直接挂 FAQ 平台」的落地方案。结论先说：签名链路已经是可用的，缺口不在鉴权，在于**模型通道不可用、缺一个对话入口、协议不兼容主流 agent 生态、凭据没有限流保护**。四件事按依赖顺序排，一次发布完成。
+
+---
+
+## 0. 现状判定
+
+| 维度 | 现状 | 判定 |
+| --- | --- | --- |
+| 签名鉴权 | `X-App-Id` / `X-Timestamp` / `X-Nonce` / `X-Signature`，六段签名串，±300s 容差，nonce 去重 | 可用，不改 |
+| 问答 | `POST /openapi/v1/qa/ask`、`/qa/ask/stream`（SSE）、`/qa/feedback` | 可用 |
+| 对话入口 | `/qa/chat` 返回 404 | 缺 |
+| 模型兜底 | `FAQ_LLM_BASE_URL=https://apihub.agnes-ai.com/v1` 从服务器不可达（curl http 000，25s 超时），`tenant_model_config` 为空，全部降级 `FALLBACK` | 坏 |
+| 模式语义 | `TenantModeGate` 已按 `tenant.mode` 控制「能否生成」（FAQ 关生成，BOT/BOTH 开），但只作用于 `qa/ask`，没有第二套入口 | 半实现 |
+| 协议 | 自定义签名 + 单轮问答体，无 OpenAI 兼容端点 | 不兼容 agent 框架 |
+| 限流 | `demo-app` / `lite-erp` 的 `max_qps=0`（不限流），`ip_policy=OFF` | 裸奔 |
+
+一处需要纠正前一版结论：`mode` 不是纯标记，`TenantModeGate.allowGeneration()` 已经按模式关生成（FAQ 且无自有模型时直接不调模型）。真正缺的是 `BOTH` 承诺的第二套入口。
+
+---
+
+## 1. 目标形态
+
+四个改动共用一条内核链路，不复制问答逻辑：
+
+```
+外部 agent
+  ├─ 原生签名  POST /openapi/v1/qa/ask|chat(+stream)   → HMAC 过滤器 → AnswerPipeline
+  └─ OpenAI    POST /v1/chat/completions(+stream)      → Bearer 凭据解析 → AnswerPipeline
+                                                          ↓
+                             召回 → 阈值裁决 → 生成（租户模型 → 平台默认）→ 兜底
+```
+
+原则：
+- 生成入口只保留 `AnswerPipeline` 一处，新增入口只做协议转换，不改召回与裁决。
+- 模型通道按「租户自有 → 平台默认」两级解析，`tenant_model_config` 有配置就用租户的。
+- 所有新入口复用现有 `RateLimitFilter`、`OpenApiIpPolicyFilter`、`qa_call_log`、`session_turn`，不引入第二套计量。
+
+---
+
+## 2. P0-1 模型通道修复
+
+### 2.1 根因
+
+1. 平台默认网关 `apihub.agnes-ai.com` 从服务器直连超时（HTTP 000，25s），`OpenAiLlmPlugin` 抛异常。
+2. `AnswerPipeline.generate()` catch 到异常后直接 `fallback()`，`source` 变成 `FALLBACK`，耗时落在 5s 量级（含重试与超时等待）。
+3. `tenant_model_config` 为空，没有任何租户配自有模型，全局配置是唯一通道，等于全平台只有兜底话术。
+4. `timeout-ms` 默认 15s，连接失败时仍要等满才降级，直接顶穿 3000ms 的问答耗时预期。
+
+### 2.2 方案
+
+**主方案：换可达网关，不动代码结构。**
+
+- 平台默认模型改为服务器可直连的 OpenAI 兼容通道（DeepSeek / 通义 / 豆包 / 自建 vLLM 任一，`/chat/completions` 协议一致）。
+- 只改 `/etc/apps/faq.env`：`FAQ_LLM_BASE_URL`、`FAQ_LLM_MODEL`、`FAQ_LLM_API_KEY`、`FAQ_LLM_ENABLED=true`；`tenant_model_config` 保持空，继续走平台默认。
+- 连接超时与读超时分离：新增 `faq.plugin.llm.openai.connect-timeout-ms`（默认 3000），`timeout-ms` 作为读超时（建议 12000）。连接失败 3s 内失败，不再拖到 25s。
+
+**备选方案（不推荐，仅当所有外部网关都不可达）**：在服务器做出站代理或在网关侧反代，`base-url` 指向本机代理。多一跳、多一个故障点，只作为兜底。
+
+**租户自有模型**：`tenant_model_config` 与门户「模型设置」已具备，能力保留；不自建模型的中小租户继续用平台默认，避免每个租户都要配 Key。
+
+### 2.3 降级与观测
+
+- 降级策略不变（异常 → 兜底话术），但要可观测：
+  - 日志保留 `[plugin=llm-openai] 生成失败，降级为兜底答案`，补 `costMs`、`baseUrl` 主机名、异常类型。
+  - 新增计数指标：`llm_success` / `llm_fail` / `llm_timeout`，按租户维度打 tag。
+  - 告警：5 分钟内 `FALLBACK` 占比 > 30%，或 `llm_timeout` 连续 10 次。
+- 熔断建议（P2，可后置）：连续失败 N 次后 60s 内直接走兜底，避免每个请求都等超时。一期先靠 3s 连接超时把最坏耗时压住。
+
+### 2.4 验收判据
+
+| 用例 | 判据 |
+| --- | --- |
+| FAQ 命中问题（`怎么创建销售订单`） | `source=FAQ`，`costMs < 500`，行为不变 |
+| 未命中问题（`你们公司年假几天`） | `source=LLM`，`costMs < 3000`，答案非兜底话术 |
+| 模型 Key 错误 | `source=FALLBACK`，`costMs < 4000`，日志有明确失败原因，不出现 25s 挂起 |
+| 租户配置了自有模型 | 该租户请求走自有模型，平台默认不受影响 |
+
+---
+
+## 3. P0-2 `/qa/chat` 与模式分流
+
+### 3.1 契约
+
+新增两个端点，与 `qa/ask` 共用 `AnswerPipeline`：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/openapi/v1/qa/chat` | 多轮对话，一次一问一答 |
+| POST | `/openapi/v1/qa/chat/stream` | 同上，SSE 输出 `start/delta/done` |
+
+请求体：
+
+```json
+{
+  "question": "退货要多久到账",
+  "sessionId": "c-2026-1208-0001",
+  "topK": 3
+}
+```
+
+- `sessionId` 必填（1–64 位，字符集 `[A-Za-z0-9._:-]`），服务端按 `tenantId + sessionId` 落 `session_turn` 并从库里读回上文，**请求体不接受客户端 `history`**（多轮上下文只有一个来源，避免客户端与库内历史互相污染）。
+- 响应在 `AnswerResult` 上追加 `sessionId`、`mode`、`usage`（prompt/completion tokens），字段保持向后兼容（新字段可选）。
+- 签名规则与 `qa/ask` 完全一致，签名串第三段换成 `/openapi/v1/qa/chat`。
+
+### 3.2 模式矩阵
+
+| 租户模式 | `/qa/ask` | `/qa/chat` | 未命中行为 |
+| --- | --- | --- | --- |
+| `FAQ` | 允许 | 拒绝（403 `TENANT_MODE_DENIED`） | 兜底话术 |
+| `BOT` | 允许 | 允许 | 生成 |
+| `BOTH` | 允许 | 允许 | 生成 |
+
+判断入口统一走 `TenantModeGate`，新增 `allowChat(tenantId)`：`FAQ` 返回 false，其余 true；`FAQ` 租户若配了自有模型，仍然只放开 `ask` 的生成，不放开 `chat`（避免"只召回"租户被当成聊天机器人挂出去）。
+
+### 3.3 兼容性
+
+- `qa/ask` 行为、响应结构、错误码不变，`lite-erp` 侧零改动。
+- `chat` 是新增路径，不影响现有签名客户端；老客户端调 `/qa/chat` 从 404 变成 403/200，属于预期变化。
+- `AnswerPipeline` 不改召回与裁决，只在 `AskCommand` 上带 `sessionId`，并复用 `session_turn` 的多轮历史。`qa_call_log` 暂未新增 `channel` 列：chat 与 ask 目前靠路径区分，需要按渠道统计时再补迁移。
+
+---
+
+## 4. P1-1 OpenAI 兼容层
+
+### 4.1 端点
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/v1/chat/completions` | 兼容 OpenAI Chat Completions，支持 `stream=true` |
+| GET | `/v1/models` | 返回当前租户可用模型名，供框架探活 |
+
+独立前缀 `/v1/**`，由 nginx 单独反代，和 `/openapi/**` 分开限流。
+
+### 4.2 鉴权
+
+给 agent 框架用 `Authorization: Bearer <token>`，token 复用现有凭据、不新开表：
+
+```
+token = "sk-faq-" + appId + "." + appSecret
+```
+
+服务端按**第一个点**切成 `appId` / `appSecret`，查现有凭据并用常量时间比较密钥，等价于一次签名校验，但客户端不用算 HMAC。`/openapi/**` 的 `X-App-Id` + `X-Signature` 保持不变，需要强校验的服务端调用继续用签名。
+
+轮换密钥时 token 自然失效，符合现有"轮换即旧密钥失效"的语义；`sk-faq-` 前缀用于日志脱敏识别。
+
+### 4.3 映射规则
+
+| OpenAI 字段 | 映射 |
+| --- | --- |
+| `messages` 里最后一条 `role=user` | `question`（`content` 支持纯文本或分段数组，分段时按顺序拼接） |
+| `faq_session_id`（扩展字段） | 会话标识；不传则用本次 `traceId`，单轮会话 |
+| 会话历史 | 只读服务端 `session_turn`，不吃 `messages` 里的前几轮，避免两套上下文打架 |
+| `model` | 只用于回显与 `/v1/models`，实际模型由租户/平台配置决定 |
+| `max_tokens` | 受平台上限钳制（`faq.openai-compat.max-tokens`，默认 1024） |
+| `stream` | 走 SSE，`data: {...}` 增量分片 + 末片 `usage` + `data: [DONE]` |
+
+`tools` / `function_call`：一期**明确不支持**，带 `tools` 请求返回 400 `TOOLS_NOT_SUPPORTED`，错误体说明"当前平台不执行外部工具调用"。不静默忽略，避免 agent 侧以为工具已生效。二期再做"工具声明透传 + 白名单执行"。
+
+### 4.4 响应与错误
+
+```json
+{
+  "id": "chatcmpl-<traceId>",
+  "object": "chat.completion",
+  "created": 1765000000,
+  "model": "faq-platform",
+  "choices": [{"index": 0, "message": {"role": "assistant", "content": "..."}, "finish_reason": "stop"}],
+  "usage": {"prompt_tokens": 220, "completion_tokens": 96, "total_tokens": 316}
+}
+```
+
+错误统一 `{"error":{"message":"...","type":"invalid_request_error|authentication_error|rate_limit_error|server_error","code":"AUTH401|TENANT403|TOOLS_NOT_SUPPORTED|PARAM400|RATE429"}}`，HTTP 状态码与错误类型对齐 OpenAI 习惯（401/403/429/500）。
+
+### 4.5 开关
+
+`faq.openai-compat.enabled`（环境变量 `FAQ_OPENAI_COMPAT_ENABLED`）默认 false，关闭时 `/v1/**` 直接 404，不影响主链路。开启后还要满足：凭据存在、租户模式非 `FAQ`、QPS 未超限。
+
+---
+
+## 5. P1-2 凭据与限流治理
+
+| 项 | 原状 | 本次落地 |
+| --- | --- | --- |
+| `demo-app` | 内置配置凭据，QPS 不限 | 限 5 QPS（`FAQ_DEMO_APP_MAX_QPS`，默认 5）；生产对外前应换独立密钥或从 `faq.openapi.apps` 摘除 |
+| `max_qps` | 三个应用全 0 | 自助新应用默认 10（`AppCredentialService.SELF_SERVICE_DEFAULT_QPS`）；存量 `lite-erp` 20、`demo-app` 5 |
+| IP 策略 | `OFF` | 仍 `OFF`：当前无稳定出口 IP 清单，先跑 QPS，待 `clientIp` 分布摸清再切 `OBSERVE` |
+| 自助上限 | 3 条/租户 | 保持 |
+
+顺序不能反：先设 QPS 再开 IP 策略，否则误配白名单会直接把 `lite-erp` 打挂。
+
+---
+
+## 6. 实施顺序与发布策略
+
+一次 jar 发布 + 一次 env 更新，避免反复重启：
+
+1. **模型通道**（配置 + 连接超时拆分）：只改 `faq.env` 与 `OpenAiLlmProperties`，重启生效，先验证 `source=LLM`。
+2. **`/qa/chat`**：新增 Controller 方法 + `TenantModeGate.allowChat`；`qa_call_log.channel` 列未加（当前按路径区分渠道）。
+3. **OpenAI 兼容层**：新增 `OpenAiCompatController`，鉴权在控制器内完成（不开新过滤器），`/v1/**` 由 nginx 反代到 8082。
+4. **凭据收紧**：`max_qps` 与 IP 策略配置，属于运维动作，随发布后执行。
+
+发布包：`faq-platform-server.jar` + 前端（门户接入文档页补 chat 与 OpenAI 接入说明）+ Flyway 增量脚本。
+
+回滚：
+- jar 保留上一版（`/opt/apps/faq` 现有 `keep_count` 机制）；
+- 新增功能全部带开关（`faq.openai-compat.enabled`、`chat` 走独立路径），关开关即回到当前行为；
+- `faq.env` 改动前备份，模型通道可一键切回原配置。
+
+---
+
+## 7. 验收矩阵
+
+| # | 场景 | 请求 | 期望 |
+| --- | --- | --- | --- |
+| 1 | FAQ 命中 | `qa/ask` 问销售订单 | 200，`source=FAQ`，`costMs<500` |
+| 2 | 未命中生成 | `qa/ask` 问年假 | 200，`source=LLM`，非兜底话术 |
+| 3 | 多轮 | `qa/chat` 连续两问，同 `sessionId` | 第二问引用第一问上下文，`session_turn` 有 4 条 |
+| 4 | FAQ 租户打 chat | `mode=FAQ` 调 `qa/chat` | 403 `TENANT_MODE_DENIED` |
+| 5 | 流式 | `qa/chat/stream` | `start → delta… → done`，无中途断流 |
+| 6 | OpenAI 非流式 | `/v1/chat/completions`，Bearer token | 200，结构符合 OpenAI schema |
+| 7 | OpenAI 流式 | `stream=true` | `data:` 分片 + `[DONE]` |
+| 8 | tools 请求 | 带 `tools` | 400 `TOOLS_NOT_SUPPORTED`，错误体可读 |
+| 9 | 限流 | 超过 `max_qps` | 429，`{"error":{"type":"rate_limit_error"}}` |
+| 10 | demo 凭据 | `demo-app` 打满 5 QPS | 429；凭据仍可用，仅限速 |
+
+自测脚本挂在 `/srv/nohub/selftest.sh` 之后新增 `agent-acceptance.sh`，10 条断言全绿才算发版完成。
+
+---
+
+## 8. 工作量与风险
+
+| 项 | 预估 | 主要风险 |
+| --- | --- | --- |
+| 模型通道 | 0.5 天 | 网关选型（可用性、备案、计费口径）；Key 归属 |
+| `/qa/chat` | 1 天 | 与 `ask` 的历史合并语义；`session_turn` 清理策略 |
+| OpenAI 兼容层 | 1.5–2 天 | `tools` 一期不支持，agent 框架若强依赖 function calling 只能降级为纯问答 |
+| 凭据治理 | 0.5 天 | 白名单误配导致 `lite-erp` 断流，需要先 OBSERVE |
+
+明确不做（本期）：工具执行器、RAG 文档级编排、模型侧 function calling、多模态。
+
+---
+
+## 9. 结论与建议
+
+先修第 1 步（模型通道），因为它是 2、3、4 全部验收的前提——通道不通，`chat` 和 OpenAI 兼容层接上去也只是换一种方式返回兜底话术。`qa/chat` 与 OpenAI 兼容层建议同一次发布，二者共用 `AnswerPipeline`，分两次发只会多做一轮回归。
+
+落地顺序：模型通道验证通过 → `qa/chat` + 模式矩阵 → OpenAI 兼容层 → 凭据收紧，全部收在同一个版本里。

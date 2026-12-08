@@ -15,6 +15,7 @@ public enum ErrorCode {
     TENANT_DISABLED("TENANT403", "租户已被禁用"),
     ACCESS_DENIED("ACCESS403", "当前角色无权执行该操作"),
     TENANT_QUOTA_EXCEEDED("TENANT429", "租户配额已用尽"),
+    TENANT_MODE_DENIED("TENANT403", "当前租户接入模式未开放对话入口"),
 
     AUTH_SIGN_INVALID("AUTH401", "签名校验失败"),
     AUTH_TIMESTAMP_EXPIRED("AUTH402", "请求时间戳超出允许范围"),
