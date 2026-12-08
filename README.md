@@ -1031,7 +1031,7 @@ mvn -Pqa spotless:apply    # 自动格式化
 - 开启生成后单次问答从毫秒级变为秒级（本地假模型约 0.3s，真实模型通常 1–3s），`pipeline.timeout-ms` 只做告警不做硬超时，接入方需自行设置请求超时并渲染「正在输入」。
 - 生成按 token 计量：`qa_call_log` 记 `prompt_tokens` / `completion_tokens`，服务端未返回用量时两列为 NULL，和「用量为 0」分开。平台内置套餐、用量聚合与账单，单价由套餐规则配置；租户自有模型的供应商成本仍需外部核算。按租户的每日 token 上限由 `tenant.daily_token_limit` 控制，超限走兜底。
 - 系统提示词是「全局默认 + 租户覆盖」两级：插件配置管默认值，`/api/v1/tenant/llm-settings` 管当前租户。租户覆盖只在生成时生效，FAQ 直出与兜底不受影响。
-- `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，写入也会停止。
+- `qa_session_turn` 没有 TTL 与自动归档，按会话轮次线性增长；不需要多轮的场景把 `session-history-turns` 设为 0，读取历史会停止，但**写入不会停**（`appendTurn` 不看这个开关），要控制增长需另做归档或清理。
 - 流式接口不支持 `Idempotency-Key`，且客户端断开后生成仍会跑完（否则统计里这次问答会消失），只在客户端侧表现为提前结束。生成线程与排队上限按实例计（`faq.openapi.stream-threads` / `stream-queue`），默认 4 / 64；队列满会回 `error` 事件说明排队已满，接入方应退避重试或改用普通问答接口。
 - 多轮历史只进生成提示词，不参与召回：「那退款呢」这类指代在字面召回上仍会失配，FAQ 直出分支完全不读历史。装配 `QueryRewritePlugin` 时会在生成前对含历史的问题做一次改写（失败沿用原问题），但召回阶段仍不读历史。跨话题追问应携带明确问法，或接入语义召回。
 - Flyway 10.10 会打印 `MySQL 26.10 is newer than this version of Flyway ... latest supported 8.1` 警告，迁移本身执行正常。生产环境建议用 MySQL 8.0 / 8.4 LTS，或等 Flyway 支持 26.x 后升级 `flyway.version`。
