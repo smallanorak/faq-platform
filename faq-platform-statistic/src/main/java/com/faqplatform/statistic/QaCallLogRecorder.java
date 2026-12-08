@@ -5,6 +5,7 @@ import com.faqplatform.core.event.FeedbackEvent;
 import com.faqplatform.core.model.AnswerResult;
 import com.faqplatform.core.model.FaqHit;
 import com.faqplatform.core.model.LlmUsage;
+import com.faqplatform.core.text.PiiMasker;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
@@ -86,7 +87,8 @@ public class QaCallLogRecorder {
         if (source == AnswerResult.Source.REJECTED) {
             return REJECTED_MARK + " 长度=" + (question == null ? 0 : question.length());
         }
-        return truncate(question, 500);
+        // 运行期过滤阶段已经打过码，这里再兜一层：日志是长期留存，号码不该跟着落进来
+        return truncate(PiiMasker.mask(question).text(), 500);
     }
 
     private static String truncate(String value, int max) {

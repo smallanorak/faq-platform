@@ -168,4 +168,20 @@ class SensitiveWordFilterPluginTest {
         assertFalse(plugin.check(1L, "代开一张发票").allowed());
         assertTrue(plugin.check(1L, "普通问题").allowed());
     }
+
+    @Test
+    void masksPiiByDefaultAndCanBeTurnedOff() {
+        SensitiveWordFilterPlugin on = new SensitiveWordFilterPlugin(List.of(), null, 0L, null, true);
+        assertEquals("手机 138****5678", on.check(1L, "手机 13812345678").text());
+
+        SensitiveWordFilterPlugin off = new SensitiveWordFilterPlugin(List.of(), null, 0L, null, false);
+        assertEquals("手机 13812345678", off.check(1L, "手机 13812345678").text());
+    }
+
+    @Test
+    void piiMaskedEvenWhenWordListIsEmpty() {
+        // 词库为空时也不能放过号码：打码与是否配了词表无关
+        SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(List.of());
+        assertEquals("身份证 110101********2316", plugin.check(1L, "身份证 110101199003072316").text());
+    }
 }
