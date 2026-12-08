@@ -27,6 +27,7 @@
 | 自助门户 | `http://www.nohub.site/console/` | 租户自己：注册、开通、建凭据、导 FAQ、看用量账单 |
 | 管理台 | `http://www.nohub.site/faq/admin/` | 平台运营：FAQ 治理、租户管理、接入凭据、管理令牌 |
 | 开放接口 | `http://www.nohub.site/openapi/v1/qa/ask` | 外部系统：AppKey + HMAC 签名调用 |
+| Agent 兼容接口 | `http://www.nohub.site/v1` | Dify / LangChain / OpenAI SDK：`Bearer sk-faq-<appId>.<secret>` |
 
 有 Docker 时不用装 JDK，镜像已在 GHCR，本地不编译：
 
@@ -110,6 +111,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
    - **租户自助**（线上默认）：门户 → 开通引导 → 接入管理 → 申请凭据，`appId` 与 `secret` 当场只回显一次，之后列表只显示 `v1:cipher` 掩码；同一页可轮换密钥、配 IP 白名单、停用/删除，单租户上限 3 条
    - **平台代发**：管理台「接入凭据」页，或 `POST /api/v1/platform/app`（头 `X-Platform-Token`）；配置文件里的内置 `demo-app` 走 `faq.openapi.apps`，不占自助额度
 3. 按 [接入指南](docs/接入指南-外部系统.md) 签名调用 `POST /openapi/v1/qa/ask`，或直接引 [`sdk/faq-client`](sdk/faq-client)
+4. 接 Agent 框架（Dify / Coze / LangChain / OpenAI SDK）：`FAQ_OPENAI_COMPAT_ENABLED=true` 后，把 `base_url` 指向 `http://<host>:8082/v1`，`api_key` 填 `sk-faq-<appId>.<secret>`，模型名随意（实际模型按租户配置）；支持 `/v1/chat/completions`（含 `stream`）与 `/v1/models`，多轮用扩展字段 `faq_session_id` 维持，`tools` 一期返回 400
 
 ### 运营 / 客服主管
 
