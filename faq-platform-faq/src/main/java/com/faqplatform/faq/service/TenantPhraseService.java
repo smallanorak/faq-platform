@@ -32,10 +32,34 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     public static final String SCENE_FALLBACK = "FALLBACK";
     public static final String SCENE_TRANSFER_HUMAN = "TRANSFER_HUMAN";
     public static final String SCENE_CLOSING = "CLOSING";
+    public static final String SCENE_SERVICE_HOURS = "SERVICE_HOURS";
+    public static final String SCENE_ORDER_STATUS = "ORDER_STATUS";
+    public static final String SCENE_SHIPPING = "SHIPPING";
+    public static final String SCENE_REFUND = "REFUND";
+    public static final String SCENE_INVOICE = "INVOICE";
+    public static final String SCENE_ACCOUNT = "ACCOUNT";
+    public static final String SCENE_PRICE = "PRICE";
+    public static final String SCENE_COMPLAINT = "COMPLAINT";
+    public static final String SCENE_BUSY = "BUSY";
 
-    /** 支持的话术场景。新增场景时同步改管理台下拉。 */
-    public static final Set<String> SCENES =
-            Set.of(SCENE_GREETING, SCENE_FALLBACK, SCENE_TRANSFER_HUMAN, SCENE_CLOSING);
+    /**
+     * 支持的话术场景。前四个由引擎消费（开场白、兜底、转人工、结束语），
+     * 其余是客服坐席的快捷话术，按场景整段取用，不参与召回。
+     */
+    public static final Set<String> SCENES = Set.of(
+            SCENE_GREETING,
+            SCENE_FALLBACK,
+            SCENE_TRANSFER_HUMAN,
+            SCENE_CLOSING,
+            SCENE_SERVICE_HOURS,
+            SCENE_ORDER_STATUS,
+            SCENE_SHIPPING,
+            SCENE_REFUND,
+            SCENE_INVOICE,
+            SCENE_ACCOUNT,
+            SCENE_PRICE,
+            SCENE_COMPLAINT,
+            SCENE_BUSY);
 
     private static final int MAX_TITLE = 100;
     private static final int MAX_CONTENT = 2000;
@@ -85,10 +109,71 @@ public class TenantPhraseService implements FallbackPhraseResolver {
      * <p>模板不绑定具体行业与话术风格，联系方式由租户自行补充。</p>
      */
     private static final List<PhraseTemplate> DEFAULT_TEMPLATES = List.of(
-            new PhraseTemplate(SCENE_GREETING, "通用开场白", "你好，我是智能客服。请直接描述你遇到的问题，我会帮你查找答案。", 10),
-            new PhraseTemplate(SCENE_FALLBACK, "通用兜底", "抱歉，这个问题我暂时没有找到答案。你可以换个说法再问一次，或联系人工客服。", 20),
-            new PhraseTemplate(SCENE_TRANSFER_HUMAN, "通用转人工提示", "正在为你转接人工客服，请稍候。如当前不在服务时间，请留言，我们会尽快回复。", 30),
-            new PhraseTemplate(SCENE_CLOSING, "通用结束语", "感谢你的咨询。如果问题还没解决，随时可以再问我。", 40));
+            new PhraseTemplate(
+                    SCENE_GREETING,
+                    "通用开场白",
+                    "你好，我是智能客服。请直接描述遇到的问题，带上单号或页面名称会更快定位。",
+                    10),
+            new PhraseTemplate(
+                    SCENE_FALLBACK,
+                    "通用兜底",
+                    "抱歉，这个问题我暂时没有找到答案。可以换个说法再问一次，或回复「人工」转接人工客服。",
+                    20),
+            new PhraseTemplate(
+                    SCENE_TRANSFER_HUMAN,
+                    "通用转人工提示",
+                    "正在为你转接人工客服，请稍候。非服务时间可以先留言并留下联系方式，我们会在下一个工作时段回复。",
+                    30),
+            new PhraseTemplate(
+                    SCENE_CLOSING,
+                    "通用结束语",
+                    "感谢你的咨询。如果问题还没解决，随时可以再问我。",
+                    40),
+            new PhraseTemplate(
+                    SCENE_SERVICE_HOURS,
+                    "服务时间说明",
+                    "人工客服在线时间为工作日 9:00–18:00（法定节假日除外）。其余时间可以先提问，我看到后会尽快回复。",
+                    50),
+            new PhraseTemplate(
+                    SCENE_ORDER_STATUS,
+                    "订单进度查询",
+                    "请提供订单号，或者下单时使用的手机号后四位，我帮你查询当前进度。订单一般在支付成功后 24 小时内发出。",
+                    60),
+            new PhraseTemplate(
+                    SCENE_SHIPPING,
+                    "发货与物流",
+                    "默认 48 小时内发货，偏远地区顺延。发货后可以在「我的订单」里看到物流单号；超过 3 天没有物流更新，请联系客服核查。",
+                    70),
+            new PhraseTemplate(
+                    SCENE_REFUND,
+                    "退款与退货",
+                    "支持签收后 7 天内无理由退货，商品需保持完好、配件齐全。退款在退货验收通过后 1–3 个工作日退回原支付渠道，到账时间以银行为准。",
+                    80),
+            new PhraseTemplate(
+                    SCENE_INVOICE,
+                    "发票开具",
+                    "支持开具电子普通发票。下单后在「发票管理」填写抬头、税号和接收邮箱即可，一般 1 个工作日内开出。需要专用发票请提交资质，由财务审核后开具。",
+                    90),
+            new PhraseTemplate(
+                    SCENE_ACCOUNT,
+                    "账号与登录",
+                    "忘记密码可以在登录页点「忘记密码」，用绑定手机号重置。连续输错 5 次会锁定 15 分钟；账号被停用请联系管理员处理。",
+                    100),
+            new PhraseTemplate(
+                    SCENE_PRICE,
+                    "价格与优惠",
+                    "价格以页面实时显示为准，活动价与优惠券是否叠加请看活动说明，下单前请确认优惠已生效。批量采购可以提交询价，我们会单独报价。",
+                    110),
+            new PhraseTemplate(
+                    SCENE_COMPLAINT,
+                    "投诉安抚",
+                    "给你带来不便非常抱歉。请把订单号和具体情况发给我，我会记录下来转交专员跟进，24 小时内给你答复。",
+                    120),
+            new PhraseTemplate(
+                    SCENE_BUSY,
+                    "排队与繁忙提示",
+                    "当前咨询人数较多，预计等待 1–3 分钟。你可以先把问题发出来，我会按顺序回复，不用重复提交。",
+                    130));
 
     public static List<PhraseTemplate> defaultTemplates() {
         return DEFAULT_TEMPLATES;

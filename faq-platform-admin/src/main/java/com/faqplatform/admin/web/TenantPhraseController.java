@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 租户管理员场景话术接口：开场白、兜底、转人工提示、结束语。
+ * 租户管理员场景话术接口：四个引擎场景（开场白、兜底、转人工、结束语）加九个客服快捷话术场景。
  * <p>租户来自管理端令牌绑定的身份，不接受客户端传入的租户号。
  * 同一场景最多一条启用记录，重复启用返回 400。</p>
  */
@@ -42,13 +42,13 @@ public class TenantPhraseController {
         return ApiResponse.ok(phraseService.list(TenantContext.requireTenantId()));
     }
 
-    @Operation(summary = "新增话术", description = "scene 取 GREETING/FALLBACK/TRANSFER_HUMAN/CLOSING；同场景已有启用记录时返回 400")
+    @Operation(summary = "新增话术", description = "scene 取 GREETING/FALLBACK/TRANSFER_HUMAN/CLOSING/SERVICE_HOURS/ORDER_STATUS/SHIPPING/REFUND/INVOICE/ACCOUNT/PRICE/COMPLAINT/BUSY；同场景已有启用记录时返回 400")
     @PostMapping
     public ApiResponse<Long> create(@Valid @RequestBody PhraseRequest request) {
         return ApiResponse.ok(phraseService.create(TenantContext.requireTenantId(), command(request), operator()));
     }
 
-    @Operation(summary = "通用话术模板", description = "四个场景各一条通用文案，不落库；给「一键套用」做预览用")
+    @Operation(summary = "通用话术模板", description = "每个场景一条通用文案（共 13 条），不落库；给「一键套用」做预览用")
     @GetMapping("/templates")
     public ApiResponse<List<TenantPhraseService.PhraseTemplate>> templates() {
         return ApiResponse.ok(TenantPhraseService.defaultTemplates());

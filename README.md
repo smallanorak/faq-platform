@@ -302,7 +302,7 @@ http://localhost:8080/admin/
 页面能力：
 
 - **FAQ 管理**：状态 / 关键词 / 分类 / 标签四种条件组合筛选分页（关键词由服务端匹配问题与答案，标签下拉带使用次数）、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、勾选后批量提交审核 / 发布 / 下线 / 打标签 / 删除（逐条独立事务，部分成功会列出每条失败原因）、CSV 导出、CSV 导入（先校验再落库，错误行定位到行号）
-- **常用语**：按场景维护固定话术（开场白 / 兜底 / 转人工 / 结束语），可停用、编辑、软删；同一场景最多一条启用，**兜底**那条会直接用于「没命中 FAQ」时的回答，不必改配置文件
+- **常用语**：按 13 个场景维护固定话术（开场白 / 兜底 / 转人工 / 结束语，加服务时间、订单进度、发货物流、退款退货、发票开具、账号登录、价格优惠、投诉安抚、排队提示九个快捷话术），可停用、编辑、软删；同一场景最多一条启用，**兜底**那条会直接用于「没命中 FAQ」时的回答，不必改配置文件
 - **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、手动失效缓存；只读展示应用的网络访问模式（关闭 / 观察 / 强制拦截），DB 应用策略非关闭时可应急强制关闭（保留 CIDR 规则）
 - **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
 - **租户用量**：按租户看窗口内调用量、命中率、生成次数、兜底与拦截次数、平均耗时、FAQ 存量与两列 token 合计；一次 `GET /api/v1/platform/usage?days=N` 拿全
@@ -817,18 +817,37 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | PUT | `/api/v1/tenant/phrase/{id}` | 全量更新 |
 | PUT | `/api/v1/tenant/phrase/{id}/enabled?enabled=false` | 启停 |
 | DELETE | `/api/v1/tenant/phrase/{id}` | 软删 |
-| GET | `/api/v1/tenant/phrase/templates` | 通用模板预览（四场景各一条，不落库） |
+| GET | `/api/v1/tenant/phrase/templates` | 通用模板预览（13 个场景各一条，不落库） |
 | POST | `/api/v1/tenant/phrase/templates/apply` | 一键套用模板 |
 
-**通用模板**：四个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则：**该场景没有任何未删除记录时才创建**。已有记录（包括停用或被修改过的）一律跳过，重复执行不会产生重复数据。返回 `{"created":3,"skippedScenes":["FALLBACK"]}`。
+**通用模板**：13 个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则：**该场景没有任何未删除记录时才创建**。已有记录（包括停用或被修改过的）一律跳过，重复执行不会产生重复数据。返回 `{"created":12,"skippedScenes":["FALLBACK"]}`。
 
 模板仅在该场景为空时写入记录，开通租户时不会自动插入话术，需要管理员主动套用一次。
 
-场景枚举四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）。其中**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余三个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会将这些场景拼入答案，开放接口也不提供。
+场景枚举 13 个，分两类。引擎消费的四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）；客服快捷话术九个：`SERVICE_HOURS`（服务时间）、`ORDER_STATUS`（订单进度）、`SHIPPING`（发货物流）、`REFUND`（退款退货）、`INVOICE`（发票开具）、`ACCOUNT`（账号登录）、`PRICE`（价格优惠）、`COMPLAINT`（投诉安抚）、`BUSY`（排队提示）。这 13 个场景里**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余十二个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会将这些场景拼入答案，开放接口也不提供。
 
 **同一租户同一场景最多一条启用**，由业务层校验，数据库不设唯一索引。再启用一条会返回 400，提示先停用已启用的话术。
 
 兜底话术按租户做 **30 秒 TTL 缓存**，写操作会清除本租户缓存。多实例部署时其他实例最多滞后一个 TTL；需要即时一致可接入 Redis 广播，或调小 `TenantPhraseService.DEFAULT_CACHE_TTL_MS`（设为 0 表示不使用缓存）。
+
+### 平台基础敏感词库
+
+开箱即用的词表分三层生效：**平台模板（`tenant_id = 0`）∪ 租户自定义词 − 租户白名单（`action = ALLOW`）**。模板升级只换模板行，租户不需要复制或合并，查询时并集自动生效。
+
+当前模板 `default / v2`（V37 建 v1、V40 升级到 v2），共 200 余条，按处置口径分四组：
+
+| 类别 | 覆盖 | 动作 | 为什么这个动作 |
+| --- | --- | --- | --- |
+| `ILLEGAL` | 赌博、洗钱、发票类违法、违禁品、金融黑产与诈骗话术、网络攻击与账号黑产 | BLOCK | 法律与监管红线，答不答都是风险 |
+| `PORN` / `VIOLENCE` | 色情低俗、暴力与自伤、恐怖 | BLOCK | 同上；自伤类不做二次刺激，也不给方法 |
+| `ABUSE` | 人身威胁（弄死你、杀你全家、人肉你） | BLOCK | 与辱骂区别处理：威胁要拦，辱骂只打码 |
+| `INSULT` | 常见粗口整词 | MASK | 打码保留语义，坐席仍能看懂用户在骂什么 |
+| `AD` | 站外导流（加微信、扫码进群、刷好评）BLOCK；广告法极限词（全网最低、销量第一）WARN | BLOCK / WARN | 极限词多是用户正常比价，先只告警看误杀率 |
+| `PRIVACY` | 身份证照片、护照号、验证码相关提问 | WARN | 提示泄露风险，但不拦正常业务问答 |
+
+刻意不收的两类：**涉政词条**不内置（属地合规要求不同，由部署方在管理台导入）；**业务通用词**（发票、返利、代收款、验证码）不入 ILLEGAL，否则「销售返利怎么记账」会被一并挡掉。
+
+词表挡不住真实号码，所以另有 **PII 打码**（`faq.filter.sensitive.pii-mask`，默认开）：手机号留前三后四、身份证留前六后四、银行卡留前四后四、邮箱留首字符与域名、座机保留区号与后四位。打码发生在过滤阶段，命中后的文本会替换掉原始问题继续进检索与模型，日志只记打码处数、不记原文。银行卡只认过 Luhn 校验的 16–19 位数字——业务单号通常过不了校验，避免把「SO2026…」打成 `****`。
 
 ## 平台端接口（跨租户治理）
 
@@ -1116,6 +1135,8 @@ faq:
       # 词表文件优先：UTF-8 文本，每行一词，空行与 # 注释忽略；按 mtime 热加载（约 5s 内生效），
       # 文件读不到时沿用上一份词表而不是清空（避免"静默放行"）
       words-file: ${FAQ_SENSITIVE_WORDS_FILE:}
+      # 个人信息打码：手机号、身份证、银行卡（过 Luhn 校验才算）、邮箱、座机，命中即打码后再进检索与模型
+      pii-mask: ${FAQ_SENSITIVE_PII_MASK:true}
       words: ["敏感词示例"]      # 未配置 words-file 时用这里；也可用 FAQ_FILTER_SENSITIVE_WORDS=a,b,c 整体覆盖
   openapi:
     timestamp-tolerance-seconds: ${FAQ_OPENAPI_TIMESTAMP_TOLERANCE:300}  # 签名时间戳容差，跨时区现场放宽
@@ -1183,7 +1204,7 @@ faq:
 | 运维 | `FAQ_BUILD_VERSION` | 空（读构建产物） | 留空时回显 `版本@构建时间`；填了则覆盖 |
 | 召回旋钮 | `FAQ_PIPELINE_TOP_K` / `FAQ_PIPELINE_THRESHOLD` / `FAQ_PIPELINE_RECALL_FACTOR` / `FAQ_PIPELINE_TIMEOUT_MS` / `FAQ_PIPELINE_MAX_QUESTION` | 5 / 0.35 / 3 / 3000 / 500 | 私有化现场最常调的一组，改完重启生效 |
 | 召回旋钮 | `FAQ_MEMORY_MIN_SCORE` | 0.2 | 低于该分值直接丢弃候选 |
-| 敏感词 | `FAQ_SENSITIVE_ENABLED` / `FAQ_SENSITIVE_WORDS_FILE` / `FAQ_FILTER_SENSITIVE_WORDS` | true / 空 / 空 | 填 `words-file` 后词表按 mtime 热加载，改词不用重启；文件不可读时沿用旧词表 |
+| 敏感词 | `FAQ_SENSITIVE_ENABLED` / `FAQ_SENSITIVE_WORDS_FILE` / `FAQ_FILTER_SENSITIVE_WORDS` / `FAQ_SENSITIVE_PII_MASK` | true / 空 / 空 / true | 填 `words-file` 后词表按 mtime 热加载，改词不用重启；文件不可读时沿用旧词表；PII 打码关掉后只走词表判定 |
 | 开放接口 | `FAQ_OPENAPI_TIMESTAMP_TOLERANCE` / `FAQ_OPENAPI_NONCE_TTL` | 300s / 5m | 容差放宽时 `nonce-ttl` 必须同步放大，否则窗口外重放会漏过 |
 | 统计 | `FAQ_STAT_TODAY_INTERVAL` | `PT5M` | 今日聚合的重算频率 |
 | 令牌 | `FAQ_ADMIN_TOKEN_CACHE_TTL` | 60s | 平台端令牌改动的生效延迟 |
