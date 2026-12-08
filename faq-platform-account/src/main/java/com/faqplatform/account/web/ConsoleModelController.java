@@ -8,12 +8,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.util.List;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -58,6 +60,13 @@ public class ConsoleModelController {
                 ConsolePrincipal.tenantId(),
                 new TenantModelConfigService.SaveCommand(
                         request.source(), request.provider(), request.baseUrl(), request.model(), request.apiKey())));
+    }
+
+    @Operation(summary = "最近测试记录", description = "平台默认与自有模型最近 10 次探测结果，用于定位网络、Key、模型名问题")
+    @GetMapping("/probes")
+    public ApiResponse<List<TenantModelConfigService.ProbeLogView>> probes(
+            @RequestParam(defaultValue = "10") int limit) {
+        return ApiResponse.ok(modelConfigService.recentProbes(ConsolePrincipal.tenantId(), limit));
     }
 
     /**

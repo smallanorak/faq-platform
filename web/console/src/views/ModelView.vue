@@ -22,13 +22,26 @@ interface ProbeResult {
   ok: boolean
   latencyMs: number
   message: string
-  status?: 'OK' | 'FAILED' | 'DISABLED' | 'NOT_CONFIGURED'
+  status?: 'OK' | 'FAILED' | 'NOT_CONFIGURED'
+}
+
+interface ProbeLog {
+  id: number
+  source: 'PLATFORM' | 'CUSTOM'
+  baseUrl?: string
+  model?: string
+  ok: boolean
+  status: 'OK' | 'FAILED' | 'NOT_CONFIGURED'
+  latencyMs: number
+  message?: string
+  createdAt: string
 }
 
 const current = ref<ModelView | null>(null)
 const loading = ref(false)
 const probing = ref(false)
 const probeResult = ref<ProbeResult | null>(null)
+const probeLogs = ref<ProbeLog[]>([])
 const form = reactive({ source: 'PLATFORM', provider: 'OPENAI_COMPAT', baseUrl: '', model: '', apiKey: '' })
 
 /** 套餐未开放自有模型时，切换来源即拦截，不让用户填完再在保存/探测处吃报错 */
@@ -38,6 +51,14 @@ function onSourceChange(value: string | number | boolean | undefined) {
   if (value === 'CUSTOM' && !customAllowed.value) {
     ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
     form.source = 'PLATFORM'
+  }
+}
+
+async function loadProbes() {
+  try {
+    probeLogs.value = await request<ProbeLog[]>({ url: '/model/probes', method: 'get', params: { limit: 10 } })
+  } catch {
+    probeLogs.value = []
   }
 }
 
@@ -51,6 +72,7 @@ async function load() {
   } finally {
     loading.value = false
   }
+  await loadProbes()
 }
 
 async function save() {
@@ -101,7 +123,28 @@ async function probe() {
     probeResult.value = { ok: false, latencyMs: 0, message: probeError(error), status: 'FAILED' }
   } finally {
     probing.value = false
+    await loadProbes()
   }
+}
+
+const latestProbe = computed(() => probeLogs.value[0] || null)
+
+function probeStatusText(status: string) {
+  if (status === 'OK') return '连接正常'
+  if (status === 'NOT_CONFIGURED') return '配置缺项'
+  return '连接失败'
+}
+
+function probeStatusType(status: string): 'success' | 'warning' | 'danger' {
+  if (status === 'OK') return 'success'
+  if (status === 'NOT_CONFIGURED') return 'warning'
+  return 'danger'
+}
+
+function formatTime(value?: string) {
+  if (!value) return '—'
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString('zh-CN', { hour12: false })
 }
 
 const probeAlert = computed(() => {
@@ -122,7 +165,7 @@ onMounted(load)
 <template>
   <div>
     <h2 class="page-title">模型设置</h2>
-    <p class="page-sub">平台默认模型开箱可用；自有模型需套餐支持，Key 加密入库、查询只回掩码。</p>
+    <p class="page-sub">平台默认模型由平台统一配置；自有模型需套餐支持，Key 加密入库、查询只回掩码。</p>
 
     <el-row :gutter="18">
       <el-col :span="14">
@@ -192,16 +235,50 @@ onMounted(load)
               </el-tag>
             </el-descriptions-item>
             <el-descriptions-item label="最近探测">
-              <el-tag v-if="current?.lastCheckAt" :type="current.lastCheckOk ? 'success' : 'danger'" size="small">
-                {{ current.lastCheckOk ? '正常' : '失败' }}
+              <el-tag v-if="latestProbe" :type="probeStatusType(latestProbe.status)" size="small">
+                {{ probeStatusText(latestProbe.status) }}
               </el-tag>
               <span v-else>未探测</span>
             </el-descriptions-item>
           </el-descriptions>
-          <p v-if="current?.lastCheckMsg" class="msg">{{ current.lastCheckMsg }}</p>
+          <p v-if="latestProbe?.message" class="msg">{{ latestProbe.message }}</p>
         </el-card>
       </el-col>
     </el-row>
+
+    <el-card class="probe-card">
+      <template #header>
+        <div class="card-head">
+          <b>测试记录</b>
+          <span>最近 10 次；失败时按说明排查网络、Key、模型名</span>
+        </div>
+      </template>
+      <el-table :data="probeLogs" size="small" empty-text="还没有测试记录，点「测试连接」后在这里看结果">
+        <el-table-column label="时间" width="165">
+          <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+        </el-table-column>
+        <el-table-column label="来源" width="100">
+          <template #default="{ row }">{{ row.source === 'CUSTOM' ? '自有模型' : '平台默认' }}</template>
+        </el-table-column>
+        <el-table-column label="结果" width="110">
+          <template #default="{ row }">
+            <el-tag :type="probeStatusType(row.status)" size="small">{{ probeStatusText(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="耗时" width="90">
+          <template #default="{ row }">{{ row.latencyMs }} ms</template>
+        </el-table-column>
+        <el-table-column label="目标" min-width="170" show-overflow-tooltip>
+          <template #default="{ row }">
+            <div>{{ row.model || '—' }}</div>
+            <div class="target">{{ row.baseUrl || '' }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="说明" min-width="260" class-name="message-cell">
+          <template #default="{ row }">{{ row.message || '—' }}</template>
+        </el-table-column>
+      </el-table>
+    </el-card>
   </div>
 </template>
 
@@ -216,5 +293,26 @@ onMounted(load)
   color: #6b7280;
   font-size: 12px;
   margin-top: 10px;
+}
+.probe-card {
+  margin-top: 18px;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.card-head span {
+  color: #6b7280;
+  font-size: 12px;
+}
+.target {
+  color: #9ca3af;
+  font-size: 12px;
+}
+:deep(.message-cell .cell) {
+  white-space: normal;
+  word-break: break-all;
+  line-height: 1.5;
 }
 </style>

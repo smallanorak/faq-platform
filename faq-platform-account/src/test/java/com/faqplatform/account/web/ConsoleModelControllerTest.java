@@ -16,6 +16,7 @@ import com.faqplatform.core.context.TenantInfo;
 import com.faqplatform.core.web.GlobalExceptionHandler;
 import com.faqplatform.tenant.service.TenantModelConfigService;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -102,5 +103,27 @@ class ConsoleModelControllerTest {
                                 + "\"model\":\"m\",\"apiKey\":\"sk-1\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.ok").value(false));
+    }
+
+    @Test
+    @DisplayName("测试记录：按会话租户返回平台与自有模型最近探测")
+    void probesReturnRecentRecords() throws Exception {
+        when(service.recentProbes(11L, 10))
+                .thenReturn(List.of(new TenantModelConfigService.ProbeLogView(
+                        1L,
+                        "PLATFORM",
+                        "https://api.openai.com/v1",
+                        "gpt-4o-mini",
+                        false,
+                        "NOT_CONFIGURED",
+                        0,
+                        "缺 API Key",
+                        Instant.parse("2026-12-08T04:00:00Z"))));
+
+        mockMvc.perform(get("/api/v1/console/model/probes").param("limit", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].source").value("PLATFORM"))
+                .andExpect(jsonPath("$.data[0].status").value("NOT_CONFIGURED"))
+                .andExpect(jsonPath("$.data[0].message").value("缺 API Key"));
     }
 }

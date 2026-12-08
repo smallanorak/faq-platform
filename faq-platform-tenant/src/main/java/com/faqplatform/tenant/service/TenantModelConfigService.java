@@ -198,19 +198,41 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 ? SOURCE_PLATFORM
                 : command.source().trim().toUpperCase();
         if (SOURCE_PLATFORM.equals(source)) {
-            return probePlatform();
-        }
-        if (!customModelAllowed(tenantId)) {
-            return ProbeResult.notConfigured("当前套餐不支持自有模型，请升级到专业版");
+            ProbeResult result = probePlatform();
+            recordProbe(
+                    tenantId,
+                    SOURCE_PLATFORM,
+                    trimToNull(platformModel.baseUrl()),
+                    trimToNull(platformModel.model()),
+                    result);
+            return result;
         }
         String baseUrl = trimToNull(command.baseUrl());
         String model = trimToNull(command.model());
+        if (!customModelAllowed(tenantId)) {
+            ProbeResult result = ProbeResult.notConfigured("当前套餐不支持自有模型，请升级到专业版");
+            recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
+            return result;
+        }
         if (baseUrl == null || model == null) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "探测前必须填 baseUrl 与 model");
+            ProbeResult result = ProbeResult.notConfigured("探测前必须填 baseUrl 与 model");
+            recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
+            return result;
         }
         String apiKey = trimToNull(command.apiKey());
         if (apiKey == null) {
-            apiKey = storedKey(tenantId).orElseThrow(() -> new BizException(ErrorCode.PARAM_INVALID, "探测前必须填 API Key"));
+            try {
+                apiKey = storedKey(tenantId).orElse(null);
+            } catch (RuntimeException ex) {
+                ProbeResult result = ProbeResult.notConfigured("已存 API Key 读取失败：" + ex.getMessage());
+                recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
+                return result;
+            }
+            if (apiKey == null) {
+                ProbeResult result = ProbeResult.notConfigured("探测前必须填 API Key");
+                recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
+                return result;
+            }
         }
         ProbeResult result = sendProbe(baseUrl, model, apiKey, null);
         jdbc.update(
@@ -219,8 +241,51 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 result.ok(),
                 brief(result.message()),
                 tenantId);
+        recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
         publish("MODEL_CONFIG_PROBE", tenantId, "ok=" + result.ok() + ", latencyMs=" + result.latencyMs(), null);
         return result;
+    }
+
+    /** 最近探测记录：平台默认与自有模型都落库，门户按时间倒序展示。 */
+    public List<ProbeLogView> recentProbes(long tenantId, int limit) {
+        int capped = Math.min(Math.max(limit, 1), 50);
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, source, base_url, model, ok, status, latency_ms, message, created_at "
+                        + "FROM tenant_model_probe_log WHERE tenant_id = ? ORDER BY id DESC LIMIT ?",
+                tenantId,
+                capped);
+        return rows.stream()
+                .map(row -> new ProbeLogView(
+                        toLong(row.get("id")),
+                        String.valueOf(row.get("source")),
+                        row.get("base_url") == null ? null : String.valueOf(row.get("base_url")),
+                        row.get("model") == null ? null : String.valueOf(row.get("model")),
+                        toBoolean(row.get("ok")),
+                        row.get("status") == null ? null : String.valueOf(row.get("status")),
+                        row.get("latency_ms") instanceof Number latency ? latency.longValue() : 0L,
+                        row.get("message") == null ? null : String.valueOf(row.get("message")),
+                        toInstant(row.get("created_at"))))
+                .toList();
+    }
+
+    /** 写探测记录失败不影响本次探测结果，只在日志留痕。 */
+    private void recordProbe(long tenantId, String source, String baseUrl, String model, ProbeResult result) {
+        try {
+            jdbc.update(
+                    "INSERT INTO tenant_model_probe_log "
+                            + "(tenant_id, source, base_url, model, ok, status, latency_ms, message) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    tenantId,
+                    source,
+                    baseUrl,
+                    model,
+                    result.ok(),
+                    result.status(),
+                    result.latencyMs(),
+                    brief(result.message(), 480));
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}] 写入模型探测记录失败", tenantId, ex);
+        }
     }
 
     /** 平台默认模型探测：按平台侧真实配置组装请求；缺项如实说明，配置齐全就发真实请求。 */
@@ -280,7 +345,10 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             message = "域名解析失败：" + host + "，请检查 Base URL 拼写或 DNS";
         } catch (Exception ex) {
             ok = false;
-            message = "连接失败：" + host + " " + ex.getClass().getSimpleName();
+            String detail = ex.getMessage() == null || ex.getMessage().isBlank()
+                    ? ex.getClass().getSimpleName()
+                    : ex.getClass().getSimpleName() + "：" + ex.getMessage();
+            message = "连接失败：" + host + " " + brief(detail, 200);
         }
         long latencyMs = (System.nanoTime() - start) / 1_000_000;
         String text = label == null ? message : label + "：" + message;
@@ -404,8 +472,15 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     }
 
     private static String brief(String body) {
+        return brief(body, 180);
+    }
+
+    private static String brief(String body, int max) {
+        if (body == null) {
+            return null;
+        }
         String oneLine = body.replaceAll("\\s+", " ").trim();
-        return oneLine.length() <= 180 ? oneLine : oneLine.substring(0, 180);
+        return oneLine.length() <= max ? oneLine : oneLine.substring(0, max);
     }
 
     private static String trimToNull(String value) {
@@ -441,6 +516,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
         if (value instanceof Instant instant) {
             return instant;
+        }
+        if (value instanceof java.time.LocalDateTime localDateTime) {
+            return localDateTime.atZone(java.time.ZoneId.systemDefault()).toInstant();
         }
         return null;
     }
@@ -516,6 +594,20 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     customModelAllowed);
         }
     }
+
+    /**
+     * @param message 已脱敏的探测说明，不含 API Key 明文
+     */
+    public record ProbeLogView(
+            Long id,
+            String source,
+            String baseUrl,
+            String model,
+            boolean ok,
+            String status,
+            long latencyMs,
+            String message,
+            Instant createdAt) {}
 
     /**
      * @param latencyMs 探测耗时（毫秒），失败时也返回，便于前端展示
