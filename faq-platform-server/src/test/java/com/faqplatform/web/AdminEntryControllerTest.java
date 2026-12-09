@@ -11,11 +11,19 @@ class AdminEntryControllerTest {
     private final AdminEntryController controller = new AdminEntryController();
 
     @Test
-    void entryRedirectsToAdminIndex() {
+    void trailingSlashRedirectsToOneLevelDownToIndex() {
+        ResponseEntity<Void> response = controller.entryWithSlash();
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
+        assertThat(response.getHeaders().getLocation()).hasToString("index.html");
+    }
+
+    @Test
+    void entryWithoutSlashRedirectsToAdminDirectory() {
         ResponseEntity<Void> response = controller.entry();
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
-        assertThat(response.getHeaders().getLocation()).hasToString("/admin/index.html");
+        assertThat(response.getHeaders().getLocation()).hasToString("admin/");
     }
 
     @Test
