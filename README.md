@@ -1031,15 +1031,18 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### 分支约定
 
-`main` 是唯一主干，只接受合并。feature 分支从 `main` 拉出，用 `--no-ff` 合回：
+`main` 是唯一主干，只接受合并。feature 分支从 `main` 拉出，走 PR 合回：
 
 ```bash
 git checkout -b feat/<topic> main
 # ...改完提交...
-git checkout main && git merge --no-ff feat/<topic>
+git push origin feat/<topic>
+# 开 PR 到 main，三项 CI 检查通过后合并
 ```
 
-`develop` 已于 2026-12-09 删除（当时落后 `main` 54 个提交且无独有提交）。仓库自带 `pre-commit` 钩子拦截在 `main` 上的直接提交与 rebase，只放行合并提交。每次 clone / 换机器后执行一次：
+`develop` 已于 2026-12-09 删除（当时落后 `main` 54 个提交且无独有提交）。GitHub 侧 `main` 已开分支保护：禁止强推、禁止删除，必须通过 PR 且以下检查全绿才可合并——`Build & test (JDK 17)`、`Frontend (typecheck, lint, unit, e2e)`、`Admin frontend (typecheck, lint, build)`，管理员同样受约束。Gitee 镜像侧没有等价规则，合入后由 `git push gitee main` 同步快进。
+
+此外仓库自带 `pre-commit` 钩子，拦截在 `main` 上的直接提交与 rebase，只放行合并提交。每次 clone / 换机器后执行一次：
 
 ```bash
 git config core.hooksPath scripts/hooks
