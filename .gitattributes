@@ -30,3 +30,13 @@ deploy/systemd/* text eol=lf
 *.jpg binary
 *.gif binary
 *.zip binary
+
+# 前端源码统一 LF：Windows 上 CRLF 检出会让 vite 产物的内容哈希与 CI(Linux) 不同，
+# 表现为「本地构建与仓库里的 static 产物对不上」。构建产物本身按二进制处理，不做换行转换。
+*.vue text eol=lf
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.mjs text eol=lf
+*.css text eol=lf
+faq-platform-server/src/main/resources/static/** -text
