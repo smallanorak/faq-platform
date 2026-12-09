@@ -1,8 +1,11 @@
 #!/bin/sh
-# 禁止在 main 上直接提交：日常开发走 develop，只允许把 develop 合并进来。
+# 分支规则（2026-12-09 起）：main 单主干。
+#   开发：git checkout -b feat/<topic> main
+#   合并：git checkout main && git merge --no-ff feat/<topic>
+#   develop 分支已废弃并删除，不要再切回去。
 #
-# 安装（每次 clone 后做一次）：
-#   cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+# 安装（每次 clone / 换机器后做一次，之后自动生效）：
+#   git config core.hooksPath scripts/hooks
 #
 # 为什么不用服务端分支保护：私有仓库的免费额度不支持 Branch protection / Rulesets，
 # GitHub 要求 Pro 或公开仓库。升级后建议在服务端补：禁止强推、禁止删除、要求 PR。
@@ -10,13 +13,20 @@
 branch=$(git symbolic-ref --short HEAD 2>/dev/null)
 if [ "$branch" = "main" ]; then
   gitdir=$(git rev-parse --git-dir 2>/dev/null)
-  # 合并提交放行：`git merge develop` 本身就是 main 唯一合法的写入方式
+  # 合并提交放行：merge 是 main 唯一合法的写入方式
   if [ -f "$gitdir/MERGE_HEAD" ]; then
     exit 0
   fi
+  # amend 会让 main 的已有提交被悄悄替换，同样拦住
+  if [ -f "$gitdir/rebase-merge" ] || [ -f "$gitdir/rebase-apply" ]; then
+    echo "✋ 拒绝在 main 上 rebase。" >&2
+    echo "   rebase 请在 feature 分支上做，再合并回来。" >&2
+    exit 1
+  fi
   echo "✋ 拒绝在 main 上直接提交。" >&2
-  echo "   日常开发请切到 develop：git checkout develop" >&2
-  echo "   发布时再合并：git checkout main && git merge develop --no-ff" >&2
+  echo "   开发请开分支：git checkout -b feat/<topic> main" >&2
+  echo "   合并请走：    git checkout main && git merge --no-ff feat/<topic>" >&2
+  echo "   develop 分支已废弃，不要再切回去。" >&2
   exit 1
 fi
 

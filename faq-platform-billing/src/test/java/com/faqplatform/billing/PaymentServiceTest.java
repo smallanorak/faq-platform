@@ -772,8 +772,15 @@ class PaymentServiceTest {
         pool.shutdown();
         assertThat(pool.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
 
-        assertThat(results).filteredOn("OK"::equals).hasSize(1);
-        assertThat(results).filteredOn("BIL_REFUND_CONFLICT"::equals).hasSize(threads - 1);
+        assertThat(results).as("并发结果集 %s", results).filteredOn("OK"::equals).hasSize(1);
+        // 落败者的拒绝码取决于时序：排在行锁前一刻订单仍是 PAID，走预留失败 BIL_REFUND_CONFLICT；
+        // 胜者已完成全额退款把订单置 REFUNDED 后才拿到锁的，走状态校验 PARAM_INVALID。
+        // 两者都是合法拒绝，断言只钉「有且只有一个成功 + 其余都是这两类业务拒绝」。
+        assertThat(results)
+                .as("并发结果集 %s", results)
+                .filteredOn(code -> !"OK".equals(code))
+                .hasSize(threads - 1)
+                .allSatisfy(code -> assertThat(code).isIn("BIL_REFUND_CONFLICT", "PARAM_INVALID"));
         assertThat(channelCalls).hasValue(1);
         assertThat(jdbc.queryForObject(
                         "SELECT refund_cent FROM payment_order WHERE out_trade_no = ?", Long.class, order.outTradeNo()))
@@ -789,6 +796,29 @@ class PaymentServiceTest {
         assertThat(jdbc.queryForObject(
                         "SELECT COUNT(1) FROM ledger_entry WHERE idempotency_key LIKE 'refund:%'", Integer.class))
                 .isEqualTo(1);
+    }
+
+    /**
+     * 全额退款完成后订单转 REFUNDED，再退同一单必须被状态校验挡住（PARAM_INVALID）。
+     *
+     * <p>并发用例里落败线程偶尔拿到这个码，本用例把它从「时序偶然」变成确定性覆盖：
+     * 顺序执行，断言固定。</p>
+     */
+    @Test
+    void secondRefundAfterFullRefundIsRejectedByStatus() {
+        PaymentService.OrderView order = payment.createRecharge(1L, 1000L, "MOCK");
+        payment.settleMockOrder(1L, order.outTradeNo());
+        RefundService service = refundServiceWith(new MockPaymentGateway(""));
+
+        service.refund(1L, order.outTradeNo(), 1000L, "全额退款", "operator", "full-1");
+        assertThat(payment.find(1L, order.outTradeNo()).orElseThrow().status()).isEqualTo("REFUNDED");
+
+        assertThatThrownBy(() -> service.refund(1L, order.outTradeNo(), 1000L, "重复退款", "operator", "full-2"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("REFUNDED");
+        assertThat(jdbc.queryForObject(
+                        "SELECT refund_cent FROM payment_order WHERE out_trade_no = ?", Long.class, order.outTradeNo()))
+                .isEqualTo(1000L);
     }
 
     private PaymentService newPaymentService(List<PaymentGateway> gateways) {
