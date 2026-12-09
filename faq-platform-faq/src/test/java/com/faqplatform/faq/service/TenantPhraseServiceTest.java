@@ -160,4 +160,79 @@ class TenantPhraseServiceTest {
     private TenantPhraseService.PhraseCommand cmd(String scene, String title, String content, boolean enabled) {
         return new TenantPhraseService.PhraseCommand(scene, title, content, 0, enabled, null);
     }
+
+    @Test
+    void importTemplateIsParseableAndYieldsNothing() {
+        String template = TenantPhraseService.importTemplate();
+        assertTrue(template.startsWith("\uFEFF"), "带 BOM，Excel 打开不乱码");
+        assertTrue(template.contains("scene,title,content,sortNo,enabled,remark"), "表头与解析器一致：" + template);
+
+        TenantPhraseService.PhraseImportReport report = service.importCsv(1L, template, false, "tester");
+        assertEquals(0, report.total(), "模板只有注释行，不算数据行");
+        assertEquals(0, report.created());
+        assertTrue(service.list(1L).isEmpty(), "原样导入不应该写入任何话术");
+    }
+
+    @Test
+    void importCreatesThenUpdatesBySceneAndTitle() {
+        String csv = "scene,title,content,sortNo,enabled,remark\n"
+                + "GREETING,欢迎语,你好，请描述问题,10,true,\n"
+                + "FALLBACK,,暂时没有答案,20,true,\n";
+        TenantPhraseService.PhraseImportReport first = service.importCsv(1L, csv, false, "tester");
+        assertEquals(2, first.total());
+        assertEquals(1, first.created(), "只有标题完整的那行入库");
+        assertEquals(1, first.errors().size(), "标题为空的行不导入");
+        assertEquals("title 不能为空", first.errors().get(0).message());
+        assertEquals(1, service.list(1L).size());
+
+        String again = "scene,title,content,sortNo,enabled,remark\n"
+                + "GREETING,欢迎语,你好，请直接说问题,30,true,\n";
+        TenantPhraseService.PhraseImportReport second = service.importCsv(1L, again, false, "tester");
+        assertEquals(0, second.created(), "同场景同标题按更新处理");
+        assertEquals(1, second.updated());
+        assertEquals("你好，请直接说问题", service.list(1L).get(0).content());
+
+        TenantPhraseService.PhraseImportReport same = service.importCsv(1L, again, false, "tester");
+        assertEquals(1, same.skipped(), "内容与排序都没变化，不产生写入");
+        assertEquals(0, same.updated());
+    }
+
+    @Test
+    void importDryRunWritesNothingAndWarnsOnEnabledConflict() {
+        service.create(1L, cmd("FALLBACK", "已有兜底", "已经在用的兜底", true), "tester");
+
+        String csv = "scene,title,content,sortNo,enabled,remark\n"
+                + "FALLBACK,新的兜底,另一条兜底,50,true,\n";
+        TenantPhraseService.PhraseImportReport dry = service.importCsv(1L, csv, true, "tester");
+        assertTrue(dry.dryRun());
+        assertEquals(1, dry.created(), "预览要能看出将新增多少");
+        assertEquals(1, service.list(1L).size(), "预览不落库");
+
+        TenantPhraseService.PhraseImportReport real = service.importCsv(1L, csv, false, "tester");
+        assertEquals(1, real.created());
+        assertEquals(1, real.warnings().size(), "同场景已有启用，本条降级为停用：" + real.warnings());
+        TenantPhraseService.PhraseView created = service.list(1L).stream()
+                .filter(row -> "新的兜底".equals(row.title()))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(!created.enabled(), "冲突行按停用导入，不抢当前兜底");
+
+        List<String> actions = events.stream()
+                .filter(e -> e instanceof FaqAuditEvent)
+                .map(e -> ((FaqAuditEvent) e).action())
+                .toList();
+        assertTrue(actions.contains("PHRASE_IMPORT"), "导入留汇总审计：" + actions);
+    }
+
+    @Test
+    void importRejectsBadHeaderAndUnknownScene() {
+        assertThrows(BizException.class, () -> service.importCsv(1L, "foo,bar\n1,2", false, "tester"));
+        assertThrows(BizException.class, () -> service.importCsv(1L, "", false, "tester"));
+
+        TenantPhraseService.PhraseImportReport report = service.importCsv(
+                1L, "scene,title,content,sortNo,enabled,remark\nNOT_A_SCENE,标题,内容,0,true,\n", false, "tester");
+        assertEquals(1, report.errors().size());
+        assertTrue(report.errors().get(0).message().contains("不支持的话术场景"));
+        assertTrue(service.list(1L).isEmpty());
+    }
 }

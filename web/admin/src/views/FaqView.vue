@@ -205,14 +205,21 @@
     </el-drawer>
 
     <el-dialog v-model="importVisible" title="导入 FAQ（CSV）" width="760px">
+      <div class="import-tools">
+        <el-button link type="primary" @click="downloadImportTemplate">下载模板（.csv）</el-button>
+        <el-upload :auto-upload="false" :show-file-list="false" accept=".csv" :on-change="readImportFile">
+          <el-button link type="primary">选择 .csv 文件</el-button>
+        </el-upload>
+      </div>
       <p class="muted import-tip">
-        第一行是表头。建议先点「校验」确认没有问题，再正式导入。
+        第一行是表头 <span class="mono">question,answer,answerType,tags,synonyms,weight,status</span>；
+        以 # 开头的行会被忽略。建议先点「校验」确认没有问题，再正式导入。
       </p>
       <el-input
         v-model="importText"
         type="textarea"
         :rows="14"
-        placeholder="question,answer,answerType,categoryId,tags,synonyms,weight"
+        placeholder="question,answer,answerType,tags,synonyms,weight,status"
       />
       <div v-if="importReport" class="import-report">
         <strong>{{ importReport.dryRun ? '校验结果' : '导入结果' }}：</strong>
@@ -237,6 +244,7 @@
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Category, FaqItem, FaqVersion, ImportReport, TagCount } from '@/api/types'
 import { errorMessage, notifyError } from '@/api/http'
@@ -587,18 +595,38 @@ async function rollback(version: FaqVersion) {
 async function exportCsv() {
   try {
     const response = await tenantApi.exportCsv()
-    const url = URL.createObjectURL(response.data)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `faq-export-${new Date().toISOString().slice(0, 10)}.csv`
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
-    setTimeout(() => URL.revokeObjectURL(url), 2000)
+    downloadBlob(response.data, `faq-export-${new Date().toISOString().slice(0, 10)}.csv`)
     ElMessage.success('已开始下载')
   } catch (error) {
     notifyError(error, '导出失败：')
   }
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+async function downloadImportTemplate() {
+  try {
+    const response = await tenantApi.importTemplate()
+    downloadBlob(response.data, 'faq-import-template.csv')
+  } catch (error) {
+    notifyError(error, '下载模板失败：')
+  }
+}
+
+async function readImportFile(file: UploadFile) {
+  if (!file.raw) return
+  importText.value = await file.raw.text()
+  importReport.value = null
+  ElMessage.success(`已读取 ${file.name}`)
 }
 
 function openImport() {
@@ -608,7 +636,9 @@ function openImport() {
 }
 
 async function runImport(dryRun: boolean) {
-  if (!importText.value.trim()) return ElMessage.warning('先贴入 CSV 内容')
+  if (!importText.value.trim()) {
+    return ElMessage.warning('先选择 .csv 文件或贴入 CSV 内容')
+  }
   importing.value = true
   try {
     const report = await tenantApi.importCsv(importText.value, dryRun)
@@ -694,6 +724,14 @@ onMounted(async () => {
   white-space: pre-wrap;
   max-height: 160px;
   overflow: auto;
+}
+
+.import-tools {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
 
 .import-tip {

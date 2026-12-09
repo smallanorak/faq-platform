@@ -312,7 +312,7 @@ http://localhost:8080/admin/
 功能边界：
 
 - **关键词走子串匹配**：`keyword` 同时匹配问题与答案，用 `LIKE '%x%'`，用不上索引，适合单租户千级 FAQ；上万级要换全文索引或搜索引擎插件。用户输入里的 `%`、`_` 按字面处理（转义符用 `!`，避免反斜杠在 MySQL 与 H2 语义不一致）。
-- **导入是贴 CSV 文本**：不走文件选择器，避免再引一个上传接口；导出的文件可以直接贴回去。
+- **导入支持选文件或粘贴**：弹窗里可以直接选 `.csv`（前端读成文本后走同一个 `text/plain` 接口，不额外引入上传接口），也可以粘贴；导出的文件可以直接贴回去。模板与解析器同源，从「下载模板」起手不会格式对不上。
 - **无权限细分**：两个令牌都填就能看到两个菜单，没做角色互斥。真要分权得先有账号体系。
 - **页面本身不鉴权**：`/admin/` 是公开静态前端，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
 
@@ -748,6 +748,10 @@ curl "http://localhost:8080/api/v1/tenant/faq?page=1&size=20" -H "X-Admin-Token:
 | POST | `/api/v1/tenant/webhook/{id}/test` | 同步投递一条 `webhook.test`，返回 `{ok,responseCode,costMs,error}`；**不入库、不占重试配额**，用于接之前先验连通与签名 |
 | POST | `/api/v1/tenant/webhook/{id}/deliveries/{deliveryId}/retry` | 手工重投一条未成功的投递记录：重置为 `PENDING`、`attempts=0`、清空 `responseCode/lastError`，交给下一轮扫描（≤15s）发出；记录 ID 与 `X-FAQ-Delivery` 不变，对方仍可据此幂等。已成功返回 `409 FAQ409S`，不属于本订阅或不存在返回 `404`，写审计 `WEBHOOK_RETRY` |
 | GET | `/api/v1/tenant/faq/export` | 导出全量 CSV（带 BOM，文件名 `faq-{tenantId}-{date}.csv`，多租户下载不互相覆盖） |
+| GET | `/api/v1/tenant/faq/import-template` | 下载 FAQ 导入模板 `.csv`：表头 + `#` 注释说明，原样导入得 0 行 |
+| GET | `/api/v1/tenant/phrase/import-template` | 下载话术导入模板 `.csv`：`scene,title,content,sortNo,enabled,remark` |
+| POST | `/api/v1/tenant/phrase/import?dryRun=true` | 导入话术 CSV，`Content-Type: text/plain`；按 `scene + title` 判重 |
+| GET | `/api/v1/console/sensitive-words/import-template?format=csv` | 敏感词模板，`format=csv` 三列、`format=txt` 每行一词 |
 | POST | `/api/v1/tenant/faq/import?dryRun=true` | 导入 CSV，`Content-Type: text/plain`；默认 dry-run |
 
 ```bash
@@ -757,7 +761,11 @@ curl -X POST "http://localhost:8080/api/v1/tenant/faq/import?dryRun=true" \
   --data-binary "@faq.csv"
 ```
 
-CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`tags`/`synonyms` 用 `|` 分隔，已存在的问题按内容更新（不改状态），单行失败不影响其他行，错误按行号返回。
+CSV 表头固定为 `question,answer,answerType,tags,synonyms,weight,status`；`tags`/`synonyms` 用 `|` 分隔，已存在的问题按内容更新（不改状态），单行失败不影响其他行，错误按行号返回。以 `#` 开头的行与空行会被跳过，所以模板里的填写说明不会变成数据。
+
+**三类导入模板**：FAQ、话术、敏感词的模板都由服务端生成、与服务端解析器同源，均为带 UTF-8 BOM 的 `.csv`（敏感词另有一份每行一词的 `.txt`）。模板正文只含表头与 `#` 注释，直接下载再原样上传得到 0 条，不会凭空写入示例数据；导出 CSV 时对以 `= + - @` 开头的单元格加单引号前缀，挡住 Excel 公式注入。
+
+**话术导入**：列 `scene,title,content,sortNo,enabled,remark`，`title` 与 `content` 必填（标题是判重键，为空的行直接判错不导入），同场景同标题按更新处理；同一场景只能有一条启用，与已有启用记录冲突的行按停用导入并在 `warnings` 里逐条说明，不整批失败。单次上限 2000 行，`dryRun` 不落库。
 
 导入语义：
 
@@ -819,10 +827,14 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | DELETE | `/api/v1/tenant/phrase/{id}` | 软删 |
 | GET | `/api/v1/tenant/phrase/templates` | 通用模板预览（13 个场景各一条，不落库） |
 | POST | `/api/v1/tenant/phrase/templates/apply` | 一键套用模板 |
+| GET | `/api/v1/tenant/phrase/import-template` | 下载导入模板 `.csv`（表头 + `#` 注释，原样导入得 0 条） |
+| POST | `/api/v1/tenant/phrase/import?dryRun=true` | 导入 CSV，按 `scene + title` 判重，`title` 为空的行判错跳过 |
 
 **通用模板**：13 个场景各有一条中性文案（不绑定行业、不写死联系方式），管理台「套用通用模板」先弹窗预览再落库，落库后就是普通的可改记录。套用规则：**该场景没有任何未删除记录时才创建**。已有记录（包括停用或被修改过的）一律跳过，重复执行不会产生重复数据。返回 `{"created":12,"skippedScenes":["FALLBACK"]}`。
 
 模板仅在该场景为空时写入记录，开通租户时不会自动插入话术，需要管理员主动套用一次。
+
+话术也可以批量导入：管理台「常用语」工具栏的「导入 CSV」先下载模板（`scene,title,content,sortNo,enabled,remark`），选文件或粘贴后提交。判重键是 `scene + title`，命中则更新内容/排序/启停/备注，未命中则新建；`title` 为空的行按校验错误逐行返回、不导入。导入时若该场景已有一条启用记录，本条要求启用的会降级为停用导入并在 `warnings` 里说明，不会整批失败。单次上限 2000 行，`dryRun` 只统计不写库，正式导入写一条 `PHRASE_IMPORT` 汇总审计。
 
 场景枚举 13 个，分两类。引擎消费的四个：`GREETING`（开场白）、`FALLBACK`（兜底）、`TRANSFER_HUMAN`（转人工）、`CLOSING`（结束语）；客服快捷话术九个：`SERVICE_HOURS`（服务时间）、`ORDER_STATUS`（订单进度）、`SHIPPING`（发货物流）、`REFUND`（退款退货）、`INVOICE`（发票开具）、`ACCOUNT`（账号登录）、`PRICE`（价格优惠）、`COMPLAINT`（投诉安抚）、`BUSY`（排队提示）。这 13 个场景里**只有 `FALLBACK` 目前被问答链路消费**：没命中 FAQ 时 `AnswerPipeline` 先取本租户启用的兜底话术，取不到才回落 `faq.pipeline.fallback-answer`；取话术本身抛异常也只记一条 warn 后回落，不会把"查不到话术"变成"问答失败"。其余十二个场景是给外部渠道（H5 客服、企微、坐席台）取文案用的数据，本平台的问答接口不会将这些场景拼入答案，开放接口也不提供。
 
@@ -846,6 +858,8 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | `PRIVACY` | 身份证照片、护照号、验证码相关提问 | WARN | 提示泄露风险，但不拦正常业务问答 |
 
 刻意不收的两类：**涉政词条**不内置（属地合规要求不同，由部署方在管理台导入）；**业务通用词**（发票、返利、代收款、验证码）不入 ILLEGAL，否则「销售返利怎么记账」会被一并挡掉。
+
+敏感词导入提供两份模板：CSV（`word,category,action`，适合连类别与动作一起批量维护）和 TXT（每行一词，按默认类别与动作入库）。门户「敏感词」页的导入弹窗可直接下载，`GET /api/v1/console/sensitive-words/import-template?format=csv|txt`。导入接口仍是 JSON `{filename,content,preview}`，`preview=true` 只解析不落库。
 
 词表挡不住真实号码，所以另有 **PII 打码**（`faq.filter.sensitive.pii-mask`，默认开）：手机号留前三后四、身份证留前六后四、银行卡留前四后四、邮箱留首字符与域名、座机保留区号与后四位。打码发生在过滤阶段，命中后的文本会替换掉原始问题继续进检索与模型，日志只记打码处数、不记原文；`qa_session_turn` 与 `qa_call_log` 落库的问题也都是打码后的文本。银行卡只认过 Luhn 校验的 16–19 位数字——业务单号通常过不了校验，避免把「SO2026…」打成 `****`。
 

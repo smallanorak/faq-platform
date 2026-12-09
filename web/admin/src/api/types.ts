@@ -57,6 +57,16 @@ export interface ImportReport {
   errors: { line: number; message: string; question?: string }[]
 }
 
+export interface PhraseImportReport {
+  dryRun: boolean
+  total: number
+  created: number
+  updated: number
+  skipped: number
+  warnings: string[]
+  errors: { line: number; scene?: string; title?: string; message: string }[]
+}
+
 export interface Tenant {
   id: string
   code: string

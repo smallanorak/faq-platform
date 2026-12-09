@@ -8,7 +8,12 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -65,6 +70,25 @@ public class TenantPhraseController {
     public ApiResponse<Void> update(@PathVariable Long id, @Valid @RequestBody PhraseRequest request) {
         phraseService.update(TenantContext.requireTenantId(), id, command(request), operator());
         return ApiResponse.ok(null);
+    }
+
+    @Operation(summary = "下载导入模板", description = "直接下载 .csv；只含表头与 # 注释，原样上传得 0 条")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> importTemplate() {
+        String content = TenantPhraseService.importTemplate();
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename("phrase-import-template.csv")
+                .build());
+        return ResponseEntity.ok().headers(headers).body(content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Operation(summary = "导入 CSV", description = "按「场景+标题」判重；dryRun=true 只校验不落库；同场景启用冲突的行按停用导入并在 warnings 里说明")
+    @PostMapping(value = "/import", consumes = MediaType.TEXT_PLAIN_VALUE)
+    public ApiResponse<TenantPhraseService.PhraseImportReport> importCsv(
+            @RequestBody String csv, @RequestParam(defaultValue = "true") boolean dryRun) {
+        return ApiResponse.ok(phraseService.importCsv(TenantContext.requireTenantId(), csv, dryRun, operator()));
     }
 
     @Operation(summary = "启用 / 停用话术", description = "启用时若同场景已有其它启用记录返回 400")
