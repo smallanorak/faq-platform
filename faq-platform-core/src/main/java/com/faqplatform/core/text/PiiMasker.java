@@ -20,8 +20,8 @@ public final class PiiMasker {
     private static final Pattern MOBILE = Pattern.compile("(?<!\\d)(1[3-9]\\d)(\\d{4})(\\d{4})(?!\\d)");
 
     /** 18 位身份证：前六位地区码 + 8 位生日 + 4 位顺序码与校验位。 */
-    private static final Pattern ID_CARD = Pattern.compile(
-            "(?<![0-9A-Za-z])([1-9]\\d{5})((?:18|19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01]))"
+    private static final Pattern ID_CARD =
+            Pattern.compile("(?<![0-9A-Za-z])([1-9]\\d{5})((?:18|19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01]))"
                     + "(\\d{3}[\\dXx])(?![0-9A-Za-z])");
 
     /**

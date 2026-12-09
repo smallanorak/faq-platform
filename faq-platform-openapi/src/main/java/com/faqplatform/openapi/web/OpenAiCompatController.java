@@ -198,8 +198,8 @@ public class OpenAiCompatController {
             if (stream) {
                 return stream(app, sessionId, question, traceId);
             }
-            AnswerResult result = pipeline.answer(new AskCommand(
-                    app.tenantId(), app.appId(), question, null, sessionId, traceId));
+            AnswerResult result =
+                    pipeline.answer(new AskCommand(app.tenantId(), app.appId(), question, null, sessionId, traceId));
             return ResponseEntity.ok(completion(result, traceId, sessionId));
         } catch (BizException ex) {
             return error(
@@ -222,11 +222,12 @@ public class OpenAiCompatController {
                     sendChunk(emitter, closed, chunk(completionId, sessionId, Map.of("role", "assistant"), null));
                     StringBuilder emitted = new StringBuilder();
                     AnswerResult result = pipeline.streamAnswer(
-                            new AskCommand(app.tenantId(), app.appId(), question, null, sessionId, traceId),
-                            delta -> {
+                            new AskCommand(app.tenantId(), app.appId(), question, null, sessionId, traceId), delta -> {
                                 emitted.append(delta);
                                 sendChunk(
-                                        emitter, closed, chunk(completionId, sessionId, Map.of("content", delta), null));
+                                        emitter,
+                                        closed,
+                                        chunk(completionId, sessionId, Map.of("content", delta), null));
                             });
                     if (emitted.length() == 0) {
                         // 命中 FAQ 或兜底时没有增量，整段补发一次，避免客户端收到空消息
@@ -242,7 +243,11 @@ public class OpenAiCompatController {
                                     completionId,
                                     sessionId,
                                     Map.of(),
-                                    Map.of("prompt_tokens", tokens(result, true), "completion_tokens", tokens(result, false))));
+                                    Map.of(
+                                            "prompt_tokens",
+                                            tokens(result, true),
+                                            "completion_tokens",
+                                            tokens(result, false))));
                     emitter.send(SseEmitter.event().data("[DONE]"));
                     emitter.complete();
                 } catch (RuntimeException | IOException ex) {
@@ -299,7 +304,9 @@ public class OpenAiCompatController {
         root.put("created", Instant.now().getEpochSecond());
         root.put("model", properties.defaultModel());
         root.put("faq_session_id", sessionId);
-        root.put("faq_source", result.source() == null ? "UNKNOWN" : result.source().name());
+        root.put(
+                "faq_source",
+                result.source() == null ? "UNKNOWN" : result.source().name());
         ObjectNode choice = root.putArray("choices").addObject();
         choice.put("index", 0);
         choice.putObject("message").put("role", "assistant").put("content", result.answer());
@@ -404,5 +411,4 @@ public class OpenAiCompatController {
         error.put("code", code);
         return ResponseEntity.status(status).body(root);
     }
-
-    }
+}

@@ -182,6 +182,8 @@ class SensitiveWordFilterPluginTest {
     void piiMaskedEvenWhenWordListIsEmpty() {
         // 词库为空时也不能放过号码：打码与是否配了词表无关
         SensitiveWordFilterPlugin plugin = new SensitiveWordFilterPlugin(List.of());
-        assertEquals("身份证 110101********2316", plugin.check(1L, "身份证 110101199003072316").text());
+        assertEquals(
+                "身份证 110101********2316",
+                plugin.check(1L, "身份证 110101199003072316").text());
     }
 }

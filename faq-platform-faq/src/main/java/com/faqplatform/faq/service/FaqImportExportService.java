@@ -61,13 +61,7 @@ public class FaqImportExportService {
                 .append('\n');
         builder.append(Csv.comment("示例（去掉行首的 # 即可使用）：")).append('\n');
         builder.append(Csv.comment(Csv.line(
-                        "怎么创建销售订单",
-                        "在「销售」→「订单」里点新建，选客户和商品后保存即可。",
-                        "TEXT",
-                        "销售|订单",
-                        "如何新建销售订单|开单流程",
-                        "10",
-                        "")))
+                        "怎么创建销售订单", "在「销售」→「订单」里点新建，选客户和商品后保存即可。", "TEXT", "销售|订单", "如何新建销售订单|开单流程", "10", "")))
                 .append('\n');
         return builder.toString();
     }

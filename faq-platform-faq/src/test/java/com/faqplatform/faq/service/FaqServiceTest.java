@@ -220,9 +220,7 @@ class FaqServiceTest {
     void importTemplateLoadsCleanlyWithoutCreatingAnything() {
         String template = importExportService.importTemplate();
         assertTrue(template.startsWith("\uFEFF"), "带 BOM，Excel 打开不乱码");
-        assertTrue(
-                template.contains("question,answer,answerType,tags,synonyms,weight,status"),
-                "表头与解析器一致：" + template);
+        assertTrue(template.contains("question,answer,answerType,tags,synonyms,weight,status"), "表头与解析器一致：" + template);
 
         FaqImportExportService.ImportReport report = importExportService.importCsv(1L, template, false, null);
         assertEquals(0, report.total(), "模板只有 # 注释行，不算数据行");

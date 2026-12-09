@@ -1,9 +1,8 @@
 package com.faqplatform.plugin.llm.openai;
 
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-
-import java.util.List;
 
 /**
  * OpenAI 兼容协议插件的配置。DeepSeek / Qwen / 豆包 / 本地 vLLM 只要是同一套
@@ -60,7 +59,5 @@ public record OpenAiLlmProperties(
      * @param model   该网关的模型名；为空时沿用主用模型
      */
     public record Endpoint(
-            @DefaultValue("") String baseUrl,
-            @DefaultValue("") String apiKey,
-            @DefaultValue("") String model) {}
+            @DefaultValue("") String baseUrl, @DefaultValue("") String apiKey, @DefaultValue("") String model) {}
 }
