@@ -71,7 +71,13 @@ git config core.hooksPath scripts/hooks
 
 钩子会拦 `main` 上的 `commit` 与 `rebase`，`--no-ff` 合并提交（`MERGE_HEAD` 存在时）放行——正常节奏就是分支上随便提交，合回 `main` 的那一次才写正式信息。
 
-服务端目前没有强制分支保护，禁止强推、禁止删除这类事靠约定约束。有条件时建议在仓库设置里补上，并让 CI 成为必过项。
+GitHub 侧 `main` 已开分支保护（2026-12-09 起）：禁止强推、禁止删除、要求通过 PR，并要求以下三项检查全绿才能合并，`enforce_admins` 打开，维护者自己也不能绕过：
+
+- `Build & test (JDK 17)`：`-Pqa spotless:check` + `mvn -B verify` + K8s preflight
+- `Frontend (typecheck, lint, unit, e2e)`：门户前端，含「提交的 static/console 与构建结果一致」校验
+- `Admin frontend (typecheck, lint, build)`：管理台前端，含 static/admin 一致性校验
+
+直接 `git push origin main` 会被拒（`protected branch hook declined`）。Gitee 镜像侧没有等价规则，合并后 `git push gitee main` 快进即可。
 
 涉及安全修复请不要走公开 PR，见 [SECURITY.md](SECURITY.md)。
 

@@ -43,6 +43,8 @@
 
 ### Fixed
 
+- CI 三个 job 恢复全绿：格式化门禁（25 个文件缺尾行换行）、`static/console` 与 `static/admin` 提交的是 Windows 构建产物（与 Linux 构建哈希不同），以及租户表清单漏登记 `tenant_model_probe_log`（V39 新增表带 `tenant_id` 却未进 `REGISTERED_TENANT_TABLES`，集成测试拦下）。
+- `.gitattributes` 补齐前端源码 `eol=lf`，并把构建产物目录标记为 `-text`：Windows 上 CRLF 检出让 vite 产物内容哈希与 CI 不一致，本地重建即出现「产物与仓库不符」的假告警。修复后在 Windows 与 Linux 重建 `web/console`、`web/admin`，产物哈希完全一致。
 - 修复真实环境保存渠道密钥报「未配置主密钥」：计费装配不再等待并不存在的 `SecretCipher` Bean，改为按 `faq.openapi.secret-key` 直接构造，并支持 `secret-key-previous` 灰度解密。
 - 渠道 `available()` 现在要求私钥与平台证书路径真实可读，避免配置了占位路径却出现在门户可选通道里。
 - 新增门户租户隔离集成测试：真实注册两个租户，验证 FAQ 与订单跨租户访问一律 404。
