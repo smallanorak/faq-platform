@@ -1,12 +1,12 @@
 version: 2
 
-# 依赖升级统一指向 develop，不直接进入主干。
+# 依赖升级统一指向 main（单主干）。
 # 跨大版本升级需要连同测试与配置一起修改，无法由自动 PR 直接合并，
 # 因此各类生态统一排除 major 版本，需要时人工排期（见 issue「依赖大版本升级」）。
 updates:
   - package-ecosystem: maven
     directory: "/"
-    target-branch: develop
+    target-branch: main
     schedule:
       interval: weekly
       day: monday
@@ -37,7 +37,7 @@ updates:
 
   - package-ecosystem: github-actions
     directory: "/"
-    target-branch: develop
+    target-branch: main
     schedule:
       interval: monthly
     open-pull-requests-limit: 3
@@ -52,7 +52,7 @@ updates:
 
   - package-ecosystem: docker
     directory: "/docker"
-    target-branch: develop
+    target-branch: main
     schedule:
       interval: monthly
     open-pull-requests-limit: 2

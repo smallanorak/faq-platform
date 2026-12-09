@@ -31,10 +31,10 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 
 ## 分支与提交
 
-- 功能从 `develop` 切 `feat/<topic>`，缺陷从 `develop` 切 `fix/<topic>`，不直接往 `main` 推
-- PR 目标分支是 `develop`；`main` 只接受来自 `release/*` 的合并
+- `main` 是唯一主干，功能从 `main` 切 `feat/<topic>`，缺陷切 `fix/<topic>`，不直接往 `main` 提
+- 合并方向只有一条：`feat/* → main`，用 `--no-ff` 保留分支形状
 - 提交信息按 `type(scope): 说明` 写，`type` 用 `feat` / `fix` / `chore` / `docs` / `perf` / `test`
-- 完整流程（含 hotfix 与版本号规则）见 [docs/分支与发布流程.md](docs/分支与发布流程.md)
+- 完整流程（含版本号与发布顺序）见 [docs/分支与发布流程.md](docs/分支与发布流程.md)
 
 ## 架构约束（PR 会被拒的红线）
 
@@ -54,11 +54,11 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 
 ## 分支模型与提交 PR
 
-`main` 只放发布态，日常开发在 `develop`：
+`main` 只放发布态，改动先落功能分支：
 
-1. 从 `develop` 切功能分支：`feat/xxx`、`fix/xxx`、`docs/xxx`（小改动也可以直接提交到 `develop`）
+1. 从 `main` 切分支：`feat/xxx`、`fix/xxx`、`docs/xxx`
 2. 提交信息遵循 Conventional Commits：`feat(openapi): 支持按应用维度配置限流`
-3. 合并方向只有一条：`feat/* → develop → main`。**不要直接在 `main` 上提交**，仓库自带的 `pre-commit` 钩子会拦下来
+3. 合并方向只有一条：`feat/* → main`，用 `git merge --no-ff` 合回。**不要直接在 `main` 上提交**，仓库自带的 `pre-commit` 钩子会拦下来
 4. PR 描述里写清：**改了什么 / 为什么 / 怎么验证**，贴关键命令输出或截图
 5. CI 必须绿；新增行为要带测试
 6. 用户可见的变化同步更新 `CHANGELOG.md` 的 `[Unreleased]` 段
@@ -66,11 +66,12 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 每次 clone 后装一次钩子：
 
 ```bash
-cp scripts/hooks/pre-commit .git/hooks/pre-commit && chmod +x .git/hooks/pre-commit
+git config core.hooksPath scripts/hooks
 ```
 
-> 私有仓库的免费额度不支持服务端分支保护（GitHub 要求 Pro 或公开仓库才能启用 Branch protection / Rulesets）。
-> 所以「不能直接推 `main`」现在靠约定 + 本地钩子保证。升级 Pro 或转公开后，建议在服务端补上：禁止强推、禁止删除、要求 PR 且 CI 通过。
+钩子会拦 `main` 上的 `commit` 与 `rebase`，`--no-ff` 合并提交（`MERGE_HEAD` 存在时）放行——正常节奏就是分支上随便提交，合回 `main` 的那一次才写正式信息。
+
+服务端目前没有强制分支保护，禁止强推、禁止删除这类事靠约定约束。有条件时建议在仓库设置里补上，并让 CI 成为必过项。
 
 涉及安全修复请不要走公开 PR，见 [SECURITY.md](SECURITY.md)。
 
