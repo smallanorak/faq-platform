@@ -1377,6 +1377,24 @@ java -jar faq-platform-server.jar --spring.profiles.active=prod
 - 多语言 SDK：目前只有 Java 客户端，Python / Node 按实际接入需求补齐
 - 跨时区租户的日界切分（当前统一按 `Asia/Shanghai` 统计）
 
+## 支持与交流
+
+这个项目是一个人在真实业务里磨出来的：没有销售团队，也没有增长预算，能被需要它的人找到，基本只靠 Star 和 Issue 里的真实使用记录。所以——
+
+**觉得有用**：点个 [Star](https://github.com/smallanorak/faq-platform)，顺手把仓库转给正在被「客服每天回答同样 20 个问题」或「FAQ 靠一份共享文档人工维护」折腾的同行，比写推荐语有用。
+
+**遇到问题**：提 [Issue](https://github.com/smallanorak/faq-platform/issues)，请写清三样东西——版本（`git rev-parse --short HEAD`，或管理端口 `:8085/actuator/info` 的 `build.version`，或 `GET /api/v1/tenant/capabilities` 里的 `buildVersion`，三处是同一个号）、复现步骤（调哪个接口、有没有带签名、`dryRun` 传了什么）、期望结果与实际结果。能贴日志就贴日志：每次问答响应里的 `traceId` 是排障抓手，用 `GET /api/v1/tenant/call-log/{traceId}` 能反查出那一次调用走了哪条链路、命中几条、`source` 是 `FAQ` 还是 `FALLBACK`，服务端日志里打的也是同一个号，粘上就能定位。贴请求时把 `X-Signature` 和 `secret` 去掉，多租户问题带租户 ID 后几位就够。
+
+**想要功能**：同样走 Issue，标题写「需求：xxx」，说清业务场景和现在卡在哪一步。判断标准不复杂——会被多个租户用到、且不破坏接入契约（HMAC 签名、多租户隔离、计费口径）的，才进 [Roadmap](#roadmap)；只为一家的特殊流程改主干，不做，那种情况走定制。
+
+**需要定制**：私有化或纯内网部署、历史 FAQ 与帮助中心迁移（Confluence / 语雀 / 旧工单系统导出）、对接已有工单与 CRM、自定义计费与对账口径、ISV 白标与 OEM、行业词库与话术模板、模型网关适配（内网网关、信创环境）。可以在 Issue 里留言，说明行业、租户规模、期望上线时间；不方便公开的，直接发邮件到 [cxb_work@aliyun.com](mailto:cxb_work@aliyun.com)，标题带「FAQ Platform 定制」。评估后回复能不能做、大概周期、是否收费，不接「先做出来试试」的需求。
+
+**想提 PR**：先读 [CONTRIBUTING.md](CONTRIBUTING.md)，里面有环境、构建、分支与提交，以及会被直接拒的架构红线（依赖方向、租户隔离、Flyway 只新增、开放接口契约不破坏）。改动超过一个模块的，先开 Issue 对齐方向，避免写完发现思路不一致。提交前 `mvn -B verify` 要过（含 JaCoCo 覆盖率门禁），前端改动跑对应目录的 `npm run verify`（typecheck + lint + 单测 + build）。用户可见的变化顺手补 `CHANGELOG.md` 的 `[Unreleased]`。
+
+**安全问题**：不要开公开 Issue，走 [SECURITY.md](SECURITY.md) 里的 **Security → Report a vulnerability**，只有维护者可见。
+
+定制与商用都允许（MIT，见下），不需要授权，也不需要挂我的名字——真上线了，回来提个 Issue 说一声，我会在 README 里记一笔（可匿名）。
+
 ## License
 
 [MIT](LICENSE)。商用、闭源二次开发、SaaS 分发都不需要额外授权，只要求随分发保留版权声明与许可副本。
