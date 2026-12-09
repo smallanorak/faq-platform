@@ -121,7 +121,10 @@ class TenantPhraseServiceTest {
 
     @Test
     void applyTemplatesFillsAllEmptyScenes() {
-        assertEquals(TenantPhraseService.SCENES.size(), TenantPhraseService.defaultTemplates().size(), "每个场景各一条模板");
+        assertEquals(
+                TenantPhraseService.SCENES.size(),
+                TenantPhraseService.defaultTemplates().size(),
+                "每个场景各一条模板");
 
         TenantPhraseService.ApplyResult result = service.applyTemplates(1L, "tester");
         assertEquals(TenantPhraseService.SCENES.size(), result.created());
@@ -185,8 +188,7 @@ class TenantPhraseServiceTest {
         assertEquals("title 不能为空", first.errors().get(0).message());
         assertEquals(1, service.list(1L).size());
 
-        String again = "scene,title,content,sortNo,enabled,remark\n"
-                + "GREETING,欢迎语,你好，请直接说问题,30,true,\n";
+        String again = "scene,title,content,sortNo,enabled,remark\n" + "GREETING,欢迎语,你好，请直接说问题,30,true,\n";
         TenantPhraseService.PhraseImportReport second = service.importCsv(1L, again, false, "tester");
         assertEquals(0, second.created(), "同场景同标题按更新处理");
         assertEquals(1, second.updated());
@@ -201,8 +203,7 @@ class TenantPhraseServiceTest {
     void importDryRunWritesNothingAndWarnsOnEnabledConflict() {
         service.create(1L, cmd("FALLBACK", "已有兜底", "已经在用的兜底", true), "tester");
 
-        String csv = "scene,title,content,sortNo,enabled,remark\n"
-                + "FALLBACK,新的兜底,另一条兜底,50,true,\n";
+        String csv = "scene,title,content,sortNo,enabled,remark\n" + "FALLBACK,新的兜底,另一条兜底,50,true,\n";
         TenantPhraseService.PhraseImportReport dry = service.importCsv(1L, csv, true, "tester");
         assertTrue(dry.dryRun());
         assertEquals(1, dry.created(), "预览要能看出将新增多少");

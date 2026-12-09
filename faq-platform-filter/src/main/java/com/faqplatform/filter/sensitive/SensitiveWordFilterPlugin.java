@@ -64,8 +64,7 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
     }
 
     /** PII 打码开关由配置决定：默认开启，关闭后只走词表判定。 */
-    public SensitiveWordFilterPlugin(
-            List<String> words, String wordsFile, SensitiveWordStore store, boolean piiMask) {
+    public SensitiveWordFilterPlugin(List<String> words, String wordsFile, SensitiveWordStore store, boolean piiMask) {
         this(words, wordsFile, DEFAULT_RELOAD_CHECK_MILLIS, store, piiMask);
     }
 
@@ -79,11 +78,7 @@ public class SensitiveWordFilterPlugin implements FilterPlugin {
     }
 
     SensitiveWordFilterPlugin(
-            List<String> words,
-            String wordsFile,
-            long reloadCheckMillis,
-            SensitiveWordStore store,
-            boolean piiMask) {
+            List<String> words, String wordsFile, long reloadCheckMillis, SensitiveWordStore store, boolean piiMask) {
         this.piiMask = piiMask;
         this.store = store;
         this.inlineWords = normalize(words);

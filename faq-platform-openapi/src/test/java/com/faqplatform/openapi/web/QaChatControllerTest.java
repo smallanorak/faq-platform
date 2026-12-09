@@ -46,7 +46,8 @@ class QaChatControllerTest {
     @BeforeEach
     void setUp() {
         TenantContext.set(new TenantInfo(1L, "demo-app", "trace-1", "zh-CN"));
-        when(gateProvider.getIfAvailable(ArgumentMatchers.<Supplier<ChatGate>>any())).thenReturn(chatGate);
+        when(gateProvider.getIfAvailable(ArgumentMatchers.<Supplier<ChatGate>>any()))
+                .thenReturn(chatGate);
         controller = new QaController(
                 pipeline,
                 mock(ApplicationEventPublisher.class),
@@ -92,7 +93,8 @@ class QaChatControllerTest {
     void askStaysOpenRegardlessOfMode() {
         when(chatGate.allowChat(1L)).thenReturn(false);
 
-        var response = controller.ask(new AskRequest("怎么建单", 3, null), null, new org.springframework.mock.web.MockHttpServletResponse());
+        var response = controller.ask(
+                new AskRequest("怎么建单", 3, null), null, new org.springframework.mock.web.MockHttpServletResponse());
 
         assertThat(response.data().answer()).isEqualTo("三条路径都能建单");
     }

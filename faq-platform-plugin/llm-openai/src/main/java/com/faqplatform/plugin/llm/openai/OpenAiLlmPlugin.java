@@ -80,7 +80,9 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                 properties.fallbacks() == null ? List.of() : properties.fallbacks();
         int index = 0;
         for (OpenAiLlmProperties.Endpoint endpoint : fallbacks) {
-            if (endpoint == null || endpoint.baseUrl() == null || endpoint.baseUrl().isBlank()) {
+            if (endpoint == null
+                    || endpoint.baseUrl() == null
+                    || endpoint.baseUrl().isBlank()) {
                 continue;
             }
             index++;
@@ -203,8 +205,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
             } catch (AttemptFailure ex) {
                 failures.add(target.role() + "@" + target.uri().getHost() + "=" + ex.getMessage());
                 if (emitted[0] > 0) {
-                    throw new IllegalStateException(
-                            "已输出部分内容，不再切换备用网关（" + target.role() + "）：" + ex.getMessage(), ex);
+                    throw new IllegalStateException("已输出部分内容，不再切换备用网关（" + target.role() + "）：" + ex.getMessage(), ex);
                 }
                 if (!ex.retryable()) {
                     throw new IllegalStateException(ex.getMessage(), ex);
@@ -239,8 +240,7 @@ public class OpenAiLlmPlugin implements LlmPlugin {
                     System.currentTimeMillis() - startedAt,
                     ex.getClass().getSimpleName(),
                     ex);
-            throw new AttemptFailure(
-                    true, "调用模型服务失败：" + ex.getClass().getSimpleName() + " " + ex.getMessage(), ex);
+            throw new AttemptFailure(true, "调用模型服务失败：" + ex.getClass().getSimpleName() + " " + ex.getMessage(), ex);
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
             throw new AttemptFailure(false, "调用模型服务被中断", ex);

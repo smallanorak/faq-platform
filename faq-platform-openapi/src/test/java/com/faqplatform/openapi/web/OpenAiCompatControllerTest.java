@@ -82,7 +82,8 @@ class OpenAiCompatControllerTest {
         ResponseEntity<?> response = (ResponseEntity<?>) controller.chatCompletions(body("你好"), request(null));
 
         assertThat(response.getStatusCode().value()).isEqualTo(401);
-        assertThat(((JsonNode) response.getBody()).path("error").path("code").asText()).isEqualTo("AUTH401");
+        assertThat(((JsonNode) response.getBody()).path("error").path("code").asText())
+                .isEqualTo("AUTH401");
         verify(pipeline, never()).answer(any());
     }
 
@@ -125,7 +126,8 @@ class OpenAiCompatControllerTest {
         ResponseEntity<?> response = (ResponseEntity<?>) controller.chatCompletions(body("你好"), request(TOKEN));
 
         assertThat(response.getStatusCode().value()).isEqualTo(403);
-        assertThat(((JsonNode) response.getBody()).path("error").path("code").asText()).isEqualTo("TENANT403");
+        assertThat(((JsonNode) response.getBody()).path("error").path("code").asText())
+                .isEqualTo("TENANT403");
         verify(pipeline, never()).answer(any());
     }
 
@@ -168,12 +170,14 @@ class OpenAiCompatControllerTest {
         ArgumentCaptor<AskCommand> captor = ArgumentCaptor.forClass(AskCommand.class);
         verify(pipeline).answer(captor.capture());
         assertThat(captor.getValue().sessionId()).isEqualTo("order-42");
-        assertThat(((JsonNode) response.getBody()).path("faq_session_id").asText()).isEqualTo("order-42");
+        assertThat(((JsonNode) response.getBody()).path("faq_session_id").asText())
+                .isEqualTo("order-42");
     }
 
     @Test
     void multipartTextContentIsJoined() throws Exception {
-        JsonNode body = mapper.readTree("""
+        JsonNode body = mapper.readTree(
+                """
                 {"messages":[{"role":"user","content":[{"type":"text","text":"帮我"},{"type":"text","text":"建单"}]}]}
                 """);
 

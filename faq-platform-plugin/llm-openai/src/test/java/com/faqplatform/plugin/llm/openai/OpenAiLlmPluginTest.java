@@ -248,8 +248,8 @@ class OpenAiLlmPluginTest {
         });
         server.createContext("/fallback/chat/completions", exchange -> hits.add("fallback"));
         server.start();
-        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(
-                propertiesWithFallbacks(baseUrl(), "http://127.0.0.1:" + server.getAddress().getPort() + "/fallback"));
+        OpenAiLlmPlugin plugin = new OpenAiLlmPlugin(propertiesWithFallbacks(
+                baseUrl(), "http://127.0.0.1:" + server.getAddress().getPort() + "/fallback"));
 
         IllegalStateException ex = assertThrows(IllegalStateException.class, () -> plugin.generate(request()));
 

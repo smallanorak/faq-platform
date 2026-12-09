@@ -123,7 +123,8 @@ public class QaController {
         this.objectMapper = objectMapper;
         this.usageMeter = usageMeterProvider == null ? null : usageMeterProvider.getIfAvailable();
         this.idempotencyTtl = idempotencyTtl;
-        this.chatGate = chatGateProvider == null ? ChatGate.ALWAYS : chatGateProvider.getIfAvailable(() -> ChatGate.ALWAYS);
+        this.chatGate =
+                chatGateProvider == null ? ChatGate.ALWAYS : chatGateProvider.getIfAvailable(() -> ChatGate.ALWAYS);
         AtomicInteger seq = new AtomicInteger();
         // 有界队列 + 拒绝策略：模型变慢时排队会无限增长，最终先到的请求在 60s 超时后拿到空响应。
         // 队列满直接拒绝，调用方收到明确的 busy 事件，可以退避重试或走普通问答接口。
@@ -214,9 +215,17 @@ public class QaController {
                     + "响应在问答结果外带回 sessionId，字段结构与 /qa/ask 的 data 一致。")
     @Parameters({
         @Parameter(name = "X-App-Id", in = ParameterIn.HEADER, required = true, description = "应用标识，平台端签发"),
-        @Parameter(name = "X-Timestamp", in = ParameterIn.HEADER, required = true, description = "秒或毫秒 Unix 时间戳，容差 ±300s"),
+        @Parameter(
+                name = "X-Timestamp",
+                in = ParameterIn.HEADER,
+                required = true,
+                description = "秒或毫秒 Unix 时间戳，容差 ±300s"),
         @Parameter(name = "X-Nonce", in = ParameterIn.HEADER, required = true, description = "一次性随机串，重试必须换新值"),
-        @Parameter(name = "X-Signature", in = ParameterIn.HEADER, required = true, description = "按六段签名串计算的 HMAC-SHA256")
+        @Parameter(
+                name = "X-Signature",
+                in = ParameterIn.HEADER,
+                required = true,
+                description = "按六段签名串计算的 HMAC-SHA256")
     })
     @PostMapping("/qa/chat")
     public ApiResponse<ChatResponse> chat(@Valid @RequestBody ChatRequest request) {
@@ -289,13 +298,7 @@ public class QaController {
                     }
                     send(emitter, closed, "start", Map.of("traceId", info.traceId()));
                     AnswerResult result = pipeline.streamAnswer(
-                            new AskCommand(
-                                    info.tenantId(),
-                                    info.appId(),
-                                    question,
-                                    topK,
-                                    sessionId,
-                                    info.traceId()),
+                            new AskCommand(info.tenantId(), info.appId(), question, topK, sessionId, info.traceId()),
                             delta -> {
                                 emitted.append(delta);
                                 send(emitter, closed, "delta", Map.of("text", delta));
@@ -306,7 +309,8 @@ public class QaController {
                     }
                     recordUsage(info, result);
                     send(emitter, closed, "done", chatMode ? new ChatResponse(sessionId, result) : result);
-                    eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
+                    eventPublisher.publishEvent(
+                            new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
                     emitter.complete();
                 } catch (RuntimeException ex) {
                     log.error("[tenant={}][trace={}] 流式问答失败", info.tenantId(), info.traceId(), ex);
@@ -406,11 +410,10 @@ public class QaController {
         if (!reserveUsage(info)) {
             throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "可用额度不足，请充值后重试");
         }
-        AnswerResult result = pipeline.answer(new AskCommand(
-                info.tenantId(), info.appId(), question, topK, sessionId, info.traceId()));
+        AnswerResult result = pipeline.answer(
+                new AskCommand(info.tenantId(), info.appId(), question, topK, sessionId, info.traceId()));
         recordUsage(info, result);
-        eventPublisher.publishEvent(
-                new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
+        eventPublisher.publishEvent(new AnswerCompletedEvent(info.tenantId(), info.appId(), question, result));
         return result;
     }
 

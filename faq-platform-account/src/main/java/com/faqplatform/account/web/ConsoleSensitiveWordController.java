@@ -91,16 +91,19 @@ public class ConsoleSensitiveWordController {
                 Boolean.TRUE.equals(request.preview())));
     }
 
-    @Operation(summary = "导入模板", description = "format=csv 为三列模板（word,category,action），format=txt 为每行一词；均只含 # 注释，原样上传得 0 条")
+    @Operation(
+            summary = "导入模板",
+            description = "format=csv 为三列模板（word,category,action），format=txt 为每行一词；均只含 # 注释，原样上传得 0 条")
     @GetMapping("/import-template")
     public ResponseEntity<byte[]> importTemplate(@RequestParam(defaultValue = "csv") String format) {
         boolean txt = "txt".equalsIgnoreCase(format);
         String content = txt ? service.importTemplateTxt() : service.importTemplateCsv();
         String filename = txt ? "sensitive-words-template.txt" : "sensitive-words-template.csv";
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(txt
-                ? new MediaType("text", "plain", StandardCharsets.UTF_8)
-                : new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentType(
+                txt
+                        ? new MediaType("text", "plain", StandardCharsets.UTF_8)
+                        : new MediaType("text", "csv", StandardCharsets.UTF_8));
         headers.setContentDisposition(
                 ContentDisposition.attachment().filename(filename).build());
         return ResponseEntity.ok().headers(headers).body(content.getBytes(StandardCharsets.UTF_8));

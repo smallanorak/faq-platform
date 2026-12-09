@@ -47,7 +47,10 @@ public class TenantPhraseController {
         return ApiResponse.ok(phraseService.list(TenantContext.requireTenantId()));
     }
 
-    @Operation(summary = "新增话术", description = "scene 取 GREETING/FALLBACK/TRANSFER_HUMAN/CLOSING/SERVICE_HOURS/ORDER_STATUS/SHIPPING/REFUND/INVOICE/ACCOUNT/PRICE/COMPLAINT/BUSY；同场景已有启用记录时返回 400")
+    @Operation(
+            summary = "新增话术",
+            description =
+                    "scene 取 GREETING/FALLBACK/TRANSFER_HUMAN/CLOSING/SERVICE_HOURS/ORDER_STATUS/SHIPPING/REFUND/INVOICE/ACCOUNT/PRICE/COMPLAINT/BUSY；同场景已有启用记录时返回 400")
     @PostMapping
     public ApiResponse<Long> create(@Valid @RequestBody PhraseRequest request) {
         return ApiResponse.ok(phraseService.create(TenantContext.requireTenantId(), command(request), operator()));
