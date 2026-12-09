@@ -54,6 +54,8 @@ public enum AuditAction {
     PHRASE_DELETE,
     /** 一键套用通用话术模板（汇总一条，逐条创建另记 PHRASE_CREATE） */
     PHRASE_TEMPLATE_APPLY,
+    /** 租户按 CSV 批量导入场景话术（汇总一条，逐条创建/更新另记 PHRASE_CREATE / PHRASE_UPDATE） */
+    PHRASE_IMPORT,
     /** 租户新建闲聊问答 */
     CHITCHAT_CREATE,
     /** 租户修改 / 启停闲聊问答 */

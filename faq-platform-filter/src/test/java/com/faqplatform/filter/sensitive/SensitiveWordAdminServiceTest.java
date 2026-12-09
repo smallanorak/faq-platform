@@ -104,6 +104,25 @@ class SensitiveWordAdminServiceTest {
     }
 
     @Test
+    @DisplayName("导入模板：CSV 与 TXT 都能被解析器接受，原样导入得 0 条")
+    void importTemplatesAreParseableAndImportNothing() {
+        String csv = service.importTemplateCsv();
+        assertThat(csv).startsWith("\uFEFF").contains("word,category,action");
+        SensitiveWordAdminService.ImportResult fromCsv =
+                service.importWords(1L, "sensitive-words-template.csv", List.of(csv.split("\\R")), 9L, false);
+        assertThat(fromCsv.parsed()).isZero();
+        assertThat(fromCsv.imported()).isZero();
+        assertThat(service.list(1L, null, null, 1, 20).total()).isZero();
+
+        String txt = service.importTemplateTxt();
+        assertThat(txt).startsWith("\uFEFF").contains("# 每行一个词");
+        SensitiveWordAdminService.ImportResult fromTxt =
+                service.importWords(1L, "sensitive-words-template.txt", List.of(txt.split("\\R")), 9L, false);
+        assertThat(fromTxt.imported()).isZero();
+        assertThat(service.list(1L, null, null, 1, 20).total()).isZero();
+    }
+
+    @Test
     @DisplayName("模板：只回类别条数，不暴露词条")
     void templateOnlyExposesCounts() {
         SensitiveWordAdminService.TemplateView view = service.template();

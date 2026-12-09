@@ -9,6 +9,7 @@ import type {
   LlmSettings,
   LlmUsage,
   Phrase,
+  PhraseImportReport,
   PhraseTemplate,
   SimilarHit,
   SynonymGap,
@@ -66,6 +67,7 @@ export const tenantApi = {
     request<SynonymGap[]>({ url: '/api/v1/tenant/faq/synonym-gaps', params: { maxSynonyms, days, limit } }),
 
   exportCsv: () => requestRaw({ url: '/api/v1/tenant/faq/export', method: 'GET' }),
+  importTemplate: () => requestRaw({ url: '/api/v1/tenant/faq/import-template', method: 'GET' }),
   importCsv: (csv: string, dryRun: boolean) =>
     request<ImportReport>({
       url: '/api/v1/tenant/faq/import',
@@ -92,6 +94,15 @@ export const tenantApi = {
     request<void>({ url: `/api/v1/tenant/phrase/${id}/enabled`, method: 'PUT', params: { enabled } }),
   deletePhrase: (id: number) => request<void>({ url: `/api/v1/tenant/phrase/${id}`, method: 'DELETE' }),
   phraseTemplates: () => request<PhraseTemplate[]>({ url: '/api/v1/tenant/phrase/templates' }),
+  phraseImportTemplate: () => requestRaw({ url: '/api/v1/tenant/phrase/import-template', method: 'GET' }),
+  importPhrases: (csv: string, dryRun: boolean) =>
+    request<PhraseImportReport>({
+      url: '/api/v1/tenant/phrase/import',
+      method: 'POST',
+      params: { dryRun },
+      body: csv,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+    }),
   applyPhraseTemplates: () =>
     request<{ created: number; skippedScenes: string[] }>({ url: '/api/v1/tenant/phrase/templates/apply', method: 'POST' }),
 

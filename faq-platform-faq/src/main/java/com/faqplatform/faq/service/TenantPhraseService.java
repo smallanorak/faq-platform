@@ -5,11 +5,14 @@ import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.spi.FallbackPhraseResolver;
+import com.faqplatform.core.text.Csv;
 import java.sql.PreparedStatement;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -64,6 +67,9 @@ public class TenantPhraseService implements FallbackPhraseResolver {
     private static final int MAX_TITLE = 100;
     private static final int MAX_CONTENT = 2000;
     private static final int MAX_REMARK = 255;
+    /** 批量导入单次最大行数：话术是人工维护的文案，2000 条已经远超正常运营量。 */
+    private static final int MAX_IMPORT_ROWS = 2000;
+    private static final String IMPORT_HEADER = "scene,title,content,sortNo,enabled,remark";
     /** 兜底话术缓存时长；改话术后最迟一个 TTL 生效（单实例写操作会立即清缓存）。 */
     private static final long DEFAULT_CACHE_TTL_MS = 30_000L;
 
@@ -177,6 +183,29 @@ public class TenantPhraseService implements FallbackPhraseResolver {
 
     public static List<PhraseTemplate> defaultTemplates() {
         return DEFAULT_TEMPLATES;
+    }
+
+    /** CSV 导入模板：列说明以 # 开头，原样上传得 0 条。 */
+    public static String importTemplate() {
+        StringBuilder builder = new StringBuilder(Csv.BOM).append("scene,title,content,sortNo,enabled,remark\n");
+        builder.append(Csv.comment("scene 取 " + String.join("/", SCENES.stream().sorted().toList())))
+                .append('\n');
+        builder.append(Csv.comment("title 与 content 必填；同一 scene 下 title 重复时按内容更新"))
+                .append('\n');
+        builder.append(Csv.comment("enabled 填 true/false，留空按 true；同一场景只能有一条启用，与已有启用记录冲突时本条按停用导入"))
+                .append('\n');
+        builder.append(Csv.comment("sortNo 为整数，留空按 0；remark 可留空；单次上限 " + MAX_IMPORT_ROWS + " 行"))
+                .append('\n');
+        builder.append(Csv.comment("示例（去掉行首 # 即可使用）：")).append('\n');
+        builder.append(Csv.comment(Csv.line(
+                        SCENE_GREETING,
+                        "开场白",
+                        "你好，我是智能客服。请直接描述遇到的问题，带上单号会更快定位。",
+                        "10",
+                        "true",
+                        "")))
+                .append('\n');
+        return builder.toString();
     }
 
     public TenantPhraseService(JdbcTemplate jdbcTemplate, ApplicationEventPublisher eventPublisher) {
@@ -328,6 +357,181 @@ public class TenantPhraseService implements FallbackPhraseResolver {
         return new ApplyResult(created.size(), skipped);
     }
 
+    /**
+     * CSV 批量导入：按「场景 + 标题」判重，已存在则更新内容/排序/备注/启停。
+     *
+     * <p>标题与内容必填，标题为空的行直接判为错误不导入——判重键靠它，缺了就没法判断是新增还是更新。
+     * 同一场景只能有一条启用记录：CSV 要求启用的行若与已有启用记录冲突，本条按停用导入并记进 warnings，
+     * 不整批失败；这是唯一会「降级」的字段，其它字段严格按文件写入。</p>
+     *
+     * <p>dryRun 只做校验与统计，不写库、不写审计。行号从 2 起（第 1 行是表头），
+     * 内容与库中完全一致的行计入 skipped，不产生写操作。</p>
+     */
+    public PhraseImportReport importCsv(long tenantId, String csvText, boolean dryRun, String operator) {
+        List<String> lines = new ArrayList<>();
+        String cleaned = csvText == null ? "" : (csvText.startsWith(Csv.BOM) ? csvText.substring(1) : csvText);
+        for (String line : cleaned.split("\\r?\\n")) {
+            lines.add(line);
+        }
+        int headerIndex = -1;
+        for (int i = 0; i < lines.size(); i++) {
+            if (!Csv.ignorable(lines.get(i))) {
+                headerIndex = i;
+                break;
+            }
+        }
+        if (headerIndex < 0) {
+            throw new BizException(ErrorCode.IMPORT_FAILED, "文件为空，首行应为表头：" + IMPORT_HEADER);
+        }
+        String header = lines.get(headerIndex).replace(Csv.BOM, "").trim().toLowerCase(Locale.ROOT);
+        if (!header.startsWith("scene")) {
+            throw new BizException(ErrorCode.IMPORT_FAILED, "首行必须为表头：" + IMPORT_HEADER);
+        }
+        long dataRows = lines.subList(headerIndex + 1, lines.size()).stream()
+                .filter(line -> !Csv.ignorable(line))
+                .count();
+        if (dataRows > MAX_IMPORT_ROWS) {
+            throw new BizException(ErrorCode.IMPORT_FAILED, "单次导入不能超过 " + MAX_IMPORT_ROWS + " 行");
+        }
+
+        Map<String, PhraseView> existing = new HashMap<>();
+        for (PhraseView view : list(tenantId)) {
+            existing.put(importKey(view.scene(), view.title()), view);
+        }
+        int created = 0;
+        int updated = 0;
+        int skipped = 0;
+        List<String> warnings = new ArrayList<>();
+        List<RowError> errors = new ArrayList<>();
+
+        for (int i = headerIndex + 1; i < lines.size(); i++) {
+            int lineNo = i + 1;
+            String raw = lines.get(i);
+            if (Csv.ignorable(raw)) {
+                continue;
+            }
+            List<String> cells;
+            try {
+                cells = Csv.parse(raw);
+            } catch (RuntimeException ex) {
+                errors.add(new RowError(lineNo, null, null, "CSV 格式错误：" + ex.getMessage()));
+                continue;
+            }
+            if (cells.size() < 3) {
+                errors.add(new RowError(lineNo, null, null, "至少需要 scene,title,content 三列"));
+                continue;
+            }
+            String scene = cells.get(0).trim().toUpperCase(Locale.ROOT);
+            String title = cells.get(1).trim();
+            String content = cells.get(2).trim();
+            String sortText = cells.size() > 3 ? cells.get(3).trim() : "";
+            String enabledText = cells.size() > 4 ? cells.get(4).trim() : "";
+            String remark = cells.size() > 5 ? cells.get(5).trim() : "";
+            if (!SCENES.contains(scene)) {
+                errors.add(new RowError(lineNo, scene, title, "不支持的话术场景，可选 " + String.join("/", SCENES)));
+                continue;
+            }
+            if (title.isEmpty()) {
+                errors.add(new RowError(lineNo, scene, null, "title 不能为空"));
+                continue;
+            }
+            if (content.isEmpty()) {
+                errors.add(new RowError(lineNo, scene, title, "content 不能为空"));
+                continue;
+            }
+            Integer sortNo = 0;
+            if (!sortText.isEmpty()) {
+                try {
+                    sortNo = Integer.parseInt(sortText);
+                } catch (NumberFormatException ex) {
+                    errors.add(new RowError(lineNo, scene, title, "sortNo 必须为整数"));
+                    continue;
+                }
+            }
+            Boolean enabled;
+            try {
+                enabled = parseEnabled(enabledText);
+            } catch (BizException ex) {
+                errors.add(new RowError(lineNo, scene, title, ex.getMessage()));
+                continue;
+            }
+
+            PhraseView current = existing.get(importKey(scene, title));
+            long excludeId = current == null ? -1L : current.id();
+            boolean wantEnabled = Boolean.TRUE.equals(enabled);
+            if (wantEnabled && otherEnabled(tenantId, scene, excludeId)) {
+                wantEnabled = false;
+                warnings.add("第 " + lineNo + " 行（" + scene + " / " + title + "）：该场景已有启用话术，本条按停用导入");
+            }
+            boolean unchanged = current != null
+                    && current.content().equals(content)
+                    && current.sortNo() == sortNo
+                    && current.enabled() == wantEnabled
+                    && java.util.Objects.equals(current.remark(), remark.isEmpty() ? null : remark);
+            if (unchanged) {
+                skipped++;
+                continue;
+            }
+            PhraseCommand command = new PhraseCommand(
+                    scene, title, content, sortNo, wantEnabled, remark.isEmpty() ? null : remark);
+            try {
+                if (current != null) {
+                    if (dryRun) {
+                        updated++;
+                    } else {
+                        update(tenantId, current.id(), command, operator);
+                        updated++;
+                    }
+                } else if (dryRun) {
+                    created++;
+                    // 同一文件里重复出现的「场景+标题」，第二次起按更新统计
+                    existing.put(importKey(scene, title), new PhraseView(
+                            -1L, scene, title, content, sortNo, wantEnabled, remark.isEmpty() ? null : remark, null, null));
+                } else {
+                    long id = create(tenantId, command, operator);
+                    existing.put(importKey(scene, title), new PhraseView(
+                            id, scene, title, content, sortNo, wantEnabled, remark.isEmpty() ? null : remark, null, null));
+                    created++;
+                }
+            } catch (BizException ex) {
+                errors.add(new RowError(lineNo, scene, title, ex.getMessage()));
+            }
+        }
+
+        if (!dryRun) {
+            audit(
+                    tenantId,
+                    AuditAction.PHRASE_IMPORT,
+                    "phrase:import",
+                    "created=" + created + ",updated=" + updated + ",skipped=" + skipped + ",errors=" + errors.size(),
+                    operator);
+        }
+        return new PhraseImportReport(dataRows > Integer.MAX_VALUE ? 0 : (int) dataRows,
+                created, updated, skipped, dryRun, warnings, errors);
+    }
+
+    private static String importKey(String scene, String title) {
+        return scene + "\u0001" + (title == null ? "" : title);
+    }
+
+    private boolean otherEnabled(long tenantId, String scene, long excludeId) {
+        Long count = jdbcTemplate.queryForObject(SQL_COUNT_ENABLED, Long.class, tenantId, scene, excludeId);
+        return count != null && count > 0;
+    }
+
+    /** enabled 列：空按启用；true/false、1/0、是/否都能认，其它值判为行级错误。 */
+    private Boolean parseEnabled(String value) {
+        if (value == null || value.isBlank()) {
+            return Boolean.TRUE;
+        }
+        String normalized = value.trim().toLowerCase(Locale.ROOT);
+        return switch (normalized) {
+            case "true", "1", "yes", "y", "是" -> Boolean.TRUE;
+            case "false", "0", "no", "n", "否" -> Boolean.FALSE;
+            default -> throw new BizException(ErrorCode.PARAM_INVALID, "enabled 只能填 true 或 false");
+        };
+    }
+
     private boolean sceneUsed(long tenantId, String scene) {
         Long count = jdbcTemplate.queryForObject(SQL_COUNT_SCENE, Long.class, tenantId, scene);
         return count != null && count > 0;
@@ -423,6 +627,27 @@ public class TenantPhraseService implements FallbackPhraseResolver {
 
     /** 套用结果：created 为新建条数，skippedScenes 为已有记录而跳过的场景。 */
     public record ApplyResult(int created, List<String> skippedScenes) {}
+
+    /**
+     * @param total    数据行数（不含表头、注释与空行）
+     * @param created  新建条数
+     * @param updated  更新条数
+     * @param skipped  与库中一致、未产生写入的条数
+     * @param dryRun   是否预览模式
+     * @param warnings 已导入但字段被降级的行（如同场景启用冲突）
+     * @param errors   未导入的行及原因
+     */
+    public record PhraseImportReport(
+            int total,
+            int created,
+            int updated,
+            int skipped,
+            boolean dryRun,
+            List<String> warnings,
+            List<RowError> errors) {}
+
+    /** @param line 行号，表头为第 1 行 */
+    public record RowError(int line, String scene, String title, String message) {}
 
     private record CacheEntry(String text, long expireAt) {}
 }

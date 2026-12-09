@@ -25,6 +25,10 @@ client.interceptors.request.use((config) => {
 
 client.interceptors.response.use(
   (response) => {
+    // 下载类请求（模板、导出）直接给原始响应，交给调用方拿 blob，别当 JSON 解包
+    if (response.config.responseType === 'blob') {
+      return response as never
+    }
     const body = response.data as ApiResult<unknown>
     if (body && body.code && body.code !== 'OK' && body.code !== 'SUCCESS') {
       ElMessage.error(body.message || '请求失败')

@@ -180,6 +180,23 @@ async function remove(row: Word) {
   await load()
 }
 
+async function downloadTemplate(format: 'csv' | 'txt') {
+  const response = (await request({
+    url: '/sensitive-words/import-template',
+    method: 'get',
+    params: { format },
+    responseType: 'blob'
+  })) as unknown as { data: Blob }
+  const url = URL.createObjectURL(response.data)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `sensitive-words-template.${format}`
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
 async function readImportFile(file: UploadFile) {
   if (!file.raw) return
   if (file.raw.size > 1024 * 1024) {
@@ -384,12 +401,17 @@ onMounted(async () => {
     </el-dialog>
 
     <el-dialog v-model="importVisible" title="批量导入" width="560px">
+      <div class="import-tools">
+        <span class="muted">下载模板：</span>
+        <el-button link type="primary" @click="downloadTemplate('csv')">CSV（含类别与动作）</el-button>
+        <el-button link type="primary" @click="downloadTemplate('txt')">TXT（每行一词）</el-button>
+      </div>
       <el-form label-position="top">
         <el-form-item label="内容（每行一词，或 word,category,action；# 开头为注释）">
           <el-input v-model="importForm.content" type="textarea" :rows="8" placeholder="示例：&#10;退款到账时间,AD,MASK&#10;最便宜" />
         </el-form-item>
         <el-form-item label="或从 txt / csv 文件读取（≤ 1MB，读取后可在上方继续编辑）">
-          <el-upload :auto-upload="false" :show-file-list="false" accept=".txt,.csv,.md" :on-change="readImportFile">
+          <el-upload :auto-upload="false" :show-file-list="false" accept=".csv,.txt" :on-change="readImportFile">
             <el-button>选择文件</el-button>
           </el-upload>
         </el-form-item>
@@ -423,6 +445,13 @@ onMounted(async () => {
 .muted {
   color: #909399;
   font-size: 12px;
+}
+.import-tools {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
 }
 .cat-grid {
   display: grid;

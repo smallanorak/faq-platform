@@ -217,6 +217,34 @@ class FaqServiceTest {
     }
 
     @Test
+    void importTemplateLoadsCleanlyWithoutCreatingAnything() {
+        String template = importExportService.importTemplate();
+        assertTrue(template.startsWith("\uFEFF"), "带 BOM，Excel 打开不乱码");
+        assertTrue(
+                template.contains("question,answer,answerType,tags,synonyms,weight,status"),
+                "表头与解析器一致：" + template);
+
+        FaqImportExportService.ImportReport report = importExportService.importCsv(1L, template, false, null);
+        assertEquals(0, report.total(), "模板只有 # 注释行，不算数据行");
+        assertEquals(0, report.created());
+        assertEquals(0, report.errors().size(), "模板本身不该产生行级错误：" + report.errors());
+        assertEquals(0, importExportService.importCsv(1L, template, true, null).total());
+    }
+
+    @Test
+    void commentLinesAreSkippedButRealRowsStillImport() {
+        String csv = "question,answer,answerType,tags,synonyms,weight,status\n"
+                + "# 说明行，导入时忽略\n"
+                + "\n"
+                + "\"带注释文件的问题\",\"答案\",TEXT,,,0,DRAFT\n";
+
+        FaqImportExportService.ImportReport report = importExportService.importCsv(1L, csv, false, null);
+        assertEquals(1, report.total(), "注释与空行不计入 total");
+        assertEquals(1, report.created());
+        assertEquals(0, report.errors().size());
+    }
+
+    @Test
     void auditEventPublishedOnWrite() {
         Long id = faqService.create(1L, command("审计验证", "答案", true), null);
         faqService.update(1L, id, command("审计验证", "新答案", false), "ops");

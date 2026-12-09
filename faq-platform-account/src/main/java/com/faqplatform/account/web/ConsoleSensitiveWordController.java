@@ -8,8 +8,13 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -84,6 +89,21 @@ public class ConsoleSensitiveWordController {
                 Arrays.asList(request.content().split("\\r?\\n")),
                 userId,
                 Boolean.TRUE.equals(request.preview())));
+    }
+
+    @Operation(summary = "导入模板", description = "format=csv 为三列模板（word,category,action），format=txt 为每行一词；均只含 # 注释，原样上传得 0 条")
+    @GetMapping("/import-template")
+    public ResponseEntity<byte[]> importTemplate(@RequestParam(defaultValue = "csv") String format) {
+        boolean txt = "txt".equalsIgnoreCase(format);
+        String content = txt ? service.importTemplateTxt() : service.importTemplateCsv();
+        String filename = txt ? "sensitive-words-template.txt" : "sensitive-words-template.csv";
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(txt
+                ? new MediaType("text", "plain", StandardCharsets.UTF_8)
+                : new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentDisposition(
+                ContentDisposition.attachment().filename(filename).build());
+        return ResponseEntity.ok().headers(headers).body(content.getBytes(StandardCharsets.UTF_8));
     }
 
     @Operation(summary = "平台模板统计", description = "只披露类别与条数，不返回具体词条")

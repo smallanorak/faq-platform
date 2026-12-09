@@ -6,6 +6,7 @@ import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.model.FaqDoc;
 import com.faqplatform.core.tenant.TenantGuard;
+import com.faqplatform.core.text.Csv;
 import com.faqplatform.core.web.PageResult;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -46,24 +47,49 @@ public class FaqImportExportService {
         this.eventPublisher = eventPublisher;
     }
 
+    /**
+     * 导入模板：表头、填写说明与解析器同源，前端下载的模板一定和解析规则对得上。
+     * <p>说明行全部以 # 开头，导入时整行跳过，所以模板原样上传得到 0 条，不会凭空写入示例问答。</p>
+     */
+    public String importTemplate() {
+        StringBuilder builder = new StringBuilder(Csv.BOM).append(HEADER).append('\n');
+        builder.append(Csv.comment("每行一条问答；question 与 answer 必填，answerType 取 TEXT/MARKDOWN/LINK，留空按 TEXT"))
+                .append('\n');
+        builder.append(Csv.comment("tags、synonyms 内部用竖线 | 分隔；weight 取 0-100；status 填 PUBLISHED 直接发布，留空存为草稿"))
+                .append('\n');
+        builder.append(Csv.comment("以 # 开头的行和空行会被忽略；同一 question 已存在时按内容更新，不影响其它条目的状态"))
+                .append('\n');
+        builder.append(Csv.comment("示例（去掉行首的 # 即可使用）：")).append('\n');
+        builder.append(Csv.comment(Csv.line(
+                        "怎么创建销售订单",
+                        "在「销售」→「订单」里点新建，选客户和商品后保存即可。",
+                        "TEXT",
+                        "销售|订单",
+                        "如何新建销售订单|开单流程",
+                        "10",
+                        "")))
+                .append('\n');
+        return builder.toString();
+    }
+
     /** 导出全量 FAQ（不含已删除），带 UTF-8 BOM 便于 Excel 直接打开。 */
     public String export(Long tenantId) {
-        StringBuilder builder = new StringBuilder("\uFEFF").append(HEADER).append('\n');
+        StringBuilder builder = new StringBuilder(Csv.BOM).append(HEADER).append('\n');
         int page = 1;
         int size = 200;
         while (true) {
             PageResult<FaqDoc> result = faqService.page(tenantId, null, page, size);
             for (FaqDoc doc : result.records()) {
                 List<String> synonyms = faqService.synonymsOf(tenantId, doc.id());
-                builder.append(csv(doc.question()))
+                builder.append(Csv.guard(doc.question()))
                         .append(',')
-                        .append(csv(doc.answer()))
+                        .append(Csv.guard(doc.answer()))
                         .append(',')
                         .append(doc.answerType().name())
                         .append(',')
-                        .append(csv(String.join("|", doc.tags())))
+                        .append(Csv.guard(String.join("|", doc.tags())))
                         .append(',')
-                        .append(csv(String.join("|", synonyms)))
+                        .append(Csv.guard(String.join("|", synonyms)))
                         .append(',')
                         .append(doc.weight())
                         .append(',')
@@ -91,7 +117,9 @@ public class FaqImportExportService {
             throw new BizException(ErrorCode.IMPORT_FAILED, "文件为空或缺少表头");
         }
         List<String> rows = lines.subList(1, lines.size());
-        if (rows.size() > MAX_ROWS) {
+        // 模板里的说明行以 # 开头，不计入数据行数，也不参与配额与查重
+        int total = (int) rows.stream().filter(row -> !Csv.ignorable(row)).count();
+        if (total > MAX_ROWS) {
             throw new BizException(ErrorCode.IMPORT_FAILED, "单次导入不能超过 " + MAX_ROWS + " 行");
         }
         if (!dryRun) {
@@ -109,12 +137,12 @@ public class FaqImportExportService {
         for (int i = 0; i < rows.size(); i++) {
             int lineNo = i + 2;
             String raw = rows.get(i);
-            if (raw.isBlank()) {
+            if (Csv.ignorable(raw)) {
                 continue;
             }
             List<String> cells;
             try {
-                cells = parseCsv(raw);
+                cells = Csv.parse(raw);
             } catch (RuntimeException ex) {
                 errors.add(new RowError(lineNo, null, "CSV 格式错误：" + ex.getMessage()));
                 continue;
@@ -173,10 +201,10 @@ public class FaqImportExportService {
                     tenantId,
                     AuditAction.FAQ_IMPORT.name(),
                     "import",
-                    "total=" + rows.size() + ",created=" + created + ",updated=" + updated + ",errors=" + errors.size(),
+                    "total=" + total + ",created=" + created + ",updated=" + updated + ",errors=" + errors.size(),
                     operator == null ? "admin" : operator));
         }
-        return new ImportReport(rows.size(), created, updated, skipped, dryRun, errors);
+        return new ImportReport(total, created, updated, skipped, dryRun, errors);
     }
 
     /**
@@ -186,12 +214,12 @@ public class FaqImportExportService {
     private List<String> collectQuestions(List<String> rows) {
         List<String> questions = new ArrayList<>(rows.size());
         for (String raw : rows) {
-            if (raw == null || raw.isBlank()) {
+            if (Csv.ignorable(raw)) {
                 continue;
             }
             List<String> cells;
             try {
-                cells = parseCsv(raw);
+                cells = Csv.parse(raw);
             } catch (RuntimeException ex) {
                 continue;
             }
@@ -221,12 +249,12 @@ public class FaqImportExportService {
         Set<String> seen = new HashSet<>();
         long willCreate = 0;
         for (String raw : rows) {
-            if (raw.isBlank()) {
+            if (Csv.ignorable(raw)) {
                 continue;
             }
             List<String> cells;
             try {
-                cells = parseCsv(raw);
+                cells = Csv.parse(raw);
             } catch (RuntimeException ex) {
                 continue;
             }
@@ -262,7 +290,7 @@ public class FaqImportExportService {
         if (text == null) {
             return List.of();
         }
-        String cleaned = text.startsWith("\uFEFF") ? text.substring(1) : text;
+        String cleaned = text.startsWith(Csv.BOM) ? text.substring(1) : text;
         List<String> lines = new ArrayList<>();
         for (String line : cleaned.split("\\r?\\n")) {
             if (!line.isBlank()) {
@@ -321,47 +349,6 @@ public class FaqImportExportService {
         }
         String normalized = value.trim().toUpperCase();
         return "PUBLISHED".equals(normalized) || "TRUE".equals(normalized);
-    }
-
-    private String csv(String value) {
-        if (value == null) {
-            return "";
-        }
-        String escaped = value.replace("\"", "\"\"");
-        return "\"" + escaped + "\"";
-    }
-
-    private List<String> parseCsv(String line) {
-        List<String> cells = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean quoted = false;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            if (quoted) {
-                if (c == '"') {
-                    if (i + 1 < line.length() && line.charAt(i + 1) == '"') {
-                        current.append('"');
-                        i++;
-                    } else {
-                        quoted = false;
-                    }
-                } else {
-                    current.append(c);
-                }
-            } else if (c == '"') {
-                quoted = true;
-            } else if (c == ',') {
-                cells.add(current.toString());
-                current.setLength(0);
-            } else {
-                current.append(c);
-            }
-        }
-        if (quoted) {
-            throw new IllegalArgumentException("引号未闭合");
-        }
-        cells.add(current.toString());
-        return cells;
     }
 
     /**

@@ -3,6 +3,7 @@ package com.faqplatform.filter.sensitive;
 import com.faqplatform.core.event.FaqAuditEvent;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.text.Csv;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -142,6 +143,34 @@ public class SensitiveWordAdminService {
                 tenantId);
         store.invalidate(tenantId);
         publish("SENSITIVE_WORD_DELETE", tenantId, "id=" + id, userId);
+    }
+
+    /** 导入模板（CSV 三列）：说明与示例整行以 # 注释，原样上传得到 0 条。 */
+    public String importTemplateCsv() {
+        StringBuilder builder = new StringBuilder(Csv.BOM).append("word,category,action\n");
+        builder.append(Csv.comment("每行一个词，或 word,category,action 三列；词条最长 64 字，同租户重复词自动跳过"))
+                .append('\n');
+        builder.append(Csv.comment("类别：ILLEGAL 违法违规 / POLITICAL 涉政 / PORN 色情低俗 / VIOLENCE 暴力自伤 / "
+                        + "ABUSE 辱骂攻击 / INSULT 粗口 / AD 广告与极限词 / PRIVACY 隐私信息"))
+                .append('\n');
+        builder.append(Csv.comment("动作：BLOCK 直接拒答 / MASK 打码后继续 / WARN 仅记风险 / ALLOW 白名单（优先放行）"))
+                .append('\n');
+        builder.append(Csv.comment("类别或动作留空时按 ILLEGAL、BLOCK 处理；单租户上限 " + MAX_WORDS_PER_TENANT + " 条"))
+                .append('\n');
+        builder.append(Csv.comment("示例（去掉行首 # 即可使用）：")).append('\n');
+        builder.append(Csv.comment("最便宜,AD,MASK")).append('\n');
+        return builder.toString();
+    }
+
+    /** 导入模板（TXT 每行一词）：不带类别与动作，落库按 ILLEGAL + BLOCK。 */
+    public String importTemplateTxt() {
+        StringBuilder builder = new StringBuilder(Csv.BOM);
+        builder.append("# 每行一个词，不要逗号；# 开头的行与空行会被忽略\n");
+        builder.append("# 用这个格式导入的词统一按 ILLEGAL 类别、BLOCK 动作保存\n");
+        builder.append("# 需要指定类别或动作，请下载 CSV 模板\n");
+        builder.append("# 示例（去掉行首 # 即可使用）：\n");
+        builder.append("# 最便宜\n");
+        return builder.toString();
     }
 
     /**

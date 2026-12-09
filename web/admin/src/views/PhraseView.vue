@@ -8,6 +8,7 @@
       <div class="toolbar">
         <el-button @click="load">刷新</el-button>
         <el-button @click="openTemplates">套用通用模板</el-button>
+        <el-button @click="openImport">导入 CSV</el-button>
         <el-button type="primary" @click="openEditor()">新建话术</el-button>
       </div>
     </div>
@@ -95,14 +96,52 @@
         <el-button type="primary" :loading="applying" @click="applyTemplates">套用</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="importVisible" title="导入话术（CSV）" width="760px">
+      <div class="import-tools">
+        <el-button link type="primary" @click="downloadTemplate">下载模板（.csv）</el-button>
+        <el-upload :auto-upload="false" :show-file-list="false" accept=".csv" :on-change="readImportFile">
+          <el-button link type="primary">选择 .csv 文件</el-button>
+        </el-upload>
+      </div>
+      <p class="muted import-tip">
+        第一行是表头 <span class="mono">scene,title,content,sortNo,enabled,remark</span>；
+        title 与 content 必填，同场景同标题按更新处理；以 # 开头的行会被忽略。
+      </p>
+      <el-input
+        v-model="importText"
+        type="textarea"
+        :rows="12"
+        placeholder="scene,title,content,sortNo,enabled,remark"
+      />
+      <div v-if="importReport" class="import-report">
+        <strong>{{ importReport.dryRun ? '校验结果' : '导入结果' }}：</strong>
+        共 {{ importReport.total }} 行，新建 {{ importReport.created }}，更新 {{ importReport.updated }}，跳过
+        {{ importReport.skipped }}{{ importReport.dryRun ? '（未写入数据库）' : '' }}
+        <div v-if="importReport.warnings?.length" class="import-warnings">
+          <div v-for="(warn, index) in importReport.warnings" :key="`w-${index}`">{{ warn }}</div>
+        </div>
+        <div v-if="importReport.errors?.length" class="import-errors">
+          <div v-for="err in importReport.errors" :key="`${err.line}-${err.message}`" class="mono">
+            第 {{ err.line }} 行：{{ err.message }}<span v-if="err.title">（{{ err.scene }} / {{ err.title }}）</span>
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <el-button @click="importVisible = false">关闭</el-button>
+        <el-button :loading="importing" @click="runImport(true)">校验</el-button>
+        <el-button type="primary" :loading="importing" @click="runImport(false)">正式导入</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
-import type { Phrase, PhraseTemplate } from '@/api/types'
+import type { Phrase, PhraseImportReport, PhraseTemplate } from '@/api/types'
 import { notifyError } from '@/api/http'
 
 const scenes = [
@@ -139,6 +178,11 @@ const templatesVisible = ref(false)
 const templates = ref<PhraseTemplate[]>([])
 const applying = ref(false)
 const usedScenes = computed(() => new Set(rows.value.map((row) => row.scene)))
+
+const importVisible = ref(false)
+const importText = ref('')
+const importReport = ref<PhraseImportReport | null>(null)
+const importing = ref(false)
 
 function sceneLabel(value: string) {
   return scenes.find((scene) => scene.value === value)?.text || value
@@ -251,5 +295,90 @@ async function applyTemplates() {
   }
 }
 
+function openImport() {
+  importText.value = ''
+  importReport.value = null
+  importVisible.value = true
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(url), 2000)
+}
+
+async function downloadTemplate() {
+  try {
+    const response = await tenantApi.phraseImportTemplate()
+    downloadBlob(response.data, 'phrase-import-template.csv')
+  } catch (error) {
+    notifyError(error, '下载模板失败：')
+  }
+}
+
+async function readImportFile(file: UploadFile) {
+  if (!file.raw) return
+  importText.value = await file.raw.text()
+  importReport.value = null
+  ElMessage.success(`已读取 ${file.name}`)
+}
+
+async function runImport(dryRun: boolean) {
+  if (!importText.value.trim()) {
+    return ElMessage.warning('先选择 .csv 文件或贴入 CSV 内容')
+  }
+  importing.value = true
+  try {
+    const report = await tenantApi.importPhrases(importText.value, dryRun)
+    importReport.value = report
+    if (dryRun) {
+      ElMessage.success('校验完成')
+    } else {
+      ElMessage.success(`导入完成：新建 ${report.created}，更新 ${report.updated}`)
+      await load()
+    }
+  } catch (error) {
+    notifyError(error)
+  } finally {
+    importing.value = false
+  }
+}
+
 onMounted(load)
 </script>
+
+<style scoped>
+.import-tools {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.import-tip {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+}
+
+.import-report {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.import-warnings {
+  color: #b88230;
+  margin-top: 6px;
+}
+
+.import-errors {
+  color: #c45656;
+  margin-top: 6px;
+}
+</style>
