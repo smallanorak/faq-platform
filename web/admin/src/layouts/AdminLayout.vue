@@ -113,9 +113,18 @@ const visibleGroups = computed(() =>
 
 async function logout() {
   try {
-    await ElMessageBox.confirm('退出后需要重新填写令牌，确认退出？', '退出管理台', { type: 'warning' })
+    await ElMessageBox.confirm('退出后需要重新输入账号密码，确认退出？', '退出管理台', { type: 'warning' })
   } catch {
     return
+  }
+  try {
+    // 顺带吊销服务端会话，避免关掉页面后令牌还能用
+    await fetch('/api/v1/admin/auth/logout', {
+      method: 'POST',
+      headers: { 'X-Admin-Token': auth.adminToken }
+    })
+  } catch {
+    /* 网络异常不阻塞本地退出 */
   }
   auth.signOut()
   router.replace('/login')
