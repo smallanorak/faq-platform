@@ -56,6 +56,31 @@ public class SensitiveWordAdminService {
     }
 
     public Page list(long tenantId, String category, String keyword, int page, int size) {
+        return query(tenantId, category, keyword, page, size);
+    }
+
+    /**
+     * 平台内置词库分页（tenant_id = 0），只读，供管理台查看生效词库覆盖了什么。
+     *
+     * <p>与 {@link #list} 同构，只是固定看平台层；返回原文，便于运营核对误杀，
+     * 对外接口（check / 门户）仍保持首字打码的口径。</p>
+     */
+    public Page listPlatform(String category, String keyword, int page, int size) {
+        return query(0L, category, keyword, page, size);
+    }
+
+    /** 词库概况：平台内置总量、类别分布、本租户自建量与当前生效量。 */
+    public SummaryView summary(long tenantId) {
+        TemplateView template = template();
+        return new SummaryView(
+                template.total(),
+                template.counts(),
+                count(tenantId),
+                store.effective(tenantId).size(),
+                template.versions());
+    }
+
+    private Page query(long tenantId, String category, String keyword, int page, int size) {
         int safePage = Math.max(page, 1);
         int safeSize = Math.min(Math.max(size, 1), 100);
         StringBuilder where = new StringBuilder("WHERE tenant_id = ? AND deleted = 0");
@@ -482,6 +507,19 @@ public class SensitiveWordAdminService {
     public record TemplateView(int total, Map<String, Integer> counts, List<TemplateVersion> versions) {}
 
     public record TemplateVersion(String code, String name, String version, int wordCount, String status) {}
+
+    /**
+     * @param builtinTotal   平台内置词条数（tenant_id = 0）
+     * @param categoryCounts 平台内置词按类别分布，未出现的类别补 0
+     * @param mineTotal      本租户自建词条数
+     * @param effectiveTotal 当前对本租户生效的词条数（平台 ∪ 租户 − 白名单 − 停用）
+     */
+    public record SummaryView(
+            int builtinTotal,
+            Map<String, Integer> categoryCounts,
+            long mineTotal,
+            int effectiveTotal,
+            List<TemplateVersion> versions) {}
 
     /**
      * @param decision  BLOCK / MASK / WARN / PASS，按最严动作汇总

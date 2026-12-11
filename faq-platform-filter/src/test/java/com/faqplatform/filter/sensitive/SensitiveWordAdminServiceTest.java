@@ -151,4 +151,24 @@ class SensitiveWordAdminServiceTest {
                 .containsExactly("内***");
         assertThat(masked.blocked()).isZero();
     }
+
+    @Test
+    @DisplayName("内置词库只读视图：只回平台词，租户词走 list；概况口径含生效量")
+    void platformViewSeparatedFromTenantWords() {
+        service.create(1L, "租户词", "AD", "BLOCK", 9L);
+
+        SensitiveWordAdminService.Page platform = service.listPlatform(null, null, 1, 20);
+        assertThat(platform.total()).isEqualTo(1);
+        assertThat(platform.items())
+                .extracting(SensitiveWordAdminService.WordView::word)
+                .containsExactly("平台词");
+        assertThat(service.listPlatform("AD", null, 1, 20).total()).isZero();
+        assertThat(service.listPlatform(null, "平台", 1, 20).total()).isEqualTo(1);
+
+        SensitiveWordAdminService.SummaryView summary = service.summary(1L);
+        assertThat(summary.builtinTotal()).isEqualTo(1);
+        assertThat(summary.mineTotal()).isEqualTo(1);
+        assertThat(summary.effectiveTotal()).isEqualTo(2);
+        assertThat(summary.categoryCounts()).containsEntry("ILLEGAL", 1).containsEntry("AD", 0);
+    }
 }

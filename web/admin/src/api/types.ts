@@ -253,3 +253,37 @@ export interface LlmUsage {
   dailyLimit: number
   remaining: number
 }
+
+export interface SensitiveWord {
+  id: number
+  word: string
+  category: string
+  action: string
+  source: string
+  enabled: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface SensitiveWordPage {
+  items: SensitiveWord[]
+  total: number
+  page: number
+  size: number
+}
+
+export interface SensitiveWordVersion {
+  code: string
+  name: string
+  version: string
+  wordCount: number
+  status: string
+}
+
+export interface SensitiveWordSummary {
+  builtinTotal: number
+  categoryCounts: Record<string, number>
+  mineTotal: number
+  effectiveTotal: number
+  versions: SensitiveWordVersion[]
+}
