@@ -4,10 +4,11 @@
       <div>
         <h2>敏感词库</h2>
         <p>
-          平台内置词库由迁移脚本维护，对所有租户生效且只读；本租户自建词的增删改在门户「敏感词」页完成，这里只做查看与误杀核对。
+          平台内置词库由迁移脚本维护，对所有租户生效且只读；本租户词条可在这里新增、修改与删除，动作选「白名单」即可豁免平台词里的误伤。
         </p>
       </div>
       <div class="toolbar">
+        <el-button type="primary" @click="openCreate">新增词条</el-button>
         <el-button :loading="loading" @click="loadAll">刷新</el-button>
       </div>
     </div>
@@ -82,6 +83,17 @@
         <el-table-column label="更新时间" width="180">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
+        <el-table-column label="操作" width="150" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="scope === 'builtin'" text type="primary" @click="openWhitelist(row)">
+              加白名单
+            </el-button>
+            <template v-else>
+              <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button text type="danger" @click="removeWord(row)">删除</el-button>
+            </template>
+          </template>
+        </el-table-column>
       </el-table>
 
       <div class="pager">
@@ -97,11 +109,47 @@
         />
       </div>
     </div>
+
+    <el-dialog v-model="dialogVisible" :title="dialogTitle" width="460px">
+      <el-form label-width="76px">
+        <el-form-item label="词条">
+          <el-input
+            v-model="form.word"
+            :disabled="editing"
+            maxlength="64"
+            show-word-limit
+            placeholder="例如：加微信"
+          />
+        </el-form-item>
+        <el-form-item label="类别">
+          <el-select v-model="form.category" style="width: 100%">
+            <el-option v-for="item in categories" :key="item.value" :label="item.label" :value="item.value" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="动作">
+          <el-select v-model="form.action" style="width: 100%">
+            <el-option label="拦截（直接拒答）" value="BLOCK" />
+            <el-option label="打码（替换为 ***）" value="MASK" />
+            <el-option label="告警（只记日志）" value="WARN" />
+            <el-option label="白名单（豁免该词）" value="ALLOW" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="editing" label="启用">
+          <el-switch v-model="form.enabled" />
+        </el-form-item>
+      </el-form>
+      <p class="dialog-hint">{{ dialogHint }}</p>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { SensitiveWord, SensitiveWordSummary } from '@/api/types'
 import { notifyError } from '@/api/http'
@@ -129,6 +177,7 @@ const category = ref<string>('')
 const keyword = ref('')
 const masked = ref(false)
 const loading = ref(false)
+const saving = ref(false)
 const rows = ref<SensitiveWord[]>([])
 const total = ref(0)
 const page = ref(1)
@@ -140,6 +189,18 @@ const summary = ref<SensitiveWordSummary>({
   effectiveTotal: 0,
   versions: []
 })
+
+const dialogVisible = ref(false)
+const editingId = ref<number | null>(null)
+const form = reactive({ word: '', category: 'AD', action: 'BLOCK', enabled: true })
+
+const editing = computed(() => editingId.value !== null)
+const dialogTitle = computed(() => (editing.value ? '编辑词条' : '新增词条'))
+const dialogHint = computed(() =>
+  form.action === 'ALLOW'
+    ? '白名单词不会拦截、也不会打码；与平台内置词重叠时一并放行。'
+    : '同租户重复词会被拒绝；「拦截」直接拒答，「打码」把命中词替换成 ***。'
+)
 
 const activeVersionText = computed(() => {
   const active = summary.value.versions.find((item) => item.status === 'ACTIVE')
@@ -210,5 +271,87 @@ async function loadAll() {
   await Promise.all([loadSummary(), loadWords()])
 }
 
+function openCreate() {
+  editingId.value = null
+  form.word = ''
+  form.category = 'AD'
+  form.action = 'BLOCK'
+  form.enabled = true
+  dialogVisible.value = true
+}
+
+function openEdit(row: SensitiveWord) {
+  editingId.value = row.id
+  form.word = row.word
+  form.category = row.category
+  form.action = row.action
+  form.enabled = row.enabled
+  dialogVisible.value = true
+}
+
+function openWhitelist(row: SensitiveWord) {
+  editingId.value = null
+  form.word = row.word
+  form.category = row.category
+  form.action = 'ALLOW'
+  form.enabled = true
+  dialogVisible.value = true
+}
+
+async function submit() {
+  const word = form.word.trim()
+  if (!word) {
+    ElMessage.warning('词条不能为空')
+    return
+  }
+  saving.value = true
+  try {
+    if (editingId.value === null) {
+      await tenantApi.createSensitiveWord({ word, category: form.category, action: form.action })
+      ElMessage.success('已新增')
+      scope.value = 'mine'
+    } else {
+      await tenantApi.updateSensitiveWord(editingId.value, {
+        category: form.category,
+        action: form.action,
+        enabled: form.enabled
+      })
+      ElMessage.success('已保存')
+    }
+    dialogVisible.value = false
+    await loadAll()
+  } catch (error) {
+    notifyError(error, '保存失败：')
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeWord(row: SensitiveWord) {
+  try {
+    await ElMessageBox.confirm(`删除后该词不再参与匹配，确认删除「${row.word}」？`, '删除词条', {
+      type: 'warning'
+    })
+  } catch {
+    return
+  }
+  try {
+    await tenantApi.deleteSensitiveWord(row.id)
+    ElMessage.success('已删除')
+    await loadAll()
+  } catch (error) {
+    notifyError(error, '删除失败：')
+  }
+}
+
 onMounted(loadAll)
 </script>
+
+<style scoped>
+.dialog-hint {
+  margin: 0;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+</style>

@@ -11,6 +11,7 @@ import type {
   Phrase,
   PhraseImportReport,
   PhraseTemplate,
+  SensitiveWord,
   SensitiveWordPage,
   SensitiveWordSummary,
   SimilarHit,
@@ -136,5 +137,11 @@ export const tenantApi = {
 
   sensitiveWords: (params: { scope: string; category?: string; keyword?: string; page: number; size: number }) =>
     request<SensitiveWordPage>({ url: '/api/v1/tenant/sensitive-words', params }),
-  sensitiveWordSummary: () => request<SensitiveWordSummary>({ url: '/api/v1/tenant/sensitive-words/summary' })
+  sensitiveWordSummary: () => request<SensitiveWordSummary>({ url: '/api/v1/tenant/sensitive-words/summary' }),
+  createSensitiveWord: (body: { word: string; category: string; action: string }) =>
+    request<SensitiveWord>({ url: '/api/v1/tenant/sensitive-words', method: 'POST', body }),
+  updateSensitiveWord: (id: number, body: { category?: string; action?: string; enabled?: boolean }) =>
+    request<SensitiveWord>({ url: `/api/v1/tenant/sensitive-words/${id}`, method: 'PUT', body }),
+  deleteSensitiveWord: (id: number) =>
+    request<void>({ url: `/api/v1/tenant/sensitive-words/${id}`, method: 'DELETE' })
 }

@@ -171,4 +171,24 @@ class SensitiveWordAdminServiceTest {
         assertThat(summary.effectiveTotal()).isEqualTo(2);
         assertThat(summary.categoryCounts()).containsEntry("ILLEGAL", 1).containsEntry("AD", 0);
     }
+
+    @Test
+    @DisplayName("管理台写入：无门户用户号时用令牌显示名写审计，白名单动作可落库")
+    void adminWritesWithOperatorName() {
+        SensitiveWordAdminService.WordView created = service.create(1L, "内部报价", "AD", "ALLOW", null, "admin:admin");
+        assertThat(created.action()).isEqualTo("ALLOW");
+
+        SensitiveWordAdminService.Page mine = service.list(1L, null, null, 1, 20);
+        assertThat(mine.total()).isEqualTo(1);
+
+        service.update(1L, created.id(), null, "MASK", false, null, "admin:admin");
+        assertThat(service.list(1L, null, null, 1, 20).items().get(0).enabled()).isFalse();
+
+        service.delete(1L, created.id(), null, "admin:admin");
+        assertThat(service.list(1L, null, null, 1, 20).total()).isZero();
+
+        assertThat(events)
+                .extracting(event -> ((com.faqplatform.core.event.FaqAuditEvent) event).operator())
+                .containsOnly("admin:admin");
+    }
 }
