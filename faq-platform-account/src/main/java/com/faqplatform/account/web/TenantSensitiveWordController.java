@@ -31,9 +31,7 @@ public class TenantSensitiveWordController {
         this.service = service;
     }
 
-    @Operation(
-            summary = "词条分页",
-            description = "scope=builtin 看平台内置词（只读），scope=mine 看本租户自建词；默认 builtin")
+    @Operation(summary = "词条分页", description = "scope=builtin 看平台内置词（只读），scope=mine 看本租户自建词；默认 builtin")
     @GetMapping
     public ApiResponse<SensitiveWordAdminService.Page> list(
             @RequestParam(defaultValue = "builtin") String scope,
