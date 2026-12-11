@@ -37,7 +37,8 @@ public class AdminLoginController {
 
     private static final Logger log = LoggerFactory.getLogger(AdminLoginController.class);
 
-    private static final String SESSION_NAME_PREFIX = "login:";
+    // 会话令牌名要落 admin_token.name，必须符合 [A-Za-z0-9._-] 且 2-64 位，冒号不合法
+    private static final String SESSION_NAME_PREFIX = "login-";
     private static final String SQL_PURGE =
             "UPDATE admin_token SET deleted = 1, enabled = 0 WHERE name = ? AND deleted = 0";
     private static final String SQL_IDS_BY_NAME = "SELECT id FROM admin_token WHERE name = ? AND deleted = 0";
