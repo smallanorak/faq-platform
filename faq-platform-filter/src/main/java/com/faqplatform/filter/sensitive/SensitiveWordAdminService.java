@@ -115,6 +115,11 @@ public class SensitiveWordAdminService {
     }
 
     public WordView create(long tenantId, String word, String category, String action, Long userId) {
+        return create(tenantId, word, category, action, userId, operatorOf(userId));
+    }
+
+    /** 管理台没有门户用户号，操作人直接传令牌上的显示名。 */
+    public WordView create(long tenantId, String word, String category, String action, Long userId, String operator) {
         String normalized = requireWord(word);
         String safeCategory = requireCategory(category);
         String safeAction = requireAction(action);
@@ -136,11 +141,16 @@ public class SensitiveWordAdminService {
                 userId,
                 userId);
         store.invalidate(tenantId);
-        publish("SENSITIVE_WORD_CREATE", tenantId, "word=" + normalized + ", action=" + safeAction, userId);
+        publish("SENSITIVE_WORD_CREATE", tenantId, "word=" + normalized + ", action=" + safeAction, operator);
         return find(tenantId, null, normalized);
     }
 
     public WordView update(long tenantId, long id, String category, String action, Boolean enabled, Long userId) {
+        return update(tenantId, id, category, action, enabled, userId, operatorOf(userId));
+    }
+
+    public WordView update(
+            long tenantId, long id, String category, String action, Boolean enabled, Long userId, String operator) {
         Map<String, Object> current = requireOwned(tenantId, id);
         String safeCategory = category == null ? String.valueOf(current.get("category")) : requireCategory(category);
         String safeAction = action == null ? String.valueOf(current.get("action")) : requireAction(action);
@@ -155,11 +165,15 @@ public class SensitiveWordAdminService {
                 id,
                 tenantId);
         store.invalidate(tenantId);
-        publish("SENSITIVE_WORD_UPDATE", tenantId, "id=" + id + ", action=" + safeAction, userId);
+        publish("SENSITIVE_WORD_UPDATE", tenantId, "id=" + id + ", action=" + safeAction, operator);
         return find(tenantId, id, null);
     }
 
     public void delete(long tenantId, long id, Long userId) {
+        delete(tenantId, id, userId, operatorOf(userId));
+    }
+
+    public void delete(long tenantId, long id, Long userId, String operator) {
         requireOwned(tenantId, id);
         jdbc.update(
                 "UPDATE sensitive_word SET deleted = 1, updated_by = ? WHERE id = ? AND tenant_id = ? AND deleted = 0",
@@ -167,7 +181,7 @@ public class SensitiveWordAdminService {
                 id,
                 tenantId);
         store.invalidate(tenantId);
-        publish("SENSITIVE_WORD_DELETE", tenantId, "id=" + id, userId);
+        publish("SENSITIVE_WORD_DELETE", tenantId, "id=" + id, operator);
     }
 
     /** 导入模板（CSV 三列）：说明与示例整行以 # 注释，原样上传得到 0 条。 */
@@ -251,7 +265,11 @@ public class SensitiveWordAdminService {
                     errors.isEmpty() ? null : String.join("；", errors),
                     userId == null ? "system" : "user:" + userId);
             store.invalidate(tenantId);
-            publish("SENSITIVE_WORD_IMPORT", tenantId, "imported=" + accepted.size() + ", skipped=" + skipped, userId);
+            publish(
+                    "SENSITIVE_WORD_IMPORT",
+                    tenantId,
+                    "imported=" + accepted.size() + ", skipped=" + skipped,
+                    operatorOf(userId));
         }
         return new ImportResult(
                 total,
@@ -427,9 +445,13 @@ public class SensitiveWordAdminService {
         return count == null ? 0 : count;
     }
 
-    private void publish(String action, long tenantId, String detail, Long userId) {
-        String operator = userId == null ? "system" : "user:" + userId;
-        events.publishEvent(new FaqAuditEvent(tenantId, action, "sensitive-word", detail, operator));
+    private void publish(String action, long tenantId, String detail, String operator) {
+        String safeOperator = operator == null || operator.isBlank() ? "system" : operator;
+        events.publishEvent(new FaqAuditEvent(tenantId, action, "sensitive-word", detail, safeOperator));
+    }
+
+    private static String operatorOf(Long userId) {
+        return userId == null ? "system" : "user:" + userId;
     }
 
     private static String requireWord(String raw) {
