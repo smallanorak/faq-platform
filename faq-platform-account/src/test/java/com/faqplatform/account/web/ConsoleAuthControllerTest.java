@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.faqplatform.account.config.ConsoleProperties;
+import com.faqplatform.account.config.SmsProperties;
 import com.faqplatform.account.crypto.PasswordHasher;
 import com.faqplatform.account.crypto.PhoneCodec;
 import com.faqplatform.account.service.AccountTestFactory;
@@ -61,12 +62,17 @@ class ConsoleAuthControllerTest {
             "",
             14,
             "TRIAL",
-            true,
+            false,
             false);
 
     private MockMvc mockMvc;
     private SmsCodeService smsCodeService;
+    private UserAccountService userAccountService;
     private JdbcTemplate jdbc;
+
+    /** 默认按 mock 通道装配，验证码应回显给前端弹窗。 */
+    private final SmsProperties mockSms =
+            new SmsProperties(true, "", "", "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0");
 
     @BeforeEach
     void setUp() {
@@ -126,7 +132,7 @@ class ConsoleAuthControllerTest {
                 phoneCodec,
                 CLOCK);
         SessionService sessionService = AccountTestFactory.sessions(jdbc, properties, CLOCK);
-        UserAccountService userAccountService = AccountTestFactory.userAccounts(
+        userAccountService = AccountTestFactory.userAccounts(
                 jdbc,
                 new TenantAdminService(jdbc, null),
                 properties,
@@ -137,10 +143,15 @@ class ConsoleAuthControllerTest {
                 new TransactionTemplate(new DataSourceTransactionManager(dataSource)),
                 CLOCK);
 
-        mockMvc = MockMvcBuilders.standaloneSetup(new ConsoleAuthController(
+        mockMvc = buildMockMvc(userAccountService, mockSms);
+    }
+
+    private MockMvc buildMockMvc(UserAccountService accounts, SmsProperties smsProperties) {
+        return MockMvcBuilders.standaloneSetup(new ConsoleAuthController(
                         smsCodeService,
-                        userAccountService,
+                        accounts,
                         properties,
+                        smsProperties,
                         new com.faqplatform.account.service.LoginRateLimiter(1000),
                         new ClientIpResolver("")))
                 .setControllerAdvice(new GlobalExceptionHandler())
@@ -149,7 +160,7 @@ class ConsoleAuthControllerTest {
     }
 
     @Test
-    @DisplayName("发码：回显 devCode，scene 非法报参数错误")
+    @DisplayName("发码：mock 通道回显 devCode 供弹窗展示，scene 非法报参数错误")
     void sendCode() throws Exception {
         mockMvc.perform(post("/api/v1/console/auth/sms/send")
                         .contentType("application/json")
@@ -157,6 +168,7 @@ class ConsoleAuthControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("OK"))
                 .andExpect(jsonPath("$.data.ttlSeconds").value(300))
+                .andExpect(jsonPath("$.data.mock").value(true))
                 .andExpect(jsonPath("$.data.devCode").isNotEmpty());
 
         mockMvc.perform(post("/api/v1/console/auth/sms/send")
@@ -164,6 +176,21 @@ class ConsoleAuthControllerTest {
                         .content(json.writeValueAsString(Map.of("phone", "13800138000", "scene", "NOPE"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("PARAM400"));
+    }
+
+    @Test
+    @DisplayName("发码：真实通道且未开 log-sms-code 时不回显验证码")
+    void sendCodeHidesCodeOnRealChannel() throws Exception {
+        SmsProperties realSms = new SmsProperties(
+                false, "http://127.0.0.1:9/sms", "", "FAQ", "TPL-1", Duration.ofSeconds(3), false, "code", "0");
+        MockMvc realMvc = buildMockMvc(userAccountService, realSms);
+
+        realMvc.perform(post("/api/v1/console/auth/sms/send")
+                        .contentType("application/json")
+                        .content(json.writeValueAsString(Map.of("phone", "13800138010", "scene", "REGISTER"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mock").value(false))
+                .andExpect(jsonPath("$.data.devCode").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

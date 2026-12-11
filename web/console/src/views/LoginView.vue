@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
+import { onUnmounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { request } from '@/utils/request'
 import { useUserStore } from '@/stores/user'
+
+type SmsScene = 'LOGIN' | 'REGISTER' | 'RESET'
+
+interface SendSmsResult {
+  ttlSeconds: number
+  devCode?: string | null
+  mock?: boolean
+}
 
 const router = useRouter()
 const route = useRoute()
@@ -13,8 +21,17 @@ const loginMode = ref<'password' | 'sms'>('password')
 const loading = ref(false)
 const countdown = ref(0)
 const resetCountdown = ref(0)
-const devCode = ref('')
 const resetVisible = ref(false)
+
+const codeDialog = reactive({
+  visible: false,
+  code: '',
+  phone: '',
+  scene: '' as '' | SmsScene,
+  ttl: 0,
+  remain: 0
+})
+let codeTimer: number | undefined
 
 const login = reactive({ phone: '', password: '', smsCode: '' })
 const register = reactive({ phone: '', smsCode: '', password: '', tenantName: '' })
@@ -36,19 +53,69 @@ function tickReset() {
   }, 1000)
 }
 
+/**
+ * mock 通道发不出真短信，后端会把验证码回显在 devCode 里；
+ * 这里用弹窗展示，避免 toast 一闪而过导致测试时来不及抄。
+ */
+function showCode(result: SendSmsResult, phone: string, scene: SmsScene) {
+  if (!result.devCode) {
+    ElMessage.success('验证码已发送')
+    return
+  }
+  codeDialog.code = result.devCode
+  codeDialog.phone = phone
+  codeDialog.scene = scene
+  codeDialog.ttl = result.ttlSeconds || 300
+  codeDialog.remain = codeDialog.ttl
+  codeDialog.visible = true
+  if (codeTimer) clearInterval(codeTimer)
+  codeTimer = window.setInterval(() => {
+    codeDialog.remain -= 1
+    if (codeDialog.remain <= 0) {
+      clearInterval(codeTimer)
+      codeTimer = undefined
+    }
+  }, 1000)
+  ElMessage.success('验证码已生成（测试模式）')
+}
+
+function fillCode() {
+  if (codeDialog.scene === 'LOGIN') login.smsCode = codeDialog.code
+  else if (codeDialog.scene === 'REGISTER') register.smsCode = codeDialog.code
+  else if (codeDialog.scene === 'RESET') reset.smsCode = codeDialog.code
+  codeDialog.visible = false
+}
+
+async function copyCode() {
+  try {
+    await navigator.clipboard.writeText(codeDialog.code)
+    ElMessage.success('验证码已复制')
+  } catch {
+    ElMessage.info('复制失败，请手动选中验证码')
+  }
+}
+
+function mmss(seconds: number) {
+  const left = Math.max(0, seconds)
+  return `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
+}
+
+onUnmounted(() => {
+  if (codeTimer) clearInterval(codeTimer)
+})
+
 async function sendCode(scene: 'LOGIN' | 'REGISTER', phone: string) {
   if (countdown.value > 0) return
   if (!/^1[3-9]\d{9}$/.test(phone)) {
     ElMessage.warning('请先填写正确的手机号')
     return
   }
-  const result = await request<{ ttlSeconds: number; devCode?: string }>({
+  const result = await request<SendSmsResult>({
     url: '/auth/sms/send',
     method: 'post',
     data: { phone, scene }
   })
-  devCode.value = result.devCode || ''
-  ElMessage.success(devCode.value ? `验证码（开发环境）：${devCode.value}` : '验证码已发送')
+  showCode(result, phone, scene)
   tick()
 }
 
@@ -58,13 +125,12 @@ async function sendResetCode() {
     ElMessage.warning('请先填写正确的手机号')
     return
   }
-  const result = await request<{ ttlSeconds: number; devCode?: string }>({
+  const result = await request<SendSmsResult>({
     url: '/auth/sms/send',
     method: 'post',
     data: { phone: reset.phone, scene: 'RESET' }
   })
-  devCode.value = result.devCode || ''
-  ElMessage.success(devCode.value ? `验证码（开发环境）：${devCode.value}` : '验证码已发送')
+  showCode(result, reset.phone, 'RESET')
   tickReset()
 }
 
@@ -226,6 +292,26 @@ async function submitRegister() {
         <el-button type="primary" native-type="submit" :loading="loading" class="submit">重置并返回登录</el-button>
       </el-form>
     </el-dialog>
+
+    <el-dialog
+      v-model="codeDialog.visible"
+      title="测试验证码"
+      width="380px"
+      append-to-body
+      :close-on-click-modal="false"
+    >
+      <p class="code-tip">当前短信通道为 mock 模式，验证码不会发送到手机，仅在此处展示用于联调测试。</p>
+      <div class="code-value">{{ codeDialog.code }}</div>
+      <p class="code-meta">
+        {{ codeDialog.phone }}
+        <span v-if="codeDialog.remain > 0"> · {{ mmss(codeDialog.remain) }} 后失效</span>
+        <span v-else> · 已过期，请重新获取</span>
+      </p>
+      <template #footer>
+        <el-button @click="copyCode">复制验证码</el-button>
+        <el-button type="primary" :disabled="codeDialog.remain <= 0" @click="fillCode">填入表单</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -282,5 +368,29 @@ h1 {
 .login-hint {
   margin-top: 10px;
   text-align: right;
+}
+.code-tip {
+  margin: 0 0 14px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 10px;
+  text-align: center;
+  padding: 14px 0 14px 10px;
+  border-radius: 10px;
+  background: #f1f5fb;
+  color: #1e3a5f;
+  user-select: all;
+}
+.code-meta {
+  margin: 10px 0 0;
+  text-align: center;
+  color: #6b7280;
+  font-size: 12px;
 }
 </style>

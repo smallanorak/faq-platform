@@ -7,6 +7,7 @@
 
 ### Added
 
+- 门户登录注册：mock 短信通道（`faq.console.sms.mock-enabled=true`）下发码接口直接回显 `devCode` 并带 `mock=true`，前端以弹窗展示验证码，支持有效期倒计时、复制与一键填入表单；真实通道与生产 profile 不回显，避免把验证码暴露给调用方。
 - 文档：README 新增「支持与交流」章节，写清 Star、Issue 该带什么信息（版本、`traceId`、复现步骤）、需求判定口径、定制范围、PR 门槛与商用许可；`CONTRIBUTING.md` 与 [`docs/分支与发布流程.md`](docs/分支与发布流程.md) 对齐单主干模型（`feat/* → main`，钩子改用 `core.hooksPath`），`.github/dependabot.yml` 目标分支由 `develop` 改为 `main`。
 - 退款：平台侧 `POST /api/v1/platform/billing/orders/{outTradeNo}/refund` 与退款记录查询，支持充值退款回余额、账单退款回退已付；全额/部分退款，`payment_order.refund_cent` 与 `payment_refund` 留痕，订阅订单暂不支持自动退款。
 - 渠道对账：`POST /api/v1/platform/billing/reconcile/channel`、差异列表与人工处理接口；逐笔查渠道，差异落 `payment_reconcile_diff`，不自动补账。
