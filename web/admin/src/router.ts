@@ -9,7 +9,8 @@ declare module 'vue-router' {
 }
 
 const router = createRouter({
-  history: createWebHistory('/admin/'),
+  // 跟随构建基址：/admin/ 或部署时传入的 /faq/admin/，避免登录后路径漂移出前缀
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
     { path: '/login', name: 'login', component: () => import('@/views/LoginView.vue'), meta: { title: '登录' } },
     {
