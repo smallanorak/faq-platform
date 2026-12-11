@@ -10,39 +10,39 @@
       </div>
 
       <el-alert type="info" :closable="false" show-icon class="login-tip">
-        <template #title>两类令牌对应两类权限</template>
-        租户管理令牌用于 FAQ、话术、统计、WebHook；平台治理令牌用于租户、套餐、接入凭据、管理令牌与全量用量。
+        <template #title>使用管理账号登录</template>
+        登录后自动获得租户管理权限，可维护 FAQ、话术、敏感词、统计与 WebHook。
       </el-alert>
 
       <el-form :model="form" label-position="top" @submit.prevent="submit">
-        <el-form-item label="租户管理令牌">
+        <el-form-item label="账号">
           <el-input
-            v-model="form.adminToken"
-            placeholder="local-admin-token"
-            autocomplete="off"
+            v-model="form.username"
+            placeholder="admin"
+            autocomplete="username"
             clearable
-            show-password
+            @keyup.enter="submit"
           />
-          <div class="field-tip">请求头 X-Admin-Token，只能操作当前租户数据。</div>
         </el-form-item>
-        <el-form-item label="平台治理令牌">
+        <el-form-item label="密码">
           <el-input
-            v-model="form.platformToken"
-            placeholder="local-platform-token"
-            autocomplete="off"
-            clearable
+            v-model="form.password"
+            type="password"
+            placeholder="请输入密码"
+            autocomplete="current-password"
             show-password
+            @keyup.enter="submit"
           />
-          <div class="field-tip">请求头 X-Platform-Token，可跨租户治理，请只在受信设备使用。</div>
         </el-form-item>
 
         <el-button type="primary" size="large" class="login-submit" :loading="submitting" @click="submit">
-          进入管理台
+          登录
         </el-button>
       </el-form>
 
       <div class="login-foot">
-        至少填写一个令牌。令牌仅保存在当前浏览器会话，关闭标签页即清除。
+        账号密码由运维在服务器环境变量里配置（FAQ_ADMIN_LOGIN_USERNAME / FAQ_ADMIN_LOGIN_PASSWORD）。
+        登录状态只保留在当前浏览器会话，关闭标签页即退出。
       </div>
     </div>
   </div>
@@ -53,20 +53,40 @@ import { reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { auth } from '@/stores/auth'
+import { request, notifyError } from '@/api/http'
+
+interface LoginResult {
+  token: string
+  username: string
+  tenantId: number
+  role: string
+  platformToken?: string | null
+}
 
 const router = useRouter()
 const submitting = ref(false)
-const form = reactive({ adminToken: '', platformToken: '' })
+const form = reactive({ username: 'admin', password: '' })
 
-function submit() {
-  if (!form.adminToken.trim() && !form.platformToken.trim()) {
-    ElMessage.warning('至少填写一个令牌')
+async function submit() {
+  if (submitting.value) return
+  if (!form.username.trim() || !form.password.trim()) {
+    ElMessage.warning('请填写账号和密码')
     return
   }
   submitting.value = true
-  auth.signIn(form.adminToken, form.platformToken)
-  submitting.value = false
-  ElMessage.success(auth.hasAdmin ? '已进入租户管理视角' : '已进入平台治理视角')
-  router.replace(auth.hasAdmin ? '/faq' : '/apps')
+  try {
+    const data = await request<LoginResult>({
+      url: '/api/v1/admin/auth/login',
+      method: 'post',
+      body: { username: form.username.trim(), password: form.password }
+    })
+    auth.signIn(data.token, data.platformToken || '')
+    ElMessage.success(`欢迎，${data.username}`)
+    router.replace('/faq')
+  } catch (error) {
+    notifyError(error, '登录失败：')
+  } finally {
+    submitting.value = false
+  }
 }
 </script>

@@ -10,6 +10,7 @@ import com.faqplatform.tenant.service.TenantAdminService;
 import com.faqplatform.tenant.service.TenantModeGate;
 import com.faqplatform.tenant.service.TenantModelConfigService;
 import com.faqplatform.tenant.web.AdminAuthFilter;
+import com.faqplatform.tenant.web.AdminLoginProperties;
 import com.faqplatform.tenant.web.AdminProperties;
 import com.faqplatform.tenant.web.AdminTokenStore;
 import com.faqplatform.tenant.web.PlatformAuthFilter;
@@ -37,7 +38,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 租户模块自动装配：上下文过滤器、管理端/平台端鉴权过滤器、隔离策略与租户注册表。
  */
 @AutoConfiguration(after = DataSourceAutoConfiguration.class)
-@EnableConfigurationProperties({TenantProperties.class, AdminProperties.class, PlatformProperties.class})
+@EnableConfigurationProperties({
+    TenantProperties.class,
+    AdminProperties.class,
+    AdminLoginProperties.class,
+    PlatformProperties.class
+})
 public class TenantAutoConfiguration {
 
     @Bean

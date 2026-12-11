@@ -64,6 +64,16 @@ faq:
   # 管理台页面开关：false 时 /admin/* 与 /admin.html 返回 404（构建产物仍在 jar 里，只是不对外）
   admin-ui:
     enabled: ${FAQ_ADMIN_UI_ENABLED:true}
+  # 管理台账号密码登录：校验通过后签发一枚绑定租户的管理端令牌，前端不再要求手填令牌。
+  # 密码走环境变量注入；配置为空时该入口自动关闭（不会出现空密码可登录）。
+  admin-login:
+    enabled: ${FAQ_ADMIN_LOGIN_ENABLED:true}
+    username: ${FAQ_ADMIN_LOGIN_USERNAME:admin}
+    password: ${FAQ_ADMIN_LOGIN_PASSWORD:}
+    tenant-id: ${FAQ_ADMIN_LOGIN_TENANT_ID:1}
+    role: ${FAQ_ADMIN_LOGIN_ROLE:TENANT_ADMIN}
+    # 可选：一并下发的平台治理令牌，登录后前端自动带上；留空表示该账号只管租户侧
+    platform-token: ${FAQ_ADMIN_LOGIN_PLATFORM_TOKEN:}
   pipeline:
     # 以下五项是召回效果的主要旋钮，私有化现场必须能不改包调整
     default-top-k: ${FAQ_PIPELINE_TOP_K:5}
