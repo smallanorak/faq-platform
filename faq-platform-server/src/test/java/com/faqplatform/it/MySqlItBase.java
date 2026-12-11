@@ -1,5 +1,6 @@
 package com.faqplatform.it;
 
+import com.faqplatform.openapi.support.AppCredentialStore;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +51,10 @@ public abstract class MySqlItBase {
     @Autowired
     protected JdbcTemplate jdbc;
 
+    /** 凭据与 IP 策略在内存 store 里有缓存，跨用例改了库必须让缓存失效，否则读到上一类的状态。 */
+    @Autowired(required = false)
+    protected AppCredentialStore appCredentialStore;
+
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", ItDatabase::url);
@@ -74,10 +79,14 @@ public abstract class MySqlItBase {
                 "INSERT INTO tenant_app (tenant_id, app_id, app_secret, name, status, deleted) "
                         + "VALUES (?, ?, ?, 'IT App', 'ENABLED', 0) "
                         + "ON DUPLICATE KEY UPDATE tenant_id = VALUES(tenant_id), app_secret = VALUES(app_secret), "
-                        + "app_secret_cipher = NULL, status = 'ENABLED', deleted = 0",
+                        + "app_secret_cipher = NULL, status = 'ENABLED', deleted = 0, ip_policy_mode = 'OFF'",
                 TENANT_A,
                 APP_ID,
                 APP_SECRET);
+        jdbc.update("DELETE FROM tenant_app_ip_rule WHERE tenant_id = ?", TENANT_A);
+        if (appCredentialStore != null) {
+            appCredentialStore.invalidate(APP_ID);
+        }
     }
 
     @AfterEach
