@@ -175,8 +175,7 @@ class SensitiveWordAdminServiceTest {
     @Test
     @DisplayName("管理台写入：无门户用户号时用令牌显示名写审计，白名单动作可落库")
     void adminWritesWithOperatorName() {
-        SensitiveWordAdminService.WordView created =
-                service.create(1L, "内部报价", "AD", "ALLOW", null, "admin:admin");
+        SensitiveWordAdminService.WordView created = service.create(1L, "内部报价", "AD", "ALLOW", null, "admin:admin");
         assertThat(created.action()).isEqualTo("ALLOW");
 
         SensitiveWordAdminService.Page mine = service.list(1L, null, null, 1, 20);
