@@ -161,7 +161,10 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      # 产物随 jar 发布在 /faq/ 反代之后，构建基址必须与提交内容、线上路径保持一致
       - name: Build
+        env:
+          ADMIN_BASE: /faq/admin/
         run: npm run build:only
 
       # 管理台构建产物随 jar 发布，提交内容必须与源码构建结果一致
