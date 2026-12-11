@@ -11,6 +11,8 @@ import type {
   Phrase,
   PhraseImportReport,
   PhraseTemplate,
+  SensitiveWordPage,
+  SensitiveWordSummary,
   SimilarHit,
   SynonymGap,
   TagCount,
@@ -130,5 +132,9 @@ export const tenantApi = {
   llmUsage: () => request<LlmUsage>({ url: '/api/v1/tenant/llm-usage' }),
 
   platformAudit: (params: Record<string, unknown>) =>
-    request<{ total: number; records: Record<string, unknown>[] }>({ url: '/api/v1/platform/audit', params })
+    request<{ total: number; records: Record<string, unknown>[] }>({ url: '/api/v1/platform/audit', params }),
+
+  sensitiveWords: (params: { scope: string; category?: string; keyword?: string; page: number; size: number }) =>
+    request<SensitiveWordPage>({ url: '/api/v1/tenant/sensitive-words', params }),
+  sensitiveWordSummary: () => request<SensitiveWordSummary>({ url: '/api/v1/tenant/sensitive-words/summary' })
 }

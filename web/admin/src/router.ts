@@ -23,6 +23,7 @@ const router = createRouter({
         { path: 'stats', name: 'stats', component: () => import('@/views/StatView.vue'), meta: { scope: 'admin', title: '统计' } },
         { path: 'todo', name: 'todo', component: () => import('@/views/TodoView.vue'), meta: { scope: 'admin', title: '未命中待办' } },
         { path: 'synonyms', name: 'synonyms', component: () => import('@/views/SynonymView.vue'), meta: { scope: 'admin', title: '同义问法' } },
+        { path: 'sensitive', name: 'sensitive', component: () => import('@/views/SensitiveView.vue'), meta: { scope: 'admin', title: '敏感词库' } },
         { path: 'llm', name: 'llm', component: () => import('@/views/LlmView.vue'), meta: { scope: 'admin', title: '生成设置' } },
         { path: 'webhooks', name: 'webhooks', component: () => import('@/views/WebhookView.vue'), meta: { scope: 'admin', title: 'WebHook' } },
         { path: 'audit', name: 'audit', component: () => import('@/views/AuditView.vue'), meta: { scope: 'any', title: '审计' } },

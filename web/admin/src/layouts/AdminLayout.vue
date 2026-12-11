@@ -69,7 +69,8 @@ const groups = [
       { path: '/faq', label: 'FAQ 管理' },
       { path: '/phrases', label: '常用语' },
       { path: '/todo', label: '未命中待办' },
-      { path: '/synonyms', label: '同义问法' }
+      { path: '/synonyms', label: '同义问法' },
+      { path: '/sensitive', label: '敏感词库' }
     ]
   },
   {
