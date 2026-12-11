@@ -292,12 +292,19 @@ http://localhost:8080/admin/
 
 > 不打算对外提供这个页面时，设 `FAQ_ADMIN_UI_ENABLED=false` 重启即可，`/admin/*` 直接 404，接口与 Swagger 不受影响。
 
-登录时填两个令牌（可只填一个，各自的菜单才会出现；只存在本标签页 sessionStorage，关标签页即清）：
+管理台用**账号密码登录**：页面只要账号和密码，登录成功后服务端签发一枚绑定租户的管理端令牌，只存在本标签页 sessionStorage，使用者全程不接触令牌原文。
 
-| 令牌 | 头 | 本地默认 | 解锁的功能 |
+| 配置项 | 环境变量 | 默认 | 说明 |
 |---|---|---|---|
-| 租户管理 | `X-Admin-Token` | `local-admin-token` | FAQ 管理、统计、未命中待办、同义问法、生成设置 |
-| 平台治理 | `X-Platform-Token` | `local-platform-token` | 接入凭据、管理令牌、租户管理、租户用量 |
+| 账号 | `FAQ_ADMIN_LOGIN_USERNAME` | `admin` | 登录用户名 |
+| 密码 | `FAQ_ADMIN_LOGIN_PASSWORD` | 空 | **留空即关闭该入口**，不会出现空密码可登录 |
+| 绑定租户 | `FAQ_ADMIN_LOGIN_TENANT_ID` | `1` | 登录后签发令牌绑定的租户 |
+| 角色 | `FAQ_ADMIN_LOGIN_ROLE` | `TENANT_ADMIN` | 另有 `READONLY` |
+| 平台治理令牌 | `FAQ_ADMIN_LOGIN_PLATFORM_TOKEN` | 空 | 可选，填了才解锁平台治理菜单 |
+
+接口：`POST /api/v1/admin/auth/login`（`{username,password}` → `token`）、`POST /api/v1/admin/auth/logout`、`GET /api/v1/admin/auth/me`。同一账号只保留一个有效会话，重新登录会让旧会话失效；签发的令牌与手工创建的令牌同表同机制，轮换、审计、多实例缓存失效都复用原有实现。
+
+平台治理菜单（接入凭据、管理令牌、租户管理、租户用量）仍只认 `X-Platform-Token`：想让这个账号看到，把现成的平台令牌填进 `FAQ_ADMIN_LOGIN_PLATFORM_TOKEN`，登录时会一并下发，页面上依然不用手填。
 
 页面能力：
 
@@ -313,8 +320,8 @@ http://localhost:8080/admin/
 
 - **关键词走子串匹配**：`keyword` 同时匹配问题与答案，用 `LIKE '%x%'`，用不上索引，适合单租户千级 FAQ；上万级要换全文索引或搜索引擎插件。用户输入里的 `%`、`_` 按字面处理（转义符用 `!`，避免反斜杠在 MySQL 与 H2 语义不一致）。
 - **导入支持选文件或粘贴**：弹窗里可以直接选 `.csv`（前端读成文本后走同一个 `text/plain` 接口，不额外引入上传接口），也可以粘贴；导出的文件可以直接贴回去。模板与解析器同源，从「下载模板」起手不会格式对不上。
-- **无权限细分**：两个令牌都填就能看到两个菜单，没做角色互斥。真要分权得先有账号体系。
-- **页面本身不鉴权**：`/admin/` 是公开静态前端，谁都能打开，但没有令牌调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
+- **只有一个账号**：登录配置里就是一组账号密码，没做多用户与角色互斥；要只读视角就另建一枚 `READONLY` 管理令牌，或把 `FAQ_ADMIN_LOGIN_ROLE` 设成 `READONLY`。
+- **页面本身不鉴权**：`/faq/admin/` 是公开静态前端，谁都能打开登录页，但没有账号密码换不到令牌，也就调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
 
 三张实拍（1440 宽，默认演示数据）：
 
@@ -1120,6 +1127,13 @@ faq:
   # 版本号：默认留空 → 读构建期生成的 META-INF/build-info.properties，回显 version@构建时间；
   # 留空还读不到才回 dev。容器打灰度标签时用 FAQ_BUILD_VERSION 覆盖
   build-version: ${FAQ_BUILD_VERSION:}
+  admin-login:                   # 管理台账号密码登录，密码留空即关闭该入口
+    enabled: ${FAQ_ADMIN_LOGIN_ENABLED:true}
+    username: ${FAQ_ADMIN_LOGIN_USERNAME:admin}
+    password: ${FAQ_ADMIN_LOGIN_PASSWORD:}
+    tenant-id: ${FAQ_ADMIN_LOGIN_TENANT_ID:1}
+    role: ${FAQ_ADMIN_LOGIN_ROLE:TENANT_ADMIN}
+    platform-token: ${FAQ_ADMIN_LOGIN_PLATFORM_TOKEN:}   # 可选：一并下发平台治理令牌
   admin:                         # 管理端鉴权：令牌绑定租户
     enabled: true
     token-header: X-Admin-Token

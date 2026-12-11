@@ -7,6 +7,8 @@
 
 ### Added
 
+- 管理台账号密码登录：新增 `POST /api/v1/admin/auth/login|logout` 与 `GET /api/v1/admin/auth/me`，校验通过后签发一枚绑定租户的管理端令牌（`admin_token` 表，复用既有轮换、审计与多实例缓存失效机制），页面不再要求手填令牌；同一账号只保留一个会话，重新登录让旧会话失效。配置项 `faq.admin-login.*`（`FAQ_ADMIN_LOGIN_USERNAME/PASSWORD/TENANT_ID/ROLE/PLATFORM_TOKEN`），密码为空时入口自动关闭。可选 `PLATFORM_TOKEN` 用于一并下发平台治理令牌，登录后平台菜单也不用手填。
+- 部署：nginx 旧入口 `/admin/` 改为 301 到 `/faq/admin/`。此前它反代后端并套 `expires 7d`，升级后浏览器还在用旧的 `index.html`，引用的资源已随构建改名而 404，表现为打开空白；`/faq/` 下补 `Cache-Control: no-cache`，HTML 每次回源验证。
 - 门户登录注册：mock 短信通道（`faq.console.sms.mock-enabled=true`）下发码接口直接回显 `devCode` 并带 `mock=true`，前端以弹窗展示验证码，支持有效期倒计时、复制与一键填入表单；真实通道与生产 profile 不回显，避免把验证码暴露给调用方。
 - 文档：README 新增「支持与交流」章节，写清 Star、Issue 该带什么信息（版本、`traceId`、复现步骤）、需求判定口径、定制范围、PR 门槛与商用许可；`CONTRIBUTING.md` 与 [`docs/分支与发布流程.md`](docs/分支与发布流程.md) 对齐单主干模型（`feat/* → main`，钩子改用 `core.hooksPath`），`.github/dependabot.yml` 目标分支由 `develop` 改为 `main`。
 - 退款：平台侧 `POST /api/v1/platform/billing/orders/{outTradeNo}/refund` 与退款记录查询，支持充值退款回余额、账单退款回退已付；全额/部分退款，`payment_order.refund_cent` 与 `payment_refund` 留痕，订阅订单暂不支持自动退款。
