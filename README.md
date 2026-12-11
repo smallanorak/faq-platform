@@ -388,7 +388,7 @@ http://localhost:8080/admin/
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/console/auth/sms/send` | 发验证码，body `{"phone":"13800000000","scene":"REGISTER"}`；`scene` 取 `REGISTER`/`LOGIN`/`RESET`/`BIND`。mock 模式响应带 `devCode`，同号 60 秒冷却（`USR1005`），同 IP 每小时有上限 |
+| POST | `/api/v1/console/auth/sms/send` | 发验证码，body `{"phone":"13800000000","scene":"REGISTER"}`；`scene` 取 `REGISTER`/`LOGIN`/`RESET`/`BIND`。mock 模式响应带 `mock=true` 与 `devCode`，门户用弹窗展示验证码（可复制、可填入表单）便于无网关自测；同号 60 秒冷却（`USR1005`），同 IP 每小时有上限 |
 | POST | `/api/v1/console/auth/register` | 注册并开通，body `{"phone","smsCode","password?","tenantName?"}`；成功即建 TRIAL 租户并写会话 Cookie |
 | POST | `/api/v1/console/auth/login` | 登录，body `{"phone","password"}` 或 `{"phone","smsCode"}` 二选一 |
 | POST | `/api/v1/console/auth/reset-password` | 忘记口令：`RESET` 验证码校验后设新口令，同时解除失败锁定、吊销全部会话 |

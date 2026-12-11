@@ -1,6 +1,7 @@
 package com.faqplatform.account.web;
 
 import com.faqplatform.account.config.ConsoleProperties;
+import com.faqplatform.account.config.SmsProperties;
 import com.faqplatform.account.crypto.PhoneCodec;
 import com.faqplatform.account.service.LoginRateLimitStore;
 import com.faqplatform.account.service.SmsCodeService;
@@ -48,6 +49,7 @@ public class ConsoleAuthController {
     private final SmsCodeService smsCodeService;
     private final UserAccountService userAccountService;
     private final ConsoleProperties properties;
+    private final SmsProperties smsProperties;
     private final LoginRateLimitStore loginRateLimiter;
     private final ClientIpResolver clientIpResolver;
 
@@ -55,16 +57,18 @@ public class ConsoleAuthController {
             SmsCodeService smsCodeService,
             UserAccountService userAccountService,
             ConsoleProperties properties,
+            SmsProperties smsProperties,
             LoginRateLimitStore loginRateLimiter,
             ClientIpResolver clientIpResolver) {
         this.smsCodeService = smsCodeService;
         this.userAccountService = userAccountService;
         this.properties = properties;
+        this.smsProperties = smsProperties;
         this.loginRateLimiter = loginRateLimiter;
         this.clientIpResolver = clientIpResolver;
     }
 
-    @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；开发环境可回显 devCode")
+    @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；mock 通道或开启 log-sms-code 时回显 devCode")
     @PostMapping("/sms/send")
     public ApiResponse<SendSmsResult> send(@Valid @RequestBody SendSmsRequest request, HttpServletRequest http) {
         String scene = request.scene().trim().toUpperCase();
@@ -73,8 +77,10 @@ public class ConsoleAuthController {
                     com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
         }
         String code = smsCodeService.send(request.phone(), scene, clientIpResolver.resolve(http));
-        return ApiResponse.ok(
-                new SendSmsResult((int) properties.smsTtl().toSeconds(), properties.logSmsCode() ? code : null));
+        // mock 通道发不出真短信，不回显用户永远拿不到码；生产 profile 下 mock 已被装配层拒绝，不会走到这里
+        boolean mock = smsProperties.mockEnabled();
+        String devCode = (mock || properties.logSmsCode()) ? code : null;
+        return ApiResponse.ok(new SendSmsResult((int) properties.smsTtl().toSeconds(), devCode, mock));
     }
 
     @Operation(summary = "注册并开通试用租户", description = "短信验证码必填；password 可空，空表示纯验证码账号")
@@ -186,9 +192,10 @@ public class ConsoleAuthController {
 
     /**
      * @param ttlSeconds 验证码有效期（秒）
-     * @param devCode    仅当 faq.console.log-sms-code=true 时返回，生产为 null
+     * @param devCode    回显的验证码；mock 通道或 faq.console.log-sms-code=true 时有值，生产为 null
+     * @param mock       是否走了 mock 短信通道；前端据此提示「测试模式」
      */
-    public record SendSmsResult(int ttlSeconds, String devCode) {}
+    public record SendSmsResult(int ttlSeconds, String devCode, boolean mock) {}
 
     /**
      * @param phone      手机号

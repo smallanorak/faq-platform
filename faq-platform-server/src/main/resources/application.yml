@@ -214,11 +214,11 @@ faq:
     trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
     # 与 faq.billing.trial-plan 共用同一个环境变量，避免注册开试用与到期降档扫的套餐不一致
     trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
-    # 发码接口是否回显 devCode（仅联调用）；与 sms.log-code 相互独立
+    # 发码接口是否回显 devCode（仅联调用）；mock 通道默认就会回显，见 sms.mock-enabled
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
-    # 短信通道：mock 只打日志不外发；接真实网关时把 mock-enabled 设 false 并配 url
+    # 短信通道：mock 只打日志不外发，验证码随响应回显给门户弹窗；接真实网关时把 mock-enabled 设 false 并配 url
     sms:
       mock-enabled: ${FAQ_CONSOLE_SMS_MOCK_ENABLED:true}
       url: ${FAQ_CONSOLE_SMS_URL:}
