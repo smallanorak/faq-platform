@@ -219,7 +219,7 @@ async function submitRegister() {
         <p>不用自己开发问答系统。</p>
         <ul class="hero-points">
           <li>FAQ、文档、话术统一维护，命中即答</li>
-          <li>未命中交给模型，敏感词与话术双层过滤</li>
+          <li>没命中交给模型，回答前过敏感词和话术两道检查</li>
           <li>标准接口接入，注册即开通 14 天试用</li>
         </ul>
       </div>
@@ -236,7 +236,7 @@ async function submitRegister() {
           <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
           <div>
             <h1>FAQ Platform</h1>
-            <p>注册即开通 · 接入即用</p>
+            <p>注册即开通 · 14 天免费试用</p>
           </div>
         </div>
 

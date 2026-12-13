@@ -162,7 +162,7 @@ onBeforeUnmount(() => {
 <template>
   <div>
     <h2 class="page-title">概览</h2>
-    <p class="page-sub">今日实时指标与本月计费口径；生成次数只统计真正走了模型的请求。</p>
+    <p class="page-sub">今日实时指标与本月计费；生成次数只统计实际调用模型的请求。</p>
 
     <div v-if="failed" class="load-error">
       <span class="grow">部分数据没取回来，下面显示的可能是旧值或空值。</span>
