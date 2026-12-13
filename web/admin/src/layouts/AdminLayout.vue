@@ -2,7 +2,7 @@
   <div class="admin-shell">
     <aside class="sidebar" :class="{ collapsed }">
       <div class="sidebar-brand">
-        <div class="brand-mark small">F</div>
+        <div class="brand-mark small"><img src="/logo.svg" alt="FAQ Platform" /></div>
         <div v-show="!collapsed" class="brand-text">
           <strong>FAQ Platform</strong>
           <span>管理台</span>
