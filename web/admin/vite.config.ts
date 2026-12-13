@@ -19,6 +19,16 @@ export default defineConfig({
   build: {
     outDir: '../../faq-platform-server/src/main/resources/static/admin',
     emptyOutDir: true,
-    chunkSizeWarningLimit: 1200
+    chunkSizeWarningLimit: 1200,
+    rollupOptions: {
+      output: {
+        // 依赖单独成块：改业务代码不会让浏览器重下 Element 与 echarts
+        manualChunks: {
+          'vendor-vue': ['vue', 'vue-router'],
+          'vendor-element': ['element-plus'],
+          'vendor-echarts': ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers']
+        }
+      }
+    }
   }
 })

@@ -160,7 +160,7 @@ const groups: NavGroup[] = [
     title: '内容运营',
     scope: 'admin',
     items: [
-      { path: '/faq', label: 'FAQ 管理', rail: '知识' },
+      { path: '/faq', label: 'FAQ 管理', rail: 'FAQ' },
       { path: '/phrases', label: '常用语', rail: '话术' },
       { path: '/todo', label: '未命中待办', rail: '待办' },
       { path: '/synonyms', label: '同义问法', rail: '同义' },

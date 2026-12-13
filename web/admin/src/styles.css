@@ -567,6 +567,13 @@ h4 {
   border-radius: var(--faq-radius-lg);
   padding: var(--faq-space-5);
   box-shadow: var(--faq-shadow-1);
+  /* 卡片经常是 flex/grid 子项，默认 min-width:auto 会被表格的最小内容宽度撑破容器 */
+  min-width: 0;
+}
+
+/* 页面直接子项同理：统计页的两栏与单卡片在 390 宽下都曾把 body 撑宽 28~4px */
+.page > * {
+  min-width: 0;
 }
 
 .toolbar {
@@ -718,6 +725,20 @@ h4 {
   min-height: 128px;
 }
 
+/* 弹窗与抽屉的宽度来自组件的 inline style / CSS 变量，窄屏只能用 max-width 兜住，
+   否则 720/860 的编辑弹窗在 390 手机上会整块溢出到视口外 */
+.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+
+.el-drawer {
+  max-width: 100vw;
+}
+
+.el-message-box {
+  max-width: calc(100vw - 32px);
+}
+
 /* 表单栅格 */
 .form-grid {
   display: grid;
@@ -847,6 +868,21 @@ h4 {
     padding: var(--faq-space-3);
   }
 
+  /* 手机端弹窗：贴顶一点、内容区自己滚，按钮留在视口内 */
+  .el-dialog {
+    --el-dialog-margin-top: 6vh;
+    margin-bottom: var(--faq-space-4);
+  }
+
+  .el-dialog__body {
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+  }
+
+  .chart {
+    height: 240px;
+  }
+
   .topbar-title .crumb,
   .topbar-title .sep {
     display: none;
@@ -890,13 +926,22 @@ h4 {
     display: none;
   }
 
-  /* 页码按钮缩到 24px 且不再内部换行，‹ 1 2 3 … › 挤在一行 */
+  /* 总数单独占一行，页码与翻页整齐排在第二行 */
+  .pager .el-pagination__total {
+    flex: 1 0 100%;
+    margin-right: 0;
+    text-align: center;
+  }
+
+  /* 页码按钮缩到 24px：一屏能放下 ‹ 1 2 3 … ›。
+     允许整行换行（ul.el-pager 自身是独立单元，不会把 1 2 3 拆开），
+     否则「共 261 条」加上 7 个页码在 390 宽会顶出 30px */
   .pager .el-pagination {
     --el-pagination-button-width: 24px;
     --el-pagination-button-height: 26px;
     --el-pagination-item-gap: 4px;
     font-size: var(--faq-font-sm);
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
   }
 }
 
