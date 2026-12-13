@@ -324,7 +324,7 @@ onMounted(async () => {
       </div>
       <el-empty v-else description="未加载平台词库，请联系平台运营导入模板" :image-size="60" />
       <p class="muted hint">
-        平台词只展示类别与条数，不列具体词条；涉政类由部署方按合规要求自行导入。本租户当前自定义词 {{ ownTotal }} 条。
+        平台词库对所有租户始终生效，可点「查看词条」只读浏览；需要豁免时，加一条同名词并选「白名单放行」。本租户当前自定义词 {{ ownTotal }} 条。
       </p>
     </el-card>
 
