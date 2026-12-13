@@ -43,6 +43,7 @@
       </div>
 
       <el-table
+        v-if="!isMobile"
         ref="tableRef"
         v-loading="loading"
         :data="rows"
@@ -62,6 +63,22 @@
         <el-table-column prop="operator" label="操作人" width="200" />
         <el-table-column prop="detail" label="详情" min-width="260" show-overflow-tooltip />
       </el-table>
+
+      <!-- 手机端：表格只露出时间和租户，动作与目标要横滑才看得见，改卡片把动作提到第一行 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有符合条件的审计记录</div>
+        <article v-for="(row, i) in rows" :key="`${row.createdAt}-${i}`" class="mobile-card">
+          <div class="mobile-card-top">
+            <span class="mono">{{ row.action }}</span>
+            <span class="muted">{{ formatTime(row.createdAt) }}</span>
+          </div>
+          <div v-if="row.target" class="mobile-card-title">{{ row.target }}</div>
+          <div class="mobile-card-meta muted">
+            租户 {{ row.tenantId ?? '平台级' }}<template v-if="row.operator"> · {{ row.operator }}</template>
+          </div>
+          <div v-if="row.detail" class="mobile-card-meta muted">{{ row.detail }}</div>
+        </article>
+      </div>
 
       <div class="pager">
         <span class="muted">共 {{ total }} 条</span>
@@ -85,6 +102,9 @@ import type { AuditRow } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { auth } from '@/stores/auth'
 import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const tableRef = ref()
 const { tableMax } = useTableFill(() => tableRef.value)
