@@ -155,18 +155,21 @@ h4 {
 }
 
 .login-points li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--faq-space-3);
+  display: block;
   font-size: var(--faq-font-base);
   color: var(--faq-hero-text);
 }
 
 .login-points strong {
-  flex: 0 0 auto;
-  min-width: 76px;
+  display: block;
+  margin-bottom: 2px;
   color: var(--faq-hero-title);
   font-weight: 600;
+}
+
+.login-points span {
+  display: block;
+  line-height: var(--faq-lh-relaxed);
 }
 
 .login-brand-foot {
