@@ -216,11 +216,11 @@ async function submitRegister() {
       </div>
       <div class="hero-body">
         <h2>一次接入，即可实现<br />FAQ + 智能客服</h2>
-        <p>不用自己开发问答系统。</p>
+        <p>上传文档、维护 FAQ、接入业务系统，一个门户管完客服知识与对话质量。</p>
         <ul class="hero-points">
-          <li>FAQ、文档、话术统一维护，命中即答</li>
-          <li>没命中交给模型，回答前过敏感词和话术两道检查</li>
-          <li>标准接口接入，注册即开通 14 天试用</li>
+          <li>文档导入自动切分，命中即答</li>
+          <li>敏感词、话术统一管控，风险可控</li>
+          <li>按量计费，注册即开通 14 天试用</li>
         </ul>
       </div>
       <div class="hero-foot">
