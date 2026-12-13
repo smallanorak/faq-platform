@@ -43,10 +43,12 @@
       </div>
 
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="没有符合条件的审计记录"
       >
         <el-table-column label="时间" width="180">
@@ -82,6 +84,10 @@ import { tenantApi } from '@/api/tenant'
 import type { AuditRow } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { auth } from '@/stores/auth'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const actions = [
   'FAQ_CREATE',

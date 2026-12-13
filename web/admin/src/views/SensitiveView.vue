@@ -53,10 +53,12 @@
       </div>
 
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="没有查到词条"
       >
         <el-table-column label="词条" min-width="260" show-overflow-tooltip>
@@ -162,6 +164,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { SensitiveWord, SensitiveWordSummary } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },

@@ -13,10 +13,12 @@
 
     <div class="card">
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="还没有接入应用，点右上角签发"
       >
         <el-table-column prop="appId" label="appId" width="210" class-name="mono" />
@@ -175,6 +177,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { platformApi } from '@/api/platform'
 import type { AppCredential, IpMode } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<AppCredential[]>([])
 const loading = ref(false)

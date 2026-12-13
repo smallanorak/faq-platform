@@ -677,7 +677,8 @@ h4 {
 }
 
 /* ============ 响应式：三档 ============ */
-@media (max-width: 1280px) {
+/* 4 张 KPI 卡每张 180 起，内容区收窄到 1100 以下才需要换两行 */
+@media (max-width: 1100px) {
   .kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

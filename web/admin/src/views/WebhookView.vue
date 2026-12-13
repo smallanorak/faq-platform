@@ -13,10 +13,12 @@
 
     <div class="card">
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="还没有订阅，点右上角新建"
       >
         <el-table-column prop="id" label="ID" width="76" />
@@ -130,6 +132,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Delivery, Webhook } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const events = [
   'faq.created',

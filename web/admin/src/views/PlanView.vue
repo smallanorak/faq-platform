@@ -13,10 +13,12 @@
 
     <div class="card">
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="还没有套餐，点右上角新建"
       >
         <el-table-column prop="code" label="编码" width="90" class-name="mono" />
@@ -153,6 +155,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { platformApi } from '@/api/platform'
 import type { Plan } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<Plan[]>([])
 const loading = ref(false)

@@ -13,10 +13,12 @@
 
     <div class="card">
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="还没有令牌，点右上角签发"
       >
         <el-table-column prop="id" label="ID" width="76" />
@@ -97,6 +99,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { platformApi } from '@/api/platform'
 import type { AdminToken } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<AdminToken[]>([])
 const loading = ref(false)

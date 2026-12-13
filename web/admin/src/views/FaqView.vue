@@ -53,7 +53,7 @@
         :data="rows"
         row-key="id"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+        :max-height="tableMax"
         empty-text="没有符合条件的 FAQ"
         @selection-change="onSelectionChange"
       >
@@ -251,6 +251,8 @@ import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Category, FaqItem, FaqVersion, ImportReport, TagCount } from '@/api/types'
 import { errorMessage, notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const route = useRoute()
 

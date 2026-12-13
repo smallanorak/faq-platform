@@ -15,10 +15,12 @@
 
     <div class="card">
       <el-table
+        ref="tableRef"
         v-loading="loading"
         :data="rows"
         stripe
-        max-height="max(320px, calc(100vh - 320px))"
+
+        :max-height="tableMax"
         empty-text="还没有话术，点右上角新建"
       >
         <el-table-column prop="id" label="ID" width="80" />
@@ -151,6 +153,10 @@ import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Phrase, PhraseImportReport, PhraseTemplate } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const scenes = [
   { value: 'GREETING', text: '开场白' },
