@@ -210,7 +210,7 @@ async function submitRegister() {
   <div class="auth-page">
     <div class="auth-card">
       <div class="auth-brand">
-        <div class="logo">FAQ</div>
+        <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
         <div>
           <h1>FAQ Platform</h1>
           <p>自助门户 · 注册即开通试用</p>
@@ -339,13 +339,15 @@ async function submitRegister() {
 .logo {
   width: 44px;
   height: 44px;
-  border-radius: 10px;
-  background: #2f5a9a;
-  color: #fff;
+  border-radius: 11px;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 14px;
+}
+.logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 h1 {
   font-size: 20px;

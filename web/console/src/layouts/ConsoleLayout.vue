@@ -56,7 +56,7 @@ async function logout() {
   <el-container class="layout">
     <el-aside width="216px" class="aside">
       <div class="brand">
-        <div class="logo">FAQ</div>
+        <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
         <div>
           <div class="brand-name">自助门户</div>
           <div class="brand-sub">FAQ Platform</div>
@@ -112,11 +112,14 @@ async function logout() {
   width: 38px;
   height: 38px;
   border-radius: 9px;
-  background: #3b6fd4;
+  overflow: hidden;
   display: grid;
   place-items: center;
-  font-weight: 700;
-  font-size: 13px;
+}
+.logo img {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 .brand-name {
   font-size: 15px;

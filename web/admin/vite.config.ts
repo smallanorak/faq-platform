@@ -12,7 +12,8 @@ export default defineConfig({
   server: {
     port: 5174,
     proxy: {
-      '/api': { target: 'http://localhost:8080', changeOrigin: true }
+      // 本地默认连本机后端；要看线上数据时传 ADMIN_API_PROXY=http://www.nohub.site
+      '/api': { target: process.env.ADMIN_API_PROXY || 'http://localhost:8080', changeOrigin: true }
     }
   },
   build: {

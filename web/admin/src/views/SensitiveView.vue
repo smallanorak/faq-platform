@@ -86,13 +86,15 @@
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="scope === 'builtin'" text type="primary" @click="openWhitelist(row)">
-              加白名单
-            </el-button>
-            <template v-else>
-              <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
-              <el-button text type="danger" @click="removeWord(row)">删除</el-button>
-            </template>
+            <div class="row-actions">
+              <el-button v-if="scope === 'builtin'" text type="primary" @click="openWhitelist(row)">
+                加白名单
+              </el-button>
+              <template v-else>
+                <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+                <el-button text type="danger" @click="removeWord(row)">删除</el-button>
+              </template>
+            </div>
           </template>
         </el-table-column>
       </el-table>

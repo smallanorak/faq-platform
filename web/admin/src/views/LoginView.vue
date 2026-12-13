@@ -2,7 +2,7 @@
   <div class="login-page">
     <section class="login-brand">
       <div class="login-logo">
-        <span class="brand-mark small">F</span>
+        <span class="brand-mark small"><img src="/logo.svg" alt="FAQ Platform" /></span>
         <span>FAQ Platform</span>
       </div>
 
