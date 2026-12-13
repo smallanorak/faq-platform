@@ -7,7 +7,7 @@
       </div>
       <div class="toolbar">
         <el-button @click="load">刷新</el-button>
-        <el-button @click="openImport">导入 CSV</el-button>
+        <el-button @click="openImport">批量导入</el-button>
         <el-button @click="exportCsv">导出 CSV</el-button>
         <el-button type="primary" @click="openEditor()">新建 FAQ</el-button>
       </div>
@@ -261,6 +261,14 @@
         TXT：每行一条 <span class="mono">问题|答案</span>，只切第一个竖线。
         两种格式都以 # 开头的行会被忽略。建议先点「校验」确认没有问题，再正式导入。
       </p>
+      <div class="import-format">
+        <span class="muted">解析格式：</span>
+        <el-radio-group v-model="importFormat" size="small">
+          <el-radio-button value="csv">CSV（多列）</el-radio-button>
+          <el-radio-button value="txt">TXT（问题|答案）</el-radio-button>
+        </el-radio-group>
+        <span class="muted">选择文件后按扩展名自动切换</span>
+      </div>
       <el-input
         v-model="importText"
         type="textarea"
@@ -795,6 +803,14 @@ onMounted(async () => {
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: 8px;
+}
+
+.import-format {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
 }
 
 .import-tip {
