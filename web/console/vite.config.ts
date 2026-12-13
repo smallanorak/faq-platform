@@ -21,10 +21,13 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
-        manualChunks: {
-          vendor: ['vue', 'vue-router', 'pinia', 'axios'],
-          element: ['element-plus'],
-          charts: ['echarts']
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('element-plus')) return 'vendor-element'
+          if (id.includes('/echarts/') || id.includes('/zrender/')) return 'vendor-echarts'
+          if (id.includes('/vue/') || id.includes('@vue/')) return 'vendor-vue'
+          if (id.includes('axios') || id.includes('pinia')) return 'vendor-utils'
+          return
         }
       }
     }

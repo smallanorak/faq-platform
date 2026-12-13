@@ -7,6 +7,13 @@
 
 ### Changed
 
+- 门户视觉对齐（阶段一二三）：新建 `web/console/src/composables/useMediaQuery.ts` 与 `utils/labels.ts`、`utils/chart.ts`，门户与管理台共用同一套断点判断与枚举中文名；12 处 `el-col` 全部补 `:xs="24"` 断点，计费概览改等宽网格（560 以下两列、充值按钮整行），KPI 改固定四列、手机两列；弹窗/抽屉补 `max-width`。
+- 门户列表手机端卡片化：FAQ、接入凭据、账单、流水、敏感词、未命中 Top 10 在 768 以下切成 `.mobile-cards`，与操作同屏，桌面仍渲染表格，两套 DOM 互斥。
+- 门户登录页改左右分栏：≥1024 左深色主视觉（网格底 + 三条能力点 + 底部开放接口/私有化/MIT），右侧白底 360px 表单；窄屏合成居中卡片，圆角统一 12px。侧栏导航按「开始 / 接入 / 知识 / 账户」四组收拢。
+- 门户交互补齐：FAQ 新增/编辑、凭据申请、敏感词新增补 `:rules` 校验；概览与用量统计改 `Promise.allSettled` + 失败提示条 + 重试按钮，单个接口挂掉不再整页空白；`AccessView.copy()` 增加 `execCommand` 回退与失败提示。
+- 门户图表与打包：echarts 改 `echarts/core` 按需引入，`vendor-echarts` 1.03MB → 482KB；图例移到卡片头部用 HTML 渲染；`vite.config.ts` 的 `manualChunks` 由对象改为函数形式，与产出的 `vendor-vue / vendor-element / vendor-echarts / vendor-utils` 对齐。
+- 门户可访问性与样式收口：全局 `:focus-visible` 焦点环、`::selection`、`prefers-reduced-motion` 降动效；去掉 `.stat-card:hover` 的伪可点反馈；工具栏样式收进全局 `.toolbar`（手机端输入占满、按钮平分两列），`index.html` 补 `theme-color` 与 `description`。
+
 - 品牌标识统一：管理台与自助门户共用同一份 `logo.svg`（64×64 圆角、`#2563eb → #1e3a8a` 渐变方块 + 白色字母 F），替换此前两端各写一套的内联 "F"/"FAQ" 方块；`index.html` 的 favicon 由 data-URI 改为引用该文件，登录页与布局头同一张图。
 - 部署：nginx `/console/` 由 `alias /var/www/faq-console/` 改为 `proxy_pass http://127.0.0.1:8082/console/`。原配置指向 12-06 的一份静态副本，`build.sh` 从不更新它，导致门户改版后线上仍是旧包；改为反代后与 `/faq/` 同源同包，改完只需重新发布 jar。
 
