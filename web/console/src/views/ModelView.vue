@@ -165,7 +165,7 @@ onMounted(load)
 <template>
   <div>
     <h2 class="page-title">模型设置</h2>
-    <p class="page-sub">平台默认模型由平台统一配置；自有模型需套餐支持，Key 加密入库、查询只回掩码。</p>
+    <p class="page-sub">平台默认模型由平台统一配置；自有模型需套餐支持，Key 加密保存，查询时只显示掩码。</p>
 
     <el-row :gutter="18">
       <el-col :xs="24" :sm="14">

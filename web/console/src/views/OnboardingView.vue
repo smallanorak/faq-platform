@@ -70,7 +70,7 @@ onMounted(load)
             <el-radio-button value="BOTH">两者都开</el-radio-button>
           </el-radio-group>
           <p class="hint">
-            FAQ 模式成本最低、答案可控；BOT 模式覆盖长尾，但需要配置模型；BOTH 让召回兜底后再生成。
+            FAQ 模式最省成本，答案也可控；生成模式能回答没收录的问题，但要先配好模型；两者都开时先查 FAQ，没命中再交给模型。
           </p>
           <el-button type="primary" @click="saveMode">保存模式</el-button>
         </el-card>

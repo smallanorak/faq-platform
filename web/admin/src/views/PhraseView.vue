@@ -3,7 +3,7 @@
     <div class="page-head">
       <div>
         <h2>常用语</h2>
-        <p>开场白、兜底、转人工、结束语四类话术。同一场景只能有一条启用记录，兜底话术会直接回复未命中用户。</p>
+        <p>开场白、兜底、转人工、结束语四类话术。同一场景只能启用一条；用户的问题没有命中任何 FAQ 时，回复兜底话术。</p>
       </div>
       <div class="toolbar">
         <el-button @click="load">刷新</el-button>

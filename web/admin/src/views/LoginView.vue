@@ -7,22 +7,22 @@
       </div>
 
       <div class="login-brand-body">
-        <h1>让知识库自己回答</h1>
-        <p>一套知识库，接住官网、公众号、企业微信和自研系统里的重复提问。</p>
+        <h1>一次接入，即可实现<br />FAQ + 智能客服</h1>
+        <p>上传文档、维护 FAQ、接入业务系统，<br />一个门户管完客服知识与对话质量。</p>
         <ul class="login-points">
-          <li><strong>命中即答</strong><span>FAQ 与同义问法匹配，毫秒级返回</span></li>
-          <li><strong>未命中兜底</strong><span>大模型接管，话术与敏感词双层过滤</span></li>
-          <li><strong>可接入</strong><span>签名接口与 OpenAI 兼容网关，改个 base_url 就能挂</span></li>
+          <li><strong>文档导入自动切分，命中即答</strong></li>
+          <li><strong>敏感词、话术统一管控，风险可控</strong></li>
+          <li><strong>按量计费，注册即开通 14 天试用</strong></li>
         </ul>
       </div>
 
-      <div class="login-brand-foot">多租户 FAQ 中台 · 管理台</div>
+      <div class="login-brand-foot">多租户 · 公有云 / 私有化 · MIT 开源</div>
     </section>
 
     <section class="login-panel">
       <div class="login-form">
         <h2>登录管理台</h2>
-        <p class="login-sub">使用管理账号登录，可维护 FAQ、话术、敏感词与接入凭据。</p>
+        <p class="login-sub">维护知识库、话术与租户，查看接入与用量。</p>
 
         <el-form :model="form" label-position="top" @submit.prevent="submit">
           <el-form-item label="账号">
