@@ -53,24 +53,25 @@
       </div>
 
       <el-table v-loading="loading" :data="rows" stripe empty-text="没有查到词条">
-        <el-table-column label="词条" min-width="180">
+        <el-table-column label="词条" min-width="220">
           <template #default="{ row }">
             <span class="mono">{{ masked ? mask(row.word) : row.word }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="类别" width="130">
-          <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
-        </el-table-column>
-        <el-table-column label="动作" width="100">
-          <template #default="{ row }">
-            <el-tag :type="actionTag(row.action)" effect="light">{{ actionLabel(row.action) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="来源" width="110">
-          <template #default="{ row }">
-            <el-tag :type="row.source === 'SYSTEM' ? 'info' : 'success'" effect="plain">
+            <el-tag
+              class="source-tag"
+              size="small"
+              :type="row.source === 'SYSTEM' ? 'info' : 'success'"
+              effect="plain"
+            >
               {{ row.source === 'SYSTEM' ? '平台内置' : row.source === 'IMPORT' ? '导入' : '手工' }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="类别" width="120">
+          <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
+        </el-table-column>
+        <el-table-column label="动作" width="96">
+          <template #default="{ row }">
+            <el-tag :type="actionTag(row.action)" effect="light">{{ actionLabel(row.action) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="88">
@@ -80,7 +81,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="180">
+        <el-table-column label="更新时间" width="170">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
@@ -351,7 +352,12 @@ onMounted(loadAll)
 .dialog-hint {
   margin: 0;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
   line-height: 1.6;
+}
+
+.source-tag {
+  margin-left: var(--faq-space-2);
+  vertical-align: middle;
 }
 </style>
