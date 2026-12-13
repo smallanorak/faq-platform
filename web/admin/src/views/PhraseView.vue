@@ -24,14 +24,14 @@
         :max-height="tableMax"
         empty-text="还没有话术，点右上角新建"
       >
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column label="场景" width="120">
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column label="场景" width="110">
           <template #default="{ row }">{{ sceneLabel(row.scene) }}</template>
         </el-table-column>
-        <el-table-column prop="title" label="标题" width="170">
+        <el-table-column prop="title" label="标题" width="150">
           <template #default="{ row }">{{ row.title || '—' }}</template>
         </el-table-column>
-        <el-table-column label="内容" min-width="320">
+        <el-table-column label="内容" min-width="260">
           <template #default="{ row }">
             <el-text line-clamp="2">{{ row.content }}</el-text>
           </template>
@@ -42,7 +42,7 @@
             <el-tag :type="row.enabled ? 'success' : 'info'" effect="light">{{ row.enabled ? '启用' : '停用' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="170">
+        <el-table-column label="更新时间" width="150">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="180" fixed="right">

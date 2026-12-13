@@ -52,16 +52,16 @@
         :max-height="tableMax"
         empty-text="没有符合条件的审计记录"
       >
-        <el-table-column label="时间" width="180">
+        <el-table-column label="时间" width="160">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="租户" width="190" class-name="mono">
+        <el-table-column label="租户" width="110" class-name="mono">
           <template #default="{ row }">{{ row.tenantId ?? '平台级' }}</template>
         </el-table-column>
-        <el-table-column prop="action" label="动作" width="210" class-name="mono" />
-        <el-table-column prop="target" label="目标" min-width="190" class-name="mono" show-overflow-tooltip />
-        <el-table-column prop="operator" label="操作人" width="200" />
-        <el-table-column prop="detail" label="详情" min-width="260" show-overflow-tooltip />
+        <el-table-column prop="action" label="动作" width="200" class-name="mono" />
+        <el-table-column prop="target" label="目标" min-width="160" class-name="mono" show-overflow-tooltip />
+        <el-table-column prop="operator" label="操作人" width="170" />
+        <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
       </el-table>
 
       <!-- 手机端：表格只露出时间和租户，动作与目标要横滑才看得见，改卡片把动作提到第一行 -->
