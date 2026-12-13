@@ -71,8 +71,16 @@ function render() {
   ] as const
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    grid: { left: 44, right: 18, top: 16, bottom: 28 },
-    xAxis: { type: 'category', boundaryGap: false, data: trend.value.map((p) => p.date.slice(5)), ...axis },
+    // containLabel：按轴标签实际宽度留白，窄屏最后一个日期不会被切掉
+    grid: { left: 8, right: 14, top: 16, bottom: 6, containLabel: true },
+    // showMaxLabel：末位日期是当天，被自动隐藏会误以为数据没更新
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: trend.value.map((p) => p.date.slice(5)),
+      ...axis,
+      axisLabel: { ...axis.axisLabel, showMaxLabel: true }
+    },
     yAxis: { type: 'value', ...axis },
     series: series.map((item, index) => ({
       name: item.name,

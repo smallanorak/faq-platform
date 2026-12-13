@@ -100,9 +100,17 @@ function render(points: Point[]) {
   chart = chart || initChart(chartEl.value)
   const axis = axisStyle()
   chart.setOption({
-    grid: { left: 40, right: 16, top: 16, bottom: 28 },
+    // containLabel：按轴标签实际宽度留白，窄屏最后一个日期不会被切掉
+    grid: { left: 8, right: 14, top: 16, bottom: 6, containLabel: true },
     tooltip: { trigger: 'axis' },
-    xAxis: { type: 'category', boundaryGap: false, data: points.map((p) => p.date.slice(5)), ...axis },
+    // showMaxLabel：末位日期是当天，被自动隐藏会误以为数据没更新
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: points.map((p) => p.date.slice(5)),
+      ...axis,
+      axisLabel: { ...axis.axisLabel, showMaxLabel: true }
+    },
     yAxis: { type: 'value', ...axis },
     series: [
       {
