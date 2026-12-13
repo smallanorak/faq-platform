@@ -81,13 +81,15 @@ class ConsoleAppControllerTest {
     @DisplayName("申请：一次回密钥，operator 落到账号维度")
     void createReturnsSecretOnce() throws Exception {
         when(service.countForTenant(11L)).thenReturn(0);
-        when(service.createForTenant(eq(11L), eq("门户"), isNull(), eq(5L), eq("user:5")))
+        when(service.createForTenant(eq(11L), eq("门户"), isNull(), any(), eq("ENFORCE"), eq(5L), eq("user:5")))
                 .thenReturn(new AppCredentialService.IssuedApp(view("faq_new"), "once-only-secret"));
 
         mockMvc.perform(post("/api/v1/console/apps")
                         .requestAttr(ConsoleAuthFilter.USER_ID_ATTR, 5L)
                         .contentType("application/json")
-                        .content("{\"name\":\"门户\"}"))
+                        .content(
+                                "{\"name\":\"门户\",\"ipPolicyMode\":\"ENFORCE\","
+                                        + "\"ipRules\":[{\"cidr\":\"203.0.113.0/24\",\"remark\":\"办公出口\"}]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.secret").value("once-only-secret"))
                 .andExpect(jsonPath("$.data.app.appId").value("faq_new"));

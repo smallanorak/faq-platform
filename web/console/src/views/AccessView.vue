@@ -39,13 +39,32 @@ const apps = ref<AppItem[]>([])
 const loading = ref(false)
 const isMobile = useMediaQuery('(max-width: 768px)')
 const createVisible = ref(false)
-const createForm = reactive({ name: '', remark: '' })
+interface CreateIpRule {
+  cidr: string
+  remark: string
+}
+const createForm = reactive({
+  name: '',
+  remark: '',
+  ipPolicyMode: 'ENFORCE',
+  ipRules: [{ cidr: '', remark: '' }] as CreateIpRule[]
+})
 const createFormRef = ref<FormInstance>()
+const createProbe = ref<string[]>([])
 const createRules: FormRules = {
   name: [
     { required: true, message: '请填写应用名称', trigger: 'blur' },
     { min: 2, max: 64, message: '名称 2-64 个字符', trigger: 'blur' }
   ]
+}
+
+function addCreateRule() {
+  createForm.ipRules.push({ cidr: '', remark: '' })
+}
+
+function removeCreateRule(index: number) {
+  if (createForm.ipRules.length <= 1) return
+  createForm.ipRules.splice(index, 1)
 }
 const secretVisible = ref(false)
 const issued = reactive({ appId: '', secret: '' })
@@ -66,6 +85,9 @@ async function load() {
 function openCreate() {
   createForm.name = ''
   createForm.remark = ''
+  createForm.ipPolicyMode = 'ENFORCE'
+  createForm.ipRules = [{ cidr: '', remark: '' }]
+  createProbe.value = []
   createVisible.value = true
   createFormRef.value?.clearValidate()
 }
@@ -73,14 +95,35 @@ function openCreate() {
 async function createApp() {
   const valid = await createFormRef.value?.validate().catch(() => false)
   if (!valid) return
+  const ipRules = createForm.ipRules
+    .filter((rule) => rule.cidr.trim())
+    .map((rule) => ({ cidr: rule.cidr.trim(), remark: rule.remark.trim() || null, enabled: true, expiresAt: null }))
+  if (!ipRules.length) {
+    ElMessage.warning('请至少填写一条 IP 白名单（CIDR 或单个 IP）')
+    return
+  }
+  if (new Set(ipRules.map((rule) => rule.cidr)).size !== ipRules.length) {
+    ElMessage.warning('存在重复的 CIDR')
+    return
+  }
+  if (ipRules.some((rule) => rule.cidr === '0.0.0.0/0' || rule.cidr === '::/0')) {
+    ElMessage.warning('/0 表示放行全部地址，不能作为白名单规则')
+    return
+  }
   const result = await request<{ app: AppItem; secret: string }>({
     url: '/apps',
     method: 'post',
-    data: createForm
+    data: {
+      name: createForm.name,
+      remark: createForm.remark,
+      ipPolicyMode: createForm.ipPolicyMode,
+      ipRules
+    }
   })
   createVisible.value = false
   createForm.name = ''
   createForm.remark = ''
+  createForm.ipRules = [{ cidr: '', remark: '' }]
   issued.appId = result.app.appId
   issued.secret = result.secret
   secretVisible.value = true
@@ -434,7 +477,7 @@ onMounted(load)
       </template>
     </el-drawer>
 
-    <el-dialog v-model="createVisible" title="申请接入凭据" width="460px">
+    <el-dialog v-model="createVisible" title="申请接入凭据" width="520px" class="create-dialog">
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top">
         <el-form-item label="应用名称" prop="name">
           <el-input v-model="createForm.name" maxlength="64" placeholder="例如：官网客服" />
@@ -442,6 +485,31 @@ onMounted(load)
         <el-form-item label="备注">
           <el-input v-model="createForm.remark" maxlength="255" type="textarea" :rows="2" placeholder="用途、联系人" />
         </el-form-item>
+        <el-form-item label="访问策略">
+          <el-radio-group v-model="createForm.ipPolicyMode">
+            <el-radio-button label="ENFORCE">强制拦截</el-radio-button>
+            <el-radio-button label="OBSERVE">仅观察</el-radio-button>
+          </el-radio-group>
+          <div class="hint">强制拦截只放行白名单来源；仅观察先记录不拦截。创建后仍可在「网络访问」里修改。</div>
+        </el-form-item>
+        <el-form-item label="IP 白名单（必填）">
+          <div class="create-ip">
+            <div v-for="(rule, index) in createForm.ipRules" :key="index" class="create-ip-row">
+              <el-input v-model="rule.cidr" placeholder="203.0.113.0/24 或单个 IP" />
+              <el-input v-model="rule.remark" placeholder="办公出口" />
+              <el-button link type="danger" :disabled="createForm.ipRules.length <= 1" @click="removeCreateRule(index)">
+                删
+              </el-button>
+            </div>
+            <el-button link type="primary" @click="addCreateRule">+ 加一条</el-button>
+            <div class="hint">至少一条。不知道出口 IP 时，展开下面的探测命令在业务服务器上执行，响应里的 clientIp 就是实际来源。</div>
+          </div>
+        </el-form-item>
+        <el-collapse v-model="createProbe" class="advanced">
+          <el-collapse-item title="不知道业务服务器出口 IP？" name="probe">
+            <pre class="code">{{ probeSample('创建后填入实际 appId') }}</pre>
+          </el-collapse-item>
+        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
@@ -468,6 +536,20 @@ onMounted(load)
     </el-dialog>
   </div>
 </template>
+
+<style>
+/* 表单带白名单后会超出小屏视口，锁高度让正文滚动、底部按钮常驻 */
+.create-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  margin: 24px auto;
+}
+.create-dialog .el-dialog__body {
+  overflow-y: auto;
+  min-height: 0;
+}
+</style>
 
 <style scoped>
 .card-head {
@@ -503,6 +585,30 @@ onMounted(load)
   border-radius: 8px;
   word-break: break-all;
 }
+.create-ip {
+  width: 100%;
+}
+.create-ip-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.advanced {
+  margin-top: 4px;
+  border-top: none;
+}
+@media (max-width: 640px) {
+  .create-ip-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .create-ip-row > :last-child {
+    align-self: flex-end;
+  }
+}
 </style>
+
 
 
