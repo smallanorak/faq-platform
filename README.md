@@ -1057,6 +1057,8 @@ OpenAPI 3 文档由 Controller 自动扫描生成，17 个 Controller 全部带�
 
 Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar` 会持有 `faq-platform-server.jar`，`spring-boot:repackage` 覆盖它时抛 `PluginExecutionException`（Maven 只提示看帮助文档，真正原因被吞掉）。表现为 `mvn test` 一切正常、`package` 在 server 模块失败，且 `target` 下的 jar 还是上一次的时间戳。
 
+打包 `faq-platform-server` 一律带 `-am`（`mvn -pl faq-platform-server -am -DskipTests package`）。只写 `-pl faq-platform-server` 时，其它模块从本机 `~/.m2` 取已安装的旧快照，源码改了也不会进包；表现很隐蔽——前端照常加载，但接口里少字段（例如概览环比字段全缺，页面显示「—」）或刚修的导出防护不生效。`mvn install` 过全量模块才会更新那份快照，日常别依赖它。
+
 ## 测试与质量
 
 | 项 | 版本 |
