@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
 import { request } from '@/utils/request'
 import { appSourceLabel, appStatusLabel } from '@/utils/labels'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 interface AppItem {
   appId: string
@@ -35,8 +37,16 @@ interface IpPolicy {
 
 const apps = ref<AppItem[]>([])
 const loading = ref(false)
+const isMobile = useMediaQuery('(max-width: 768px)')
 const createVisible = ref(false)
 const createForm = reactive({ name: '', remark: '' })
+const createFormRef = ref<FormInstance>()
+const createRules: FormRules = {
+  name: [
+    { required: true, message: '请填写应用名称', trigger: 'blur' },
+    { min: 2, max: 64, message: '名称 2-64 个字符', trigger: 'blur' }
+  ]
+}
 const secretVisible = ref(false)
 const issued = reactive({ appId: '', secret: '' })
 const policyVisible = ref(false)
@@ -53,7 +63,16 @@ async function load() {
   }
 }
 
+function openCreate() {
+  createForm.name = ''
+  createForm.remark = ''
+  createVisible.value = true
+  createFormRef.value?.clearValidate()
+}
+
 async function createApp() {
+  const valid = await createFormRef.value?.validate().catch(() => false)
+  if (!valid) return
   const result = await request<{ app: AppItem; secret: string }>({
     url: '/apps',
     method: 'post',
@@ -188,8 +207,34 @@ curl 'https://your-host/openapi/v1/ip-probe' \\
 }
 
 async function copy(text: string) {
-  await navigator.clipboard.writeText(text)
-  ElMessage.success('已复制')
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+    } else {
+      fallbackCopy(text)
+    }
+    ElMessage.success('已复制')
+  } catch {
+    try {
+      fallbackCopy(text)
+      ElMessage.success('已复制')
+    } catch {
+      ElMessage.error('复制失败，请手动选中文本复制')
+    }
+  }
+}
+
+function fallbackCopy(text: string) {
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  const ok = document.execCommand('copy')
+  document.body.removeChild(area)
+  if (!ok) throw new Error('copy failed')
 }
 
 function curlSample(appId: string) {
@@ -214,10 +259,10 @@ onMounted(load)
       <template #header>
         <div class="card-head">
           <b>接入凭据</b>
-          <el-button type="primary" @click="createVisible = true">申请凭据</el-button>
+          <el-button type="primary" @click="openCreate">申请凭据</el-button>
         </div>
       </template>
-      <el-table v-loading="loading" :data="apps" empty-text="还没有凭据，先申请一个">
+      <el-table v-if="!isMobile" v-loading="loading" :data="apps" empty-text="还没有凭据，先申请一个">
         <el-table-column prop="appId" label="App ID" min-width="180">
           <template #default="{ row }"><span class="mono">{{ row.appId }}</span></template>
         </el-table-column>
@@ -252,6 +297,32 @@ onMounted(load)
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="isMobile" v-loading="loading" class="mobile-cards">
+        <div v-for="row in apps" :key="row.appId" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'" size="small">
+              {{ appStatusLabel(row.status) }}
+            </el-tag>
+            <el-tag :type="policyTag(row.ipPolicyMode).type" size="small" effect="plain">
+              {{ policyTag(row.ipPolicyMode).label }}
+            </el-tag>
+          </div>
+          <div class="mobile-card-title">{{ row.name }}</div>
+          <div class="mobile-card-meta mono">{{ row.appId }}</div>
+          <div class="mobile-card-text mono">{{ row.secretMasked }}</div>
+          <div class="mobile-card-meta">
+            {{ appSourceLabel(row.source) }} · {{ row.lastUsedAt ? new Date(row.lastUsedAt).toLocaleString() : '未使用' }}
+          </div>
+          <div class="mobile-card-actions">
+            <el-button link type="primary" @click="openPolicy(row)">网络访问</el-button>
+            <el-button link type="primary" @click="rotate(row)">轮换</el-button>
+            <el-button link @click="toggle(row)">{{ row.status === 'ENABLED' ? '停用' : '启用' }}</el-button>
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </div>
+        </div>
+        <el-empty v-if="!loading && !apps.length" description="还没有凭据，先申请一个" :image-size="60" />
+      </div>
     </el-card>
 
     <el-card v-if="apps.length" style="margin-top: 18px">
@@ -364,8 +435,8 @@ onMounted(load)
     </el-drawer>
 
     <el-dialog v-model="createVisible" title="申请接入凭据" width="460px">
-      <el-form label-position="top">
-        <el-form-item label="应用名称">
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top">
+        <el-form-item label="应用名称" prop="name">
           <el-input v-model="createForm.name" maxlength="64" placeholder="例如：官网客服" />
         </el-form-item>
         <el-form-item label="备注">
@@ -433,3 +504,5 @@ onMounted(load)
   word-break: break-all;
 }
 </style>
+
+

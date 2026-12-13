@@ -1,0 +1,1 @@
+import{A as r,E as u,r as d}from"./vendor-vue-HvX65NEh.js";function s(a){const t=d(!1);let e=null;const n=o=>{t.value=o.matches};return r(()=>{typeof window>"u"||!window.matchMedia||(e=window.matchMedia(a),n(e),e.addEventListener("change",n))}),u(()=>{e==null||e.removeEventListener("change",n),e=null}),t}export{s as u};

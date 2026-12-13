@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts'
+import { axisStyle, chartColor, initChart, type EChartsInstance } from '@/utils/chart'
 import { request } from '@/utils/request'
 
 interface Overview {
@@ -42,7 +42,7 @@ const billing = ref<BillingOverview | null>(null)
 const chartEl = ref<HTMLDivElement>()
 const loading = ref(false)
 const failed = ref(false)
-let chart: echarts.ECharts | null = null
+let chart: EChartsInstance | null = null
 
 function percent(used: number, total: number) {
   if (!total) return 0
@@ -66,17 +66,41 @@ async function load() {
 
 function render(points: Point[]) {
   if (!chartEl.value) return
-  chart = chart || echarts.init(chartEl.value)
+  chart = chart || initChart(chartEl.value)
+  const axis = axisStyle()
   chart.setOption({
-    grid: { left: 40, right: 16, top: 30, bottom: 30 },
+    grid: { left: 40, right: 16, top: 16, bottom: 28 },
     tooltip: { trigger: 'axis' },
-    legend: { data: ['请求数', 'FAQ 命中', '生成'] },
-    xAxis: { type: 'category', data: points.map((p) => p.date.slice(5)) },
-    yAxis: { type: 'value' },
+    xAxis: { type: 'category', boundaryGap: false, data: points.map((p) => p.date.slice(5)), ...axis },
+    yAxis: { type: 'value', ...axis },
     series: [
-      { name: '请求数', type: 'line', smooth: true, data: points.map((p) => p.total) },
-      { name: 'FAQ 命中', type: 'line', smooth: true, data: points.map((p) => p.faqHits) },
-      { name: '生成', type: 'line', smooth: true, data: points.map((p) => p.generated) }
+      {
+        name: '请求数',
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 2, color: chartColor(1) },
+        itemStyle: { color: chartColor(1) },
+        data: points.map((p) => p.total)
+      },
+      {
+        name: 'FAQ 命中',
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 2, color: chartColor(2) },
+        itemStyle: { color: chartColor(2) },
+        data: points.map((p) => p.faqHits)
+      },
+      {
+        name: '生成',
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 2, color: chartColor(3) },
+        itemStyle: { color: chartColor(3) },
+        data: points.map((p) => p.generated)
+      }
     ]
   })
 }
@@ -128,7 +152,16 @@ onBeforeUnmount(() => {
     <el-row :gutter="18">
       <el-col :xs="24" :sm="16">
         <el-card>
-          <template #header><b>近 14 天趋势</b></template>
+          <template #header>
+            <div class="chart-head">
+              <b>近 14 天趋势</b>
+              <div class="chart-legend">
+                <span class="item"><i class="s1" />请求数</span>
+                <span class="item"><i class="s2" />FAQ 命中</span>
+                <span class="item"><i class="s3" />生成</span>
+              </div>
+            </div>
+          </template>
           <div ref="chartEl" v-loading="loading" class="chart-box"></div>
         </el-card>
       </el-col>
@@ -174,3 +207,4 @@ onBeforeUnmount(() => {
   font-size: 14px;
 }
 </style>
+

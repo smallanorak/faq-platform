@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
 import type { UploadFile } from 'element-plus'
 import { request } from '@/utils/request'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 interface Word {
   id: number
@@ -80,8 +82,16 @@ function actionLabel(value: string) {
   return actions.find((a) => a.value === value)?.label || value
 }
 
+const isMobile = useMediaQuery('(max-width: 768px)')
 const createVisible = ref(false)
 const createForm = reactive({ word: '', category: 'AD', action: 'BLOCK' })
+const createFormRef = ref<FormInstance>()
+const createRules: FormRules = {
+  word: [
+    { required: true, message: '请填写词条', trigger: 'blur' },
+    { max: 64, message: '词条不超过 64 个字符', trigger: 'blur' }
+  ]
+}
 
 const editVisible = ref(false)
 const editForm = reactive({ id: 0, word: '', category: 'AD', action: 'BLOCK', enabled: true })
@@ -141,6 +151,8 @@ async function loadTemplate() {
 }
 
 async function create() {
+  const valid = await createFormRef.value?.validate().catch(() => false)
+  if (!valid) return
   await request({ url: '/sensitive-words', method: 'post', data: createForm })
   ElMessage.success('已添加')
   createVisible.value = false
@@ -285,12 +297,12 @@ onMounted(async () => {
           <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value" />
         </el-select>
         <el-button @click="load">查询</el-button>
-        <div style="flex: 1"></div>
+        <div class="spacer"></div>
         <el-button @click="importVisible = true">批量导入</el-button>
         <el-button type="primary" @click="createVisible = true">新增词条</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="本租户还没有自定义词条，平台词库已在生效">
+      <el-table v-if="!isMobile" v-loading="loading" :data="rows" empty-text="本租户还没有自定义词条，平台词库已在生效">
         <el-table-column prop="word" label="词条" min-width="180" />
         <el-table-column label="类别" width="110">
           <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
@@ -318,12 +330,33 @@ onMounted(async () => {
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="isMobile" v-loading="loading" class="mobile-cards">
+        <div v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <span class="mono">{{ row.word }}</span>
+            <el-tag :type="row.action === 'BLOCK' ? 'danger' : row.action === 'ALLOW' ? 'success' : 'warning'" size="small">
+              {{ actionLabel(row.action) }}
+            </el-tag>
+          </div>
+          <div class="mobile-card-meta">
+            {{ categoryLabel(row.category) }} · {{ row.source === 'IMPORT' ? '导入' : '手填' }} ·
+            {{ row.enabled ? '启用' : '停用' }}
+          </div>
+          <div class="mobile-card-actions">
+            <el-button link @click="openEdit(row)">编辑</el-button>
+            <el-button link @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </div>
+        </div>
+        <el-empty v-if="!rows.length" description="本租户还没有自定义词条，平台词库已在生效" :image-size="60" />
+      </div>
       <el-pagination
         v-model:current-page="query.page"
         :page-size="query.size"
         :total="total"
         layout="total, prev, pager, next"
-        style="margin-top: 16px; justify-content: flex-end"
+        class="pager-row"
         @current-change="load"
       />
     </el-card>
@@ -359,8 +392,8 @@ onMounted(async () => {
     </el-card>
 
     <el-dialog v-model="createVisible" title="新增敏感词" width="420px">
-      <el-form label-position="top">
-        <el-form-item label="词条"><el-input v-model="createForm.word" maxlength="64" /></el-form-item>
+      <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top">
+        <el-form-item label="词条" prop="word"><el-input v-model="createForm.word" maxlength="64" /></el-form-item>
         <el-form-item label="类别">
           <el-select v-model="createForm.category" style="width: 100%">
             <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value" />
@@ -429,13 +462,6 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
 .card-head {
   display: flex;
   align-items: center;
@@ -488,3 +514,4 @@ onMounted(async () => {
   color: var(--faq-text);
 }
 </style>
+

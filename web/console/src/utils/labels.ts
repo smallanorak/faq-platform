@@ -39,6 +39,13 @@ const BILLING_MODE: Record<string, string> = {
   TRAFFIC: '按量计费'
 }
 
+const LEDGER_TYPE: Record<string, string> = {
+  RECHARGE: '充值',
+  CONSUME: '消费',
+  REFUND: '退款',
+  ADJUST: '调账'
+}
+
 export function planLabel(code?: string | null): string {
   return (code && PLAN[code]) || code || '-'
 }
@@ -61,6 +68,10 @@ export function billStatusLabel(status?: string | null): string {
 
 export function billingModeLabel(mode?: string | null): string {
   return (mode && BILLING_MODE[mode]) || mode || '-'
+}
+
+export function ledgerTypeLabel(type?: string | null): string {
+  return (type && LEDGER_TYPE[type]) || type || '-'
 }
 
 /** 账单状态对应的 el-tag 语义色 */

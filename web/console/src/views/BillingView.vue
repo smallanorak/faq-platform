@@ -2,7 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { request } from '@/utils/request'
-import { billStatusLabel, billStatusType, billingModeLabel } from '@/utils/labels'
+import { billStatusLabel, billStatusType, billingModeLabel, ledgerTypeLabel } from '@/utils/labels'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 interface Plan {
   code: string
@@ -88,6 +89,7 @@ interface Notice {
 }
 
 const overview = ref<Overview | null>(null)
+const isMobile = useMediaQuery('(max-width: 768px)')
 const plans = ref<Plan[]>([])
 const bills = ref<Bill[]>([])
 const ledger = ref<Ledger[]>([])
@@ -408,7 +410,7 @@ onMounted(async () => {
         <div class="tab-actions">
           <el-button link type="primary" @click="download('/api/v1/console/billing/bills/export')">导出账单 CSV</el-button>
         </div>
-        <el-table :data="bills" empty-text="还没有出账">
+        <el-table v-if="!isMobile" :data="bills" empty-text="还没有出账">
           <el-table-column prop="period" label="账期" width="120" />
           <el-table-column label="计费方式" width="120">
             <template #default="{ row }">{{ billingModeLabel(row.billingMode) }}</template>
@@ -450,15 +452,52 @@ onMounted(async () => {
             </template>
           </el-table-column>
         </el-table>
+
+        <div v-if="isMobile" class="mobile-cards">
+          <div v-for="row in bills" :key="row.id" class="mobile-card">
+            <div class="mobile-card-top">
+              <span>{{ row.period }}</span>
+              <el-tag :type="billStatusType(row.status)" size="small">{{ billStatusLabel(row.status) }}</el-tag>
+            </div>
+            <div class="mobile-card-title">{{ yuan(row.amountCent) }}</div>
+            <div class="mobile-card-meta">
+              已付 {{ yuan(row.paidCent ?? 0) }} · {{ billingModeLabel(row.billingMode) }}
+            </div>
+            <div class="mobile-card-meta">
+              {{ row.calls.toLocaleString() }} 次 · {{ row.tokens.toLocaleString() }} token
+            </div>
+            <div class="mobile-card-actions">
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="payBill(row)"
+              >
+                余额支付
+              </el-button>
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="openBillCheckout(row)"
+              >
+                在线支付
+              </el-button>
+            </div>
+          </div>
+          <el-empty v-if="!bills.length" description="还没有出账" :image-size="60" />
+        </div>
       </el-tab-pane>
 
       <el-tab-pane label="流水" name="ledger">
         <div class="tab-actions">
           <el-button link type="primary" @click="download('/api/v1/console/billing/ledger/export')">导出流水 CSV</el-button>
         </div>
-        <el-table :data="ledger" empty-text="还没有资金变动">
+        <el-table v-if="!isMobile" :data="ledger" empty-text="还没有资金变动">
           <el-table-column prop="createdAt" label="时间" min-width="170" />
-          <el-table-column prop="type" label="类型" width="130" />
+          <el-table-column label="类型" width="130">
+            <template #default="{ row }">{{ ledgerTypeLabel(row.type) }}</template>
+          </el-table-column>
           <el-table-column label="金额" width="120">
             <template #default="{ row }">{{ yuan(row.amountCent) }}</template>
           </el-table-column>
@@ -467,6 +506,19 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="220" />
         </el-table>
+
+        <div v-if="isMobile" class="mobile-cards">
+          <div v-for="row in ledger" :key="row.id" class="mobile-card">
+            <div class="mobile-card-top">
+              <span>{{ ledgerTypeLabel(row.type) }}</span>
+              <span>{{ row.createdAt }}</span>
+            </div>
+            <div class="mobile-card-title">{{ yuan(row.amountCent) }}</div>
+            <div class="mobile-card-meta">余额 {{ yuan(row.balanceAfterCent) }}</div>
+            <div v-if="row.remark" class="mobile-card-text">{{ row.remark }}</div>
+          </div>
+          <el-empty v-if="!ledger.length" description="还没有资金变动" :image-size="60" />
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -694,3 +746,4 @@ onMounted(async () => {
   margin-top: 4px;
 }
 </style>
+

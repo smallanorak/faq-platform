@@ -7,17 +7,38 @@ const route = useRoute()
 const router = useRouter()
 const store = useUserStore()
 
-const menus = [
-  { path: '/dashboard', label: '概览' },
-  { path: '/onboarding', label: '开通引导' },
-  { path: '/access', label: '接入管理' },
-  { path: '/faq', label: 'FAQ 管理' },
-  { path: '/faq/import', label: '文档导入' },
-  { path: '/model', label: '模型设置' },
-  { path: '/sensitive', label: '敏感词' },
-  { path: '/usage', label: '用量统计' },
-  { path: '/billing', label: '费用管理' },
-  { path: '/settings', label: '账号设置' }
+/** 导航按「接入 / 知识 / 账户」分组：菜单数量涨到 10 项后平铺会让人找不到落点 */
+const menuGroups = [
+  {
+    title: '开始',
+    items: [
+      { path: '/dashboard', label: '概览' },
+      { path: '/onboarding', label: '开通引导' }
+    ]
+  },
+  {
+    title: '接入',
+    items: [
+      { path: '/access', label: '接入管理' },
+      { path: '/model', label: '模型设置' },
+      { path: '/sensitive', label: '敏感词' }
+    ]
+  },
+  {
+    title: '知识',
+    items: [
+      { path: '/faq', label: 'FAQ 管理' },
+      { path: '/faq/import', label: '文档导入' }
+    ]
+  },
+  {
+    title: '账户',
+    items: [
+      { path: '/usage', label: '用量统计' },
+      { path: '/billing', label: '费用管理' },
+      { path: '/settings', label: '账号设置' }
+    ]
+  }
 ]
 
 // 900 以下正文宽度放不下「侧栏 + 表单」，侧栏整体换成抽屉
@@ -84,10 +105,13 @@ async function logout() {
         </div>
       </div>
       <el-menu :default-active="active" router class="nav-menu">
-        <el-menu-item v-for="item in menus" :key="item.path" :index="item.path">
-          <span class="nav-dot" />
-          <template #title>{{ item.label }}</template>
-        </el-menu-item>
+        <div v-for="group in menuGroups" :key="group.title" class="nav-group">
+          <span class="nav-group-title">{{ group.title }}</span>
+          <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
+            <span class="nav-dot" />
+            <template #title>{{ item.label }}</template>
+          </el-menu-item>
+        </div>
       </el-menu>
       <div class="aside-foot">
         <span class="plan-name">{{ trialTip || '当前套餐' }}</span>
@@ -139,10 +163,13 @@ async function logout() {
         </div>
       </div>
       <el-menu :default-active="active" router class="nav-menu" @select="drawerOpen = false">
-        <el-menu-item v-for="item in menus" :key="item.path" :index="item.path">
-          <span class="nav-dot" />
-          <template #title>{{ item.label }}</template>
-        </el-menu-item>
+        <div v-for="group in menuGroups" :key="group.title" class="nav-group">
+          <span class="nav-group-title">{{ group.title }}</span>
+          <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
+            <span class="nav-dot" />
+            <template #title>{{ item.label }}</template>
+          </el-menu-item>
+        </div>
       </el-menu>
     </el-drawer>
   </div>
@@ -249,6 +276,18 @@ async function logout() {
   background: currentColor;
   opacity: 0.5;
   margin-right: var(--faq-space-2);
+}
+
+.nav-group + .nav-group {
+  margin-top: var(--faq-space-1);
+}
+
+.nav-group-title {
+  display: block;
+  padding: var(--faq-space-2) var(--faq-space-4) var(--faq-space-1);
+  color: var(--faq-sidebar-muted);
+  font-size: var(--faq-font-xs);
+  letter-spacing: 0.06em;
 }
 
 .aside-foot {

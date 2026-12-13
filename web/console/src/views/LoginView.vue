@@ -208,67 +208,91 @@ async function submitRegister() {
 
 <template>
   <div class="auth-page">
-    <div class="auth-card">
-      <div class="auth-brand">
+    <!-- ≥1024 走「左主视觉 + 右表单」，窄屏只留居中表单卡 -->
+    <section class="auth-hero" aria-hidden="true">
+      <div class="hero-brand">
         <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
-        <div>
-          <h1>FAQ Platform</h1>
-          <p>自助门户 · 注册即开通试用</p>
-        </div>
+        <span>FAQ Platform</span>
       </div>
+      <div class="hero-body">
+        <h2>把零散问答，沉淀成可检索的知识库</h2>
+        <p>上传文档、维护 FAQ、接入业务系统，一个门户管完客服知识与对话质量。</p>
+        <ul class="hero-points">
+          <li>文档导入自动切分，命中即答</li>
+          <li>敏感词、话术统一管控，风险可控</li>
+          <li>按量计费，注册即开通 14 天试用</li>
+        </ul>
+      </div>
+      <div class="hero-foot">
+        <span>开放接口</span>
+        <span>私有化部署</span>
+        <span>MIT 开源</span>
+      </div>
+    </section>
 
-      <el-tabs v-model="tab">
-        <el-tab-pane label="登录" name="login">
-          <el-radio-group v-model="loginMode" size="small" style="margin-bottom: 14px">
-            <el-radio-button value="password">口令登录</el-radio-button>
-            <el-radio-button value="sms">验证码登录</el-radio-button>
-          </el-radio-group>
-          <el-form label-position="top" @submit.prevent="submitLogin">
-            <el-form-item label="手机号">
-              <el-input v-model="login.phone" maxlength="11" placeholder="11 位手机号" />
-            </el-form-item>
-            <el-form-item v-if="loginMode === 'password'" label="口令">
-              <el-input v-model="login.password" type="password" show-password placeholder="至少 8 位" />
-            </el-form-item>
-            <el-form-item v-else label="验证码">
-              <div class="code-row">
-                <el-input v-model="login.smsCode" maxlength="6" placeholder="6 位验证码" />
-                <el-button :disabled="countdown > 0" @click="sendCode('LOGIN', login.phone)">
-                  {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
-                </el-button>
-              </div>
-            </el-form-item>
-            <el-button type="primary" native-type="submit" :loading="loading" class="submit">登录</el-button>
-            <div class="login-hint">
-              <el-link type="primary" :underline="false" @click="openReset">忘记口令？用短信重置</el-link>
-            </div>
-          </el-form>
-        </el-tab-pane>
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-brand">
+          <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
+          <div>
+            <h1>FAQ Platform</h1>
+            <p>自助门户 · 注册即开通试用</p>
+          </div>
+        </div>
 
-        <el-tab-pane label="注册" name="register">
-          <el-form label-position="top" @submit.prevent="submitRegister">
-            <el-form-item label="手机号">
-              <el-input v-model="register.phone" maxlength="11" placeholder="11 位手机号" />
-            </el-form-item>
-            <el-form-item label="验证码">
-              <div class="code-row">
-                <el-input v-model="register.smsCode" maxlength="6" placeholder="6 位验证码" />
-                <el-button :disabled="countdown > 0" @click="sendCode('REGISTER', register.phone)">
-                  {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
-                </el-button>
+        <el-tabs v-model="tab">
+          <el-tab-pane label="登录" name="login">
+            <el-radio-group v-model="loginMode" size="small" class="mode-switch">
+              <el-radio-button value="password">口令登录</el-radio-button>
+              <el-radio-button value="sms">验证码登录</el-radio-button>
+            </el-radio-group>
+            <el-form label-position="top" @submit.prevent="submitLogin">
+              <el-form-item label="手机号">
+                <el-input v-model="login.phone" maxlength="11" placeholder="11 位手机号" />
+              </el-form-item>
+              <el-form-item v-if="loginMode === 'password'" label="口令">
+                <el-input v-model="login.password" type="password" show-password placeholder="至少 8 位" />
+              </el-form-item>
+              <el-form-item v-else label="验证码">
+                <div class="code-row">
+                  <el-input v-model="login.smsCode" maxlength="6" placeholder="6 位验证码" />
+                  <el-button :disabled="countdown > 0" @click="sendCode('LOGIN', login.phone)">
+                    {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-button type="primary" native-type="submit" :loading="loading" class="submit">登录</el-button>
+              <div class="login-hint">
+                <el-link type="primary" :underline="false" @click="openReset">忘记口令？用短信重置</el-link>
               </div>
-            </el-form-item>
-            <el-form-item label="口令（可空，空表示只用验证码登录）">
-              <el-input v-model="register.password" type="password" show-password placeholder="至少 8 位" />
-            </el-form-item>
-            <el-form-item label="租户名称（可空，默认用手机号后四位）">
-              <el-input v-model="register.tenantName" maxlength="64" placeholder="例如：青岛某某科技" />
-            </el-form-item>
-            <el-button type="primary" native-type="submit" :loading="loading" class="submit">注册并开通</el-button>
-          </el-form>
-        </el-tab-pane>
-      </el-tabs>
-    </div>
+            </el-form>
+          </el-tab-pane>
+
+          <el-tab-pane label="注册" name="register">
+            <el-form label-position="top" @submit.prevent="submitRegister">
+              <el-form-item label="手机号">
+                <el-input v-model="register.phone" maxlength="11" placeholder="11 位手机号" />
+              </el-form-item>
+              <el-form-item label="验证码">
+                <div class="code-row">
+                  <el-input v-model="register.smsCode" maxlength="6" placeholder="6 位验证码" />
+                  <el-button :disabled="countdown > 0" @click="sendCode('REGISTER', register.phone)">
+                    {{ countdown > 0 ? `${countdown}s` : '获取验证码' }}
+                  </el-button>
+                </div>
+              </el-form-item>
+              <el-form-item label="口令（可空，空表示只用验证码登录）">
+                <el-input v-model="register.password" type="password" show-password placeholder="至少 8 位" />
+              </el-form-item>
+              <el-form-item label="租户名称（可空，默认用手机号后四位）">
+                <el-input v-model="register.tenantName" maxlength="64" placeholder="例如：青岛某某科技" />
+              </el-form-item>
+              <el-button type="primary" native-type="submit" :loading="loading" class="submit">注册并开通</el-button>
+            </el-form>
+          </el-tab-pane>
+        </el-tabs>
+      </div>
+    </section>
 
     <el-dialog v-model="resetVisible" title="重置口令" width="380px" append-to-body>
       <el-form label-position="top" @submit.prevent="submitReset">
@@ -319,9 +343,7 @@ async function submitRegister() {
 /* 与管理台登录页同一套深色主视觉：底色、网格、辉光都取 --faq-hero-* */
 .auth-page {
   min-height: 100vh;
-  display: grid;
-  place-items: center;
-  padding: var(--faq-space-8) var(--faq-space-4);
+  display: flex;
   background:
     radial-gradient(900px 460px at 22% 8%, var(--faq-hero-glow-1), transparent 62%),
     radial-gradient(720px 420px at 88% 96%, var(--faq-hero-glow-2), transparent 60%),
@@ -338,19 +360,101 @@ async function submitRegister() {
     linear-gradient(var(--faq-hero-grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--faq-hero-grid) 1px, transparent 1px);
   background-size: 56px 56px;
-  mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(circle at 30% 35%, #000 0%, transparent 78%);
   pointer-events: none;
 }
 
-.auth-card {
+.auth-hero {
   position: relative;
-  width: 420px;
-  max-width: calc(100vw - 24px);
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--faq-space-8);
+  color: var(--faq-hero-text, #fff);
+}
+
+.hero-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-3);
+  font-size: var(--faq-font-md);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.hero-brand .logo {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.hero-body {
+  max-width: 520px;
+}
+
+.hero-body h2 {
+  margin: 0 0 var(--faq-space-4);
+  font-size: 30px;
+  line-height: 1.32;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: #fff;
+}
+
+.hero-body p {
+  margin: 0 0 var(--faq-space-6);
+  font-size: var(--faq-font-base);
+  line-height: var(--faq-lh-relaxed);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.hero-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--faq-space-3);
+}
+
+.hero-points li {
+  position: relative;
+  padding-left: var(--faq-space-5);
+  font-size: var(--faq-font-base);
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.hero-points li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faq-primary);
+  box-shadow: 0 0 0 3px rgba(45, 106, 230, 0.22);
+}
+
+.hero-foot {
+  display: flex;
+  gap: var(--faq-space-5);
+  font-size: var(--faq-font-xs);
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.auth-panel {
+  position: relative;
+  flex: 0 0 520px;
+  display: grid;
+  place-items: center;
+  padding: var(--faq-space-8) var(--faq-space-6);
   background: var(--faq-bg-card);
-  border: 1px solid var(--faq-border);
-  border-radius: 16px;
-  padding: var(--faq-space-8) var(--faq-space-6) var(--faq-space-6);
-  box-shadow: var(--faq-shadow-3);
+  box-shadow: -1px 0 0 var(--faq-border);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 360px;
 }
 
 .auth-brand {
@@ -388,6 +492,10 @@ h1 {
   margin: 2px 0 0;
   color: var(--faq-text-tertiary);
   font-size: var(--faq-font-xs);
+}
+
+.mode-switch {
+  margin-bottom: 14px;
 }
 
 .code-row {
@@ -435,10 +543,36 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 1023px) {
+  .auth-page {
+    display: grid;
+    place-items: center;
+    padding: var(--faq-space-8) var(--faq-space-4);
+  }
+
+  .auth-hero {
+    display: none;
+  }
+
+  .auth-panel {
+    flex: none;
+    width: 420px;
+    max-width: calc(100vw - 24px);
+    padding: var(--faq-space-8) var(--faq-space-6) var(--faq-space-6);
+    border: 1px solid var(--faq-border);
+    border-radius: 12px;
+    box-shadow: var(--faq-shadow-3);
+  }
+
   .auth-card {
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-panel {
+    width: 100%;
     padding: var(--faq-space-6) var(--faq-space-4) var(--faq-space-4);
-    border-radius: var(--faq-radius-lg);
   }
 }
 </style>
