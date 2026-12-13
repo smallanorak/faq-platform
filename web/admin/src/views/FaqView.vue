@@ -676,21 +676,25 @@ onMounted(async () => {
   flex-wrap: wrap;
   margin: 14px 0;
   padding: 10px 12px;
-  border: 1px solid #bfdbfe;
-  border-radius: 10px;
-  background: #eff6ff;
-  font-size: 13px;
+  border: 1px solid var(--faq-primary-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-primary-bg);
+  font-size: var(--faq-font-sm);
 }
 
 .question-cell {
   font-weight: 500;
-  color: var(--text);
+  color: var(--faq-text);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .sub-line {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
 }
 
 .tag-gap {
@@ -699,7 +703,7 @@ onMounted(async () => {
 
 .version-card {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--faq-radius-md);
   padding: 12px;
   margin-bottom: 10px;
 }
@@ -709,7 +713,7 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .version-question {
@@ -720,7 +724,7 @@ onMounted(async () => {
 .version-answer {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
   white-space: pre-wrap;
   max-height: 160px;
   overflow: auto;
@@ -736,16 +740,16 @@ onMounted(async () => {
 
 .import-tip {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .import-report {
   margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fafcff;
-  font-size: 13px;
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-bg-fill);
+  font-size: var(--faq-font-sm);
 }
 
 .import-errors {
@@ -753,9 +757,9 @@ onMounted(async () => {
   max-height: 180px;
   overflow: auto;
   padding: 8px;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  background: #fff7f7;
-  font-size: 12px;
+  border: 1px solid var(--faq-danger-border);
+  border-radius: var(--faq-radius-sm);
+  background: var(--faq-danger-bg);
+  font-size: var(--faq-font-xs);
 }
 </style>

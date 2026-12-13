@@ -220,16 +220,16 @@ onBeforeUnmount(() => {
 .trace-card {
   margin-top: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--faq-radius-md);
   padding: 12px 14px;
-  background: #fafcff;
+  background: var(--faq-bg-fill);
 }
 
 .trace-row {
   display: flex;
   gap: 14px;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
 }
 
 .trace-row .muted {

@@ -363,22 +363,22 @@ onMounted(load)
 
 .import-tip {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .import-report {
   margin-top: 14px;
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
   line-height: 1.8;
 }
 
 .import-warnings {
-  color: #b88230;
+  color: var(--faq-warning);
   margin-top: 6px;
 }
 
 .import-errors {
-  color: #c45656;
+  color: var(--faq-danger);
   margin-top: 6px;
 }
 </style>

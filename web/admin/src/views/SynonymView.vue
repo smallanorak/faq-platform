@@ -118,16 +118,16 @@ onMounted(load)
 <style scoped>
 .summary-text {
   margin-left: 8px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
   font-weight: 400;
 }
 
 .gap-card {
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--faq-radius-lg);
   padding: 14px;
   margin-bottom: 12px;
-  background: #fff;
+  background: var(--faq-bg-card);
 }
 
 .gap-head {
@@ -140,7 +140,7 @@ onMounted(load)
 
 .gap-question {
   margin-left: 8px;
-  font-size: 14px;
+  font-size: var(--faq-font-base);
 }
 
 .suggestions {
@@ -158,11 +158,11 @@ onMounted(load)
 
 .score-meta {
   margin-left: 4px;
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
 }
 
 .no-suggestion {
   margin-top: 10px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 </style>

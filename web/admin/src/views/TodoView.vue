@@ -203,26 +203,26 @@ onMounted(load)
 .summary-text {
   margin-left: 8px;
   font-weight: 400;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .variant-line {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
 }
 
 .similar-tip {
   margin: 0 0 12px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
   line-height: 1.7;
 }
 
 .score-good {
-  color: #15803d;
+  color: var(--faq-success);
   font-weight: 600;
 }
 
 .score-low {
-  color: #b91c1c;
+  color: var(--faq-danger);
 }
 </style>
