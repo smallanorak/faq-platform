@@ -288,6 +288,8 @@ http://localhost:8080/admin/
 
 线上环境的入口是 `http://www.nohub.site/faq/admin/`（nginx 把 `/faq/` 反代到业务端口，管理口另起在 8085 仅供健康检查）。
 
+**部署注意**：`/admin/` 与 `/console/` 都必须反代到同一个后端端口（当前 8082），前端产物打在 jar 的 `static/admin`、`static/console` 里，改完前端只要重新发布 jar 即生效。若把 `/console/` 配成指向一份静态目录副本（`alias /var/www/...`），门户会一直停在副本上，改了代码也看不到新版——这是排查过的真实坑。
+
 开发时在 `web/admin` 执行 `npm install && npm run dev`，生产构建 `npm run build` 输出到 `faq-platform-server/src/main/resources/static/admin`。`/admin.html` 只保留 302 兼容跳转，不再提供单文件静态页。
 
 > 不打算对外提供这个页面时，设 `FAQ_ADMIN_UI_ENABLED=false` 重启即可，`/admin/*` 直接 404，接口与 Swagger 不受影响。
@@ -323,7 +325,19 @@ http://localhost:8080/admin/
 - **只有一个账号**：登录配置里就是一组账号密码，没做多用户与角色互斥；要只读视角就另建一枚 `READONLY` 管理令牌，或把 `FAQ_ADMIN_LOGIN_ROLE` 设成 `READONLY`。
 - **页面本身不鉴权**：`/faq/admin/` 是公开静态前端，谁都能打开登录页，但没有账号密码换不到令牌，也就调不通任何接口。不想让它对外时设 `FAQ_ADMIN_UI_ENABLED=false`，该路径直接返回 404，也可以放在内网或网关后面。
 
-三张实拍（1440 宽，默认演示数据）：
+### 界面规范
+
+管理台的样式只有一份来源，改页面前先看这里：
+
+- **设计 token**：字号、间距、圆角、阴影、主色与语义色都在 `web/admin/src/tokens.css`，页面里不写 hex 与小数 px。`npm run lint:css`（stylelint）会拦 `color-no-hex` 和 `font-size: 12.5px` 这类写法，已串进 `npm run verify`
+- **表格密度**：正文 14px、行高约 45px、单元格上下 padding 6px，比默认主题一屏多出约 50% 的行；行内操作统一包 `.row-actions`，间距靠 `column-gap` 而不是 `el-button + el-button` 的 margin
+- **表格高度**：表头固定在卡片内，高度由 `useTableFill` 按「可视区剩余空间 − 分页条实测高度」算出并向下取整到整行，不再按页面写死 `calc(100vh - Npx)`；带 KPI 卡片、出现批量操作条时自动重算
+- **断点**：1280 以下侧栏自动收起为 64px 短标签导航（知识 / 话术 / 待办 / 同义 / 敏感 / 模型 / 回调 / 统计 / 审计，悬停给全名），手动收放后不被自动逻辑覆盖；1100 以下 KPI 卡片转两列；768 以下侧栏改抽屉，取消表格固定列改横向滚动，分页只留总数与页码
+- **可访问性**：`:focus-visible` 统一焦点环，抽屉与弹窗带 `aria-label`，`prefers-reduced-motion` 下关闭过渡
+
+设计方案与验收记录见 [docs/管理台视觉调整方案-2026-12-13.md](docs/管理台视觉调整方案-2026-12-13.md)，字体与排版取舍见 [docs/UI-字体与排版评审-2026-12-13.md](docs/UI-字体与排版评审-2026-12-13.md)。
+
+四张实拍（1440 宽，默认演示数据，随本轮视觉改造重拍）：
 
 **FAQ 管理**：状态/关键词/分类/标签四种条件组合，按状态给流转按钮，批量与导入导出都在这一页。
 
@@ -339,9 +353,9 @@ http://localhost:8080/admin/
 
 ![同义问法](docs/assets/admin-synonym.png)
 
-**租户管理**：开通、配额、启停，操作列四按钮单行不溢出；改配额会失效本实例缓存，多实例下其他节点等 TTL 过期。
+**敏感词库**：平台内置词条对所有租户生效且只读，租户自建词条可在这里增删改；动作分「打码」与「告警」，对平台词选「白名单」即豁免误伤。顶部四个数字是平台内置、本租户自建、当前生效、词库版本。
 
-![租户管理](docs/assets/admin-tenant.png)
+![敏感词库](docs/assets/admin-sensitive.png)
 
 ## 自助门户（Vue3）
 

@@ -42,7 +42,15 @@
         <el-button type="primary" plain @click="load(1)">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe empty-text="没有符合条件的审计记录">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="没有符合条件的审计记录"
+      >
         <el-table-column label="时间" width="180">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
@@ -76,6 +84,10 @@ import { tenantApi } from '@/api/tenant'
 import type { AuditRow } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { auth } from '@/stores/auth'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const actions = [
   'FAQ_CREATE',

@@ -12,7 +12,15 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有订阅，点右上角新建">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有订阅，点右上角新建"
+      >
         <el-table-column prop="id" label="ID" width="76" />
         <el-table-column prop="url" label="回调地址" min-width="280" show-overflow-tooltip />
         <el-table-column label="事件" width="200">
@@ -124,6 +132,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Delivery, Webhook } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const events = [
   'faq.created',

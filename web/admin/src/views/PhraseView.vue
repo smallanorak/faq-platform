@@ -14,7 +14,15 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有话术，点右上角新建">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有话术，点右上角新建"
+      >
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column label="场景" width="120">
           <template #default="{ row }">{{ sceneLabel(row.scene) }}</template>
@@ -145,6 +153,10 @@ import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Phrase, PhraseImportReport, PhraseTemplate } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const scenes = [
   { value: 'GREETING', text: '开场白' },

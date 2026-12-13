@@ -51,6 +51,7 @@ mvn -B -pl faq-platform-server -am test -Dtest=TenantIsolationItTest -Dsurefire.
 - 类与公开方法写 Javadoc，说明**为什么这么做**，而不是复述方法名
 - 指标、日志、审计不加高基数标签（`tenantId`、`traceId`、原始问题文本一律不进标签）
 - 注释用中文，标识符用英文
+- 管理台前端（`web/admin`）的样式只走 `src/tokens.css` 的变量：页面里不写 hex 颜色、不写小数 px 字号，`npm run lint:css` 会拦下来；列表页表格高度交给 `useTableFill`，不要按页面写 `calc(100vh - Npx)`
 
 ## 分支模型与提交 PR
 
@@ -75,7 +76,7 @@ GitHub 侧 `main` 已开分支保护（2026-12-09 起）：禁止强推、禁止
 
 - `Build & test (JDK 17)`：`-Pqa spotless:check` + `mvn -B verify` + K8s preflight
 - `Frontend (typecheck, lint, unit, e2e)`：门户前端，含「提交的 static/console 与构建结果一致」校验
-- `Admin frontend (typecheck, lint, build)`：管理台前端，含 static/admin 一致性校验
+- `Admin frontend (typecheck, lint, build)`：管理台前端，含型检、ESLint、stylelint（`lint:css`）与 static/admin 一致性校验
 
 直接 `git push origin main` 会被拒（`protected branch hook declined`）。Gitee 镜像侧没有等价规则，合并后 `git push gitee main` 快进即可。
 
