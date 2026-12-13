@@ -1080,6 +1080,12 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 错误映射：请求体 JSON 非法 400 `PARAM400`、参数取值非法 400、路径不存在 404 `NOTFOUND404`、方法不支持 405 `METHOD405`（响应带 `Allow` 头）、未暴露的 actuator 端点 404；只有未预期异常才返回 500 `SYS500`。`X-Timestamp` 秒级与毫秒级均被接受，秒级同样受时间窗约束。
 
+### 本地端到端自测
+
+单测覆盖不到「登录后按用户路径点一遍」的真实链路。发布前在维护者本机按下面四层过一遍：前端 `npm run verify`、后端受影响模块 `mvn -pl <module> -am test`、端到端接口脚本（真实租户口令登录门户，断言响应字段而不只看 200）、浏览器逐路由遍历 1440 / 390 两个视口。
+
+端到端脚本是维护者本地文件（`.local-*` 已在 `.gitignore` 中），不入库；它的覆盖清单、断言口径和复跑步骤见 [`docs/本地自测记录-2026-12-13.md`](docs/本地自测记录-2026-12-13.md)。最近一次结果：后端 603 个用例、端到端 22 项、11 条路由 × 2 个视口全部通过。
+
 ### CI 与覆盖率门禁
 
 `.github/workflows/build.yml`：推送到 `main` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（当前 672 个用例，其中 6 个 Testcontainers 集成用例在无 Docker 环境自动跳过），并执行前端 `typecheck + lint + Vitest + build + Playwright` 与 K8s preflight。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`：先校验 tag 提交在 `main` 上、tag 版本与 `pom.xml` 一致，再执行 `mvn verify` 和格式门禁，最后构建 jar 与 quickstart 包并发布 Release，不再用 `-DskipTests` 跳过测试。
