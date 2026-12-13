@@ -333,7 +333,9 @@ http://localhost:8080/admin/
 - **表格密度**：正文 14px、行高约 45px、单元格上下 padding 6px，比默认主题一屏多出约 50% 的行；行内操作统一包 `.row-actions`，间距靠 `column-gap` 而不是 `el-button + el-button` 的 margin
 - **表格高度**：表头固定在卡片内，高度由 `useTableFill` 按「可视区剩余空间 − 分页条实测高度」算出并向下取整到整行，不再按页面写死 `calc(100vh - Npx)`；带 KPI 卡片、出现批量操作条时自动重算
 - **断点**：1280 以下侧栏自动收起为 64px 短标签导航（FAQ / 话术 / 待办 / 同义 / 敏感 / 模型 / 回调 / 统计 / 审计，悬停给全名），手动收放后不被自动逻辑覆盖；1100 以下 KPI 卡片转两列；768 以下侧栏改抽屉，取消表格固定列改横向滚动，分页只留总数与页码
-- **窄屏弹窗**：编辑弹窗的宽度是组件 inline style，统一用 `max-width: calc(100vw - 24px)` 兜在视口内，抽屉限制 `100vw`；768 以下弹窗贴顶、内容区自己滚，页脚按钮始终留在屏幕里。不改各页写死的 720/760/860，新页面也不会踩坑`n- **可访问性**：`:focus-visible` 统一焦点环，抽屉与弹窗带 `aria-label`，`prefers-reduced-motion` 下关闭过渡
+- **窄屏弹窗**：编辑弹窗的宽度是组件 inline style，统一用 `max-width: calc(100vw - 24px)` 兜在视口内，抽屉限制 `100vw`；768 以下弹窗贴顶、内容区自己滚，页脚按钮始终留在屏幕里。不改各页写死的 720/760/860，新页面也不会踩坑
+- **手机端卡片**：768 以下 FAQ、话术、未命中待办、负反馈四类列表由表格切成卡片（`.mobile-cards / .mobile-card*` 一组通用类），一条记录一张卡，结论和操作都在首屏，不再靠横向滚动找列。判断用 `useMediaQuery('(max-width: 768px)')`，与 CSS 断点同一口径
+- **可访问性**：`:focus-visible` 统一焦点环，抽屉与弹窗带 `aria-label`，`prefers-reduced-motion` 下关闭过渡
 
 设计方案与验收记录见 [docs/管理台视觉调整方案-2026-12-13.md](docs/管理台视觉调整方案-2026-12-13.md)，字体与排版取舍见 [docs/UI-字体与排版评审-2026-12-13.md](docs/UI-字体与排版评审-2026-12-13.md)。
 
@@ -357,9 +359,11 @@ http://localhost:8080/admin/
 
 ![敏感词库](docs/assets/admin-sensitive.png)
 
-手机端（390 宽）：表格保留横向滚动但不再固定操作列，主列先给结论；分页总数独占一行，页码与翻页排在第二行；新建/编辑弹窗收在视口内，内容超长时在弹窗里滚，底部按钮始终可见。
+手机端（390 宽）：FAQ、话术、待办、负反馈四个列表切成卡片，一条记录一张卡，状态、正文与动作都在一列内读完；分页总数独占一行，页码与翻页排在第二行；新建/编辑弹窗收在视口内，内容超长时在弹窗里滚，底部按钮始终可见。
 
-![手机端列表](docs/assets/admin-mobile-list.png)
+![手机端 FAQ 卡片](docs/assets/admin-mobile-list.png)
+
+![手机端话术卡片](docs/assets/admin-mobile-phrase.png)
 
 ![手机端弹窗](docs/assets/admin-mobile-dialog.png)
 

@@ -883,6 +883,53 @@ h4 {
     height: 240px;
   }
 
+  /* 手机端 FAQ 列表卡片：表格 7 列横拖看不全，改逐条卡片 */
+  .mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--faq-space-2);
+  }
+
+  .mobile-card {
+    border: 1px solid var(--faq-border);
+    border-radius: var(--faq-radius-md);
+    padding: var(--faq-space-3);
+    min-width: 0;
+  }
+
+  .mobile-card-top {
+    display: flex;
+    align-items: center;
+    gap: var(--faq-space-2);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-title {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-base);
+    font-weight: 600;
+    line-height: var(--faq-lh-normal);
+  }
+
+  .mobile-card-text {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-sm);
+    line-height: var(--faq-lh-relaxed);
+    color: var(--faq-text-secondary);
+  }
+
+  .mobile-card-meta {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-actions {
+    margin-top: var(--faq-space-2);
+    padding-top: var(--faq-space-2);
+    border-top: 1px solid var(--faq-border-light);
+    column-gap: var(--faq-space-4);
+  }
+
   .topbar-title .crumb,
   .topbar-title .sep {
     display: none;

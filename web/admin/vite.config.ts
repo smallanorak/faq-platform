@@ -22,11 +22,14 @@ export default defineConfig({
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
-        // 依赖单独成块：改业务代码不会让浏览器重下 Element 与 echarts
-        manualChunks: {
-          'vendor-vue': ['vue', 'vue-router'],
-          'vendor-element': ['element-plus'],
-          'vendor-echarts': ['echarts/core', 'echarts/charts', 'echarts/components', 'echarts/renderers']
+        // 依赖单独成块：改业务代码不会让浏览器重下 Element 与 echarts。
+        // 用函数形式，只给已经在图里的模块分组，不强行把包入口拉进来
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (id.includes('element-plus')) return 'vendor-element'
+          if (id.includes('/echarts/') || id.includes('/zrender/')) return 'vendor-echarts'
+          if (id.includes('/vue/') || id.includes('/@vue/') || id.includes('vue-router')) return 'vendor-vue'
+          return
         }
       }
     }

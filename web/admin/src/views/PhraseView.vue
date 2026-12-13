@@ -15,6 +15,7 @@
 
     <div class="card">
       <el-table
+        v-if="!isMobile"
         ref="tableRef"
         v-loading="loading"
         :data="rows"
@@ -54,6 +55,28 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 手机端：话术正文在表格里被截断，卡片直接给两行正文 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">还没有话术，点右上角新建</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag size="small" effect="plain">{{ sceneLabel(row.scene) }}</el-tag>
+            <el-tag :type="row.enabled ? 'success' : 'info'" effect="light" size="small">
+              {{ row.enabled ? '启用' : '停用' }}
+            </el-tag>
+            <span class="muted mono">#{{ row.id }}</span>
+          </div>
+          <div class="mobile-card-title">{{ row.title || '未命名话术' }}</div>
+          <div class="mobile-card-text line-2">{{ row.content }}</div>
+          <div class="mobile-card-meta muted">排序 {{ row.sortNo }} · 更新 {{ formatTime(row.updatedAt) }}</div>
+          <div class="row-actions mobile-card-actions">
+            <el-button link type="primary" @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+            <el-button link @click="openEditor(row)">编辑</el-button>
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </div>
+        </article>
+      </div>
     </div>
 
     <el-dialog v-model="editorVisible" :title="editingId ? `编辑话术 #${editingId}` : '新建话术'" width="560px" destroy-on-close>
@@ -154,9 +177,11 @@ import { tenantApi } from '@/api/tenant'
 import type { Phrase, PhraseImportReport, PhraseTemplate } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 const tableRef = ref()
 const { tableMax } = useTableFill(() => tableRef.value)
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const scenes = [
   { value: 'GREETING', text: '开场白' },
