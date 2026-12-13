@@ -1,4 +1,4 @@
-import{E as f}from"./vendor-element-5Iu2wWiT.js";import{r as T,a as O,_ as Q}from"./index-BEGNFwB7.js";import{L as X,S as C,U as u,a5 as l,$ as t,am as n,R as v,a3 as p,T as $,a2 as h,K as J,a4 as U,r as _,f as W}from"./vendor-vue-HvX65NEh.js";import"./vendor-utils-gsxFlaId.js";const Z={class:"sample-row"},ee={class:"head"},le={key:0,class:"sub"},te={class:"footer"},A=`## 怎么创建销售订单
+import{E as f}from"./vendor-element-5Iu2wWiT.js";import{r as T,a as O,_ as Q}from"./index-DPhBKt8m.js";import{L as X,S as C,U as u,a5 as l,$ as t,am as n,R as v,a3 as p,T as $,a2 as h,K as J,a4 as U,r as _,f as W}from"./vendor-vue-HvX65NEh.js";import"./vendor-utils-gsxFlaId.js";const Z={class:"sample-row"},ee={class:"head"},le={key:0,class:"sub"},te={class:"footer"},A=`## 怎么创建销售订单
 
 登录后进入「销售」→「订单」，点「新建」，选择客户与商品，确认数量与价格后保存。保存后订单列表里会出现订单号。
 
