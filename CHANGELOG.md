@@ -16,7 +16,7 @@
 - 管理台窄屏收口：弹窗与抽屉的宽度来自组件 inline style，统一加 `max-width` 兜在视口内，768 以下弹窗贴顶、内容区自滚、页脚按钮留在屏内；卡片补 `min-width: 0`，修掉 390 宽下统计页被表格最小内容宽度撑出 28px、敏感词页分页撑出 5px 的问题；分页在窄屏把总数单独占一行。
 - 管理台打包：统计页 echarts 改 `echarts/core` 按需引入（该路由 chunk 1041KB → 488KB），vue / element-plus / echarts 拆成独立 vendor chunk，echarts 仍随统计路由懒加载；改业务代码不再让浏览器重下依赖包。
 - 前端守卫：新增 stylelint 配置（`.vue` 用 `postcss-html`、`**/*.css` 用 `postcss`），拦 `color-no-hex` 与小数 px，`npm run verify` 串联 typecheck / eslint / lint:css / build。
-- 管理台手机端卡片：768 以下 FAQ、话术、未命中待办、负反馈四类列表不再靠表格横向滚动——按 `useMediaQuery('(max-width: 768px)')` 切成卡片（`.mobile-cards / .mobile-card*` 通用类），一条记录一张卡，标签、正文摘要与操作同屏可见；桌面仍用表格，两套 DOM 互斥渲染。
+- 管理台手机端卡片：768 以下 FAQ、话术、未命中待办、负反馈、审计五类列表不再靠表格横向滚动——按 `useMediaQuery('(max-width: 768px)')` 切成卡片（`.mobile-cards / .mobile-card*` 通用类），一条记录一张卡，标签、正文摘要与操作同屏可见；审计把动作提到第一行（桌面表头第一列是时间，手机上动作和对象要横滑才看得到）；桌面仍用表格，两套 DOM 互斥渲染。
 - 文档：README 增补「界面规范」一节并重拍四张管理台截图；`docs/管理台视觉调整方案-2026-12-13.md` 补落地记录与验收数据；`CONTRIBUTING.md` 的 CI 说明补上 stylelint，`docs/分支与发布流程.md` 补部署侧 Gitee 优先的拉取顺序。
 
 ### Added
