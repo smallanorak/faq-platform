@@ -48,6 +48,7 @@
       </div>
 
       <el-table
+        v-if="!isMobile"
         ref="tableRef"
         v-loading="loading"
         :data="rows"
@@ -109,6 +110,45 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 手机端：表格 7 列在 390 宽只能横着拖，改成逐条卡片，主问题与动作都在首屏 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有符合条件的 FAQ</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="statusType(row.status)" effect="light" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <span class="muted mono">#{{ row.id }}</span>
+            <span class="muted">权重 {{ row.weight }}</span>
+          </div>
+          <div class="mobile-card-title">{{ row.question }}</div>
+          <div v-if="row.answer" class="mobile-card-text line-2">{{ row.answer }}</div>
+          <div class="mobile-card-meta muted">
+            {{ categoryName(row.categoryId) }}
+            <template v-if="row.synonyms?.length"> · 同义 {{ row.synonyms.length }} 条</template>
+            <template v-if="row.tags?.length"> · {{ row.tags.slice(0, 3).join(' / ') }}</template>
+          </div>
+          <div class="row-actions mobile-card-actions">
+            <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
+            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="transition(row, 'submit', '提交审核')">
+              提交审核
+            </el-button>
+            <el-button v-if="row.status === 'PENDING'" link type="success" @click="transition(row, 'publish', '发布')">
+              发布
+            </el-button>
+            <el-button v-if="row.status === 'PENDING'" link type="warning" @click="transition(row, 'reject', '驳回')">
+              驳回
+            </el-button>
+            <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="transition(row, 'offline', '下线')">
+              下线
+            </el-button>
+            <el-button v-if="row.status === 'OFFLINE'" link type="success" @click="transition(row, 'publish', '重新发布')">
+              重新发布
+            </el-button>
+            <el-button link @click="openVersions(row)">版本</el-button>
+            <el-button link type="danger" @click="removeFaq(row)">删除</el-button>
+          </div>
+        </article>
+      </div>
 
       <div class="pager">
         <span class="muted">共 {{ total }} 条</span>
@@ -252,7 +292,11 @@ import { tenantApi } from '@/api/tenant'
 import type { Category, FaqItem, FaqVersion, ImportReport, TagCount } from '@/api/types'
 import { errorMessage, notifyError } from '@/api/http'
 import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 const { tableMax } = useTableFill(() => tableRef.value)
+
+// 768 以下换卡片列表：7 列表格在手机上一行只能看到一个半列
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const route = useRoute()
 

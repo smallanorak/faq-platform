@@ -53,6 +53,7 @@
       </div>
 
       <el-table
+        v-if="!isMobile"
         ref="tableRef"
         v-loading="loading"
         :data="rows"
@@ -106,6 +107,35 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 手机端：5 列在 390 宽只看得见词条与类别，改逐条卡片 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有查到词条</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="actionTag(row.action)" effect="light" size="small">{{ actionLabel(row.action) }}</el-tag>
+            <el-tag :type="row.enabled ? 'success' : 'info'" effect="light" size="small">
+              {{ row.enabled ? '生效' : '停用' }}
+            </el-tag>
+            <el-tag size="small" :type="row.source === 'SYSTEM' ? 'info' : 'success'" effect="plain">
+              {{ row.source === 'SYSTEM' ? '平台内置' : row.source === 'IMPORT' ? '导入' : '手工' }}
+            </el-tag>
+          </div>
+          <div class="mobile-card-title mono">{{ masked ? mask(row.word) : row.word }}</div>
+          <div class="mobile-card-meta muted">
+            {{ categoryLabel(row.category) }} · 更新 {{ formatTime(row.updatedAt) }}
+          </div>
+          <div class="row-actions mobile-card-actions">
+            <template v-if="scope === 'builtin'">
+              <el-button text type="primary" @click="openWhitelist(row)">加白名单</el-button>
+            </template>
+            <template v-else>
+              <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+              <el-button text type="danger" @click="removeWord(row)">删除</el-button>
+            </template>
+          </div>
+        </article>
+      </div>
 
       <div class="pager">
         <el-pagination
@@ -165,9 +195,11 @@ import { tenantApi } from '@/api/tenant'
 import type { SensitiveWord, SensitiveWordSummary } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 const tableRef = ref()
 const { tableMax } = useTableFill(() => tableRef.value)
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },
