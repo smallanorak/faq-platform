@@ -168,7 +168,7 @@ onMounted(load)
     <p class="page-sub">平台默认模型由平台统一配置；自有模型需套餐支持，Key 加密入库、查询只回掩码。</p>
 
     <el-row :gutter="18">
-      <el-col :span="14">
+      <el-col :xs="24" :sm="14">
         <el-card v-loading="loading">
           <template #header><b>模型来源</b></template>
           <el-radio-group v-model="form.source" @change="onSourceChange">
@@ -228,7 +228,7 @@ onMounted(load)
         </el-card>
       </el-col>
 
-      <el-col :span="10">
+      <el-col :xs="24" :sm="10">
         <el-card>
           <template #header><b>当前状态</b></template>
           <el-descriptions :column="1" border>
@@ -299,7 +299,7 @@ onMounted(load)
   margin-top: 18px;
 }
 .msg {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
   margin-top: 10px;
 }
@@ -312,11 +312,11 @@ onMounted(load)
   gap: 10px;
 }
 .card-head span {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .target {
-  color: #9ca3af;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 :deep(.message-cell .cell) {
@@ -325,3 +325,4 @@ onMounted(load)
   line-height: 1.5;
 }
 </style>
+

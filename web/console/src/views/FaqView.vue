@@ -188,12 +188,12 @@ onMounted(load)
           <el-input v-model="form.answer" type="textarea" :rows="6" maxlength="20000" show-word-limit />
         </el-form-item>
         <el-row :gutter="12">
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="标签（回车添加）">
               <el-select v-model="form.tags" multiple filterable allow-create default-first-option style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="同义问法（回车添加）">
               <el-select v-model="form.synonyms" multiple filterable allow-create default-first-option style="width: 100%" />
             </el-form-item>
@@ -220,3 +220,4 @@ onMounted(load)
   flex-wrap: wrap;
 }
 </style>
+

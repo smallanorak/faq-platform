@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { request } from '@/utils/request'
+import { billStatusLabel, billStatusType, billingModeLabel } from '@/utils/labels'
 
 interface Plan {
   code: string
@@ -409,7 +410,9 @@ onMounted(async () => {
         </div>
         <el-table :data="bills" empty-text="还没有出账">
           <el-table-column prop="period" label="账期" width="120" />
-          <el-table-column prop="billingMode" label="计费方式" width="120" />
+          <el-table-column label="计费方式" width="120">
+            <template #default="{ row }">{{ billingModeLabel(row.billingMode) }}</template>
+          </el-table-column>
           <el-table-column prop="calls" label="调用次数" width="120" />
           <el-table-column label="token" width="120">
             <template #default="{ row }">{{ row.tokens.toLocaleString() }}</template>
@@ -420,7 +423,11 @@ onMounted(async () => {
           <el-table-column label="已付" width="120">
             <template #default="{ row }">{{ yuan(row.paidCent ?? 0) }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag :type="billStatusType(row.status)" size="small">{{ billStatusLabel(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="issuedAt" label="出账时间" min-width="170" />
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
@@ -553,23 +560,38 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* 四块数据 + 充值按钮：自动折行，390 下按两列排，不再横向溢出 */
 .overview {
-  display: flex;
-  align-items: center;
-  gap: 48px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--faq-space-4) var(--faq-space-6);
+  align-items: start;
+}
+.overview > .el-button {
+  justify-self: start;
+  align-self: center;
+}
+@media (max-width: 560px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview > .el-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 .overview .label {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .overview .value {
   font-size: 22px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--faq-text);
   margin-top: 6px;
 }
 .overview .sub {
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
   margin-top: 4px;
 }
@@ -581,15 +603,15 @@ onMounted(async () => {
 .amount {
   font-size: 20px;
   font-weight: 700;
-  color: #2f5fd0;
+  color: var(--faq-primary);
 }
 .amount-hint {
   margin-left: 8px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .plan {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--faq-border);
   height: 100%;
 }
 .plan :deep(.el-card__body) {
@@ -601,8 +623,8 @@ onMounted(async () => {
   margin-top: auto;
 }
 .plan.active {
-  border-color: #2f5fd0;
-  box-shadow: 0 0 0 1px #2f5fd0 inset;
+  border-color: var(--faq-primary);
+  box-shadow: 0 0 0 1px var(--faq-primary) inset;
 }
 .plan-name {
   font-size: 16px;
@@ -611,19 +633,19 @@ onMounted(async () => {
 .plan-price {
   font-size: 24px;
   font-weight: 700;
-  color: #2f5fd0;
+  color: var(--faq-primary);
   margin: 10px 0;
 }
 .plan-price .unit {
   font-size: 12px;
   font-weight: 400;
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
 }
 .plan-list {
   list-style: none;
   padding: 0;
   margin: 0 0 16px;
-  color: #4b5563;
+  color: var(--faq-text-secondary);
   font-size: 13px;
   line-height: 1.9;
   min-height: 120px;
@@ -638,8 +660,8 @@ onMounted(async () => {
   margin-left: 6px;
   padding: 0 6px;
   border-radius: 8px;
-  background: #d93025;
-  color: #fff;
+  background: var(--faq-danger);
+  color: var(--faq-bg-card);
   font-size: 11px;
   line-height: 16px;
 }
@@ -648,14 +670,14 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 0;
-  border-bottom: 1px solid #f1f3f5;
-  color: #6b7280;
+  border-bottom: 1px solid var(--faq-border-light);
+  color: var(--faq-text-tertiary);
 }
 .notice-item:last-child {
   border-bottom: none;
 }
 .notice-item.unread .notice-title {
-  color: #1f2937;
+  color: var(--faq-text);
   font-weight: 600;
 }
 .notice-title {
@@ -668,7 +690,7 @@ onMounted(async () => {
 }
 .notice-item .sub {
   font-size: 12px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   margin-top: 4px;
 }
 </style>

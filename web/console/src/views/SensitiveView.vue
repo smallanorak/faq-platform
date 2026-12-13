@@ -443,7 +443,7 @@ onMounted(async () => {
   flex-wrap: wrap;
 }
 .muted {
-  color: #909399;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .import-tools {
@@ -462,16 +462,16 @@ onMounted(async () => {
   display: flex;
   justify-content: space-between;
   padding: 10px 12px;
-  background: #f5f7fa;
+  background: var(--faq-bg-fill);
   border-radius: 6px;
 }
 .cat-name {
-  color: #606266;
+  color: var(--faq-text-secondary);
   font-size: 13px;
 }
 .cat-count {
   font-weight: 600;
-  color: #303133;
+  color: var(--faq-text);
 }
 .hint {
   margin: 12px 0 0;
@@ -485,6 +485,6 @@ onMounted(async () => {
 .sanitized {
   margin-top: 10px;
   font-size: 13px;
-  color: #303133;
+  color: var(--faq-text);
 }
 </style>

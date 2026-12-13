@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { request } from '@/utils/request'
+import { appSourceLabel, appStatusLabel } from '@/utils/labels'
 
 interface AppItem {
   appId: string
@@ -226,10 +227,14 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'" size="small">{{ row.status }}</el-tag>
+            <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'" size="small">
+              {{ appStatusLabel(row.status) }}
+            </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="source" label="来源" width="90" />
+        <el-table-column label="来源" width="100">
+          <template #default="{ row }">{{ appSourceLabel(row.source) }}</template>
+        </el-table-column>
         <el-table-column label="网络访问" width="110">
           <template #default="{ row }">
             <el-tag :type="policyTag(row.ipPolicyMode).type" size="small">{{ policyTag(row.ipPolicyMode).label }}</el-tag>
@@ -400,8 +405,8 @@ onMounted(load)
   align-items: center;
 }
 .code {
-  background: #0f172a;
-  color: #d7e3ff;
+  background: var(--faq-sidebar-bg);
+  color: var(--faq-sidebar-text);
   padding: 16px;
   border-radius: 8px;
   overflow: auto;
@@ -411,11 +416,11 @@ onMounted(load)
   margin-top: 16px;
 }
 .label {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .hint {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
   line-height: 1.5;
   margin-top: 6px;
@@ -423,7 +428,7 @@ onMounted(load)
 .secret {
   margin-top: 6px;
   padding: 10px 12px;
-  background: #f5f7fb;
+  background: var(--faq-bg-fill);
   border-radius: 8px;
   word-break: break-all;
 }

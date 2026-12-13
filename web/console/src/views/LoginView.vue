@@ -316,83 +316,129 @@ async function submitRegister() {
 </template>
 
 <style scoped>
+/* 与管理台登录页同一套深色主视觉：底色、网格、辉光都取 --faq-hero-* */
 .auth-page {
   min-height: 100vh;
   display: grid;
   place-items: center;
-  background: linear-gradient(135deg, #14213d, #2f5a9a);
+  padding: var(--faq-space-8) var(--faq-space-4);
+  background:
+    radial-gradient(900px 460px at 22% 8%, var(--faq-hero-glow-1), transparent 62%),
+    radial-gradient(720px 420px at 88% 96%, var(--faq-hero-glow-2), transparent 60%),
+    linear-gradient(158deg, var(--faq-hero-bg-1), var(--faq-hero-bg-2) 52%, var(--faq-hero-bg-3));
+  position: relative;
+  overflow: hidden;
 }
+
+.auth-page::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--faq-hero-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--faq-hero-grid) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(circle at 50% 40%, #000 0%, transparent 78%);
+  pointer-events: none;
+}
+
 .auth-card {
+  position: relative;
   width: 420px;
-  max-width: calc(100vw - 32px);
-  background: #fff;
-  border-radius: 14px;
-  padding: 28px 30px 30px;
-  box-shadow: 0 20px 60px rgba(10, 20, 40, 0.35);
+  max-width: calc(100vw - 24px);
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: 16px;
+  padding: var(--faq-space-8) var(--faq-space-6) var(--faq-space-6);
+  box-shadow: var(--faq-shadow-3);
 }
+
 .auth-brand {
   display: flex;
-  gap: 12px;
+  gap: var(--faq-space-3);
   align-items: center;
-  margin-bottom: 8px;
+  margin-bottom: var(--faq-space-2);
 }
+
 .logo {
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--faq-radius-md);
   overflow: hidden;
   display: grid;
   place-items: center;
+  flex: none;
 }
+
 .logo img {
   width: 100%;
   height: 100%;
   display: block;
 }
+
 h1 {
-  font-size: 20px;
+  font-size: var(--faq-font-xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   margin: 0;
+  color: var(--faq-text);
 }
+
 .auth-brand p {
   margin: 2px 0 0;
-  color: #6b7280;
-  font-size: 12px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-xs);
 }
+
 .code-row {
   display: flex;
-  gap: 10px;
+  gap: var(--faq-space-2);
   width: 100%;
 }
+
 .submit {
   width: 100%;
-  margin-top: 6px;
+  margin-top: var(--faq-space-1);
 }
+
 .login-hint {
-  margin-top: 10px;
+  margin-top: var(--faq-space-2);
   text-align: right;
 }
+
 .code-tip {
-  margin: 0 0 14px;
-  color: #6b7280;
-  font-size: 12px;
-  line-height: 1.6;
+  margin: 0 0 var(--faq-space-3);
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-xs);
+  line-height: var(--faq-lh-relaxed);
 }
+
 .code-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 34px;
+  font-family: var(--faq-font-mono);
+  font-size: 32px;
   font-weight: 700;
-  letter-spacing: 10px;
+  letter-spacing: 8px;
   text-align: center;
-  padding: 14px 0 14px 10px;
-  border-radius: 10px;
-  background: #f1f5fb;
-  color: #1e3a5f;
+  padding: var(--faq-space-3) 0 var(--faq-space-3) var(--faq-space-2);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-bg-fill);
+  color: var(--faq-text);
   user-select: all;
 }
+
 .code-meta {
-  margin: 10px 0 0;
+  margin: var(--faq-space-2) 0 0;
   text-align: center;
-  color: #6b7280;
-  font-size: 12px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: var(--faq-space-6) var(--faq-space-4) var(--faq-space-4);
+    border-radius: var(--faq-radius-lg);
+  }
 }
 </style>

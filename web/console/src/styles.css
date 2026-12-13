@@ -1,60 +1,94 @@
-:root {
-  --brand: #1f3a68;
-  --brand-light: #2f5a9a;
-  --bg: #f5f7fb;
-}
+/* 门户全局样式：只放跨页面的骨架与通用类，页面内布局留在各组件的 scoped 块里。
+ * 颜色/字号/圆角一律取 tokens.css 的变量，避免两个应用各长一套。 */
 
 * {
   box-sizing: border-box;
 }
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background: var(--bg);
-  color: #1f2329;
+html,
+body,
+#app {
+  height: 100%;
 }
 
+body {
+  margin: 0;
+  font-family: var(--faq-font-family);
+  font-size: var(--faq-font-base);
+  line-height: var(--faq-lh-normal);
+  color: var(--faq-text);
+  background: var(--faq-bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--faq-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--faq-primary-hover);
+}
+
+/* 页面标题层：标题 + 一句话说明，列表页统一用它开头 */
 .page-title {
-  margin: 0 0 4px;
-  font-size: 20px;
+  margin: 0 0 var(--faq-space-1);
+  font-size: var(--faq-font-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--faq-text);
 }
 
 .page-sub {
-  margin: 0 0 20px;
-  color: #6b7280;
-  font-size: 13px;
+  margin: 0 0 var(--faq-space-5);
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
+}
+
+/* 通用卡片：和管理台 .card 对齐（白底 + 发丝线 + 12px 圆角，几乎不留投影） */
+.card {
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-5);
 }
 
 .stat-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+  gap: var(--faq-space-4);
+  margin-bottom: var(--faq-space-5);
 }
 
 .stat-card {
-  background: #fff;
-  border-radius: 10px;
-  padding: 18px 20px;
-  border: 1px solid #e8ecf3;
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-4) var(--faq-space-5);
+  box-shadow: var(--faq-shadow-1);
+  transition: border-color 0.15s ease;
+}
+
+.stat-card:hover {
+  border-color: var(--faq-primary-border);
 }
 
 .stat-card .label {
-  color: #6b7280;
-  font-size: 13px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
 .stat-card .value {
-  margin-top: 8px;
-  font-size: 26px;
-  font-weight: 600;
+  margin-top: var(--faq-space-2);
+  font-size: var(--faq-font-2xl);
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  color: var(--faq-text);
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--faq-font-mono);
 }
 
 .num {
@@ -62,6 +96,75 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Element Plus 结构性覆盖：圆角/边框跟 token 走，阴影只留一层 */
 .el-card {
-  border-radius: 10px;
+  --el-card-border-color: var(--faq-border);
+  --el-card-padding: var(--faq-space-5);
+  border-radius: var(--faq-radius-lg);
+  box-shadow: var(--faq-shadow-1) !important;
+}
+
+.el-card__header {
+  border-bottom-color: var(--faq-border-light);
+  font-weight: 600;
+}
+
+.el-table {
+  --el-table-header-bg-color: var(--faq-bg-fill);
+  --el-table-border-color: var(--faq-border-light);
+  --el-table-row-hover-bg-color: var(--faq-bg-fill);
+  font-size: var(--faq-font-sm);
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
+}
+
+.el-dialog {
+  border-radius: var(--faq-radius-lg);
+  max-width: calc(100vw - 24px);
+}
+
+/* 加载失败提示：接口挂了要告诉用户能重试，而不是停在空值 */
+.load-error {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-3);
+  margin-bottom: var(--faq-space-4);
+  padding: var(--faq-space-2) var(--faq-space-3);
+  border: 1px solid var(--faq-danger-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-danger-bg);
+  color: var(--faq-danger);
+  font-size: var(--faq-font-sm);
+}
+
+.load-error .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.el-tag {
+  font-weight: 500;
+}
+
+/* 手机端导航抽屉：Drawer 节点挂在 body 下，scoped 样式够不到，只能写全局 */
+.nav-drawer .el-drawer__body {
+  padding: 0;
+  background: var(--faq-sidebar-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+@media (max-width: 768px) {
+  .page-title {
+    font-size: var(--faq-font-lg);
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--faq-space-3);
+  }
 }

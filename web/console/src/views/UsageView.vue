@@ -37,17 +37,22 @@ const trend = ref<Point[]>([])
 const missed = ref<Missed[]>([])
 const days = ref(30)
 const chartEl = ref<HTMLDivElement>()
+const loading = ref(false)
+const failed = ref(false)
 let chart: echarts.ECharts | null = null
 
 async function load() {
-  const [o, t, m] = await Promise.all([
+  loading.value = true
+  const [o, t, m] = await Promise.allSettled([
     request<Overview>({ url: '/usage/overview', method: 'get' }),
     request<Point[]>({ url: '/usage/trend', method: 'get', params: { days: days.value } }),
     request<Missed[]>({ url: '/usage/top-missed', method: 'get', params: { days: days.value, limit: 10 } })
   ])
-  overview.value = o
-  trend.value = t
-  missed.value = m
+  if (o.status === 'fulfilled') overview.value = o.value
+  if (t.status === 'fulfilled') trend.value = t.value
+  if (m.status === 'fulfilled') missed.value = m.value
+  failed.value = [o, t, m].some((item) => item.status === 'rejected')
+  loading.value = false
   render()
 }
 
@@ -102,6 +107,11 @@ onBeforeUnmount(() => {
     <h2 class="page-title">用量统计</h2>
     <p class="page-sub">历史日期读日聚合、今天读明细，缺数据的天补 0，保证曲线连续。</p>
 
+    <div v-if="failed" class="load-error">
+      <span class="grow">这次没取到完整数据，曲线和列表可能缺项。</span>
+      <el-button link type="danger" :loading="loading" @click="load">重试</el-button>
+    </div>
+
     <div class="toolbar">
       <el-radio-group v-model="days" @change="load">
         <el-radio-button :value="7">近 7 天</el-radio-button>
@@ -120,7 +130,7 @@ onBeforeUnmount(() => {
 
     <el-card style="margin-bottom: 18px">
       <template #header><b>请求趋势</b></template>
-      <div ref="chartEl" style="height: 320px"></div>
+      <div ref="chartEl" v-loading="loading" class="chart-box"></div>
     </el-card>
 
     <el-card>
@@ -135,8 +145,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.chart-box {
+  height: 320px;
+}
+
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-bottom: 18px;

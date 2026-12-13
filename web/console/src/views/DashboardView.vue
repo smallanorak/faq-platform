@@ -40,6 +40,8 @@ interface BillingOverview {
 const data = ref<Overview | null>(null)
 const billing = ref<BillingOverview | null>(null)
 const chartEl = ref<HTMLDivElement>()
+const loading = ref(false)
+const failed = ref(false)
 let chart: echarts.ECharts | null = null
 
 function percent(used: number, total: number) {
@@ -47,15 +49,19 @@ function percent(used: number, total: number) {
   return Math.min(100, Math.round((used * 10000) / total) / 100)
 }
 
+/** 三个接口互不依赖，用 allSettled：某一块挂了其余照常出数 */
 async function load() {
-  const [overview, trend, billingData] = await Promise.all([
+  loading.value = true
+  const [overview, trend, billingData] = await Promise.allSettled([
     request<Overview>({ url: '/usage/overview', method: 'get' }),
     request<Point[]>({ url: '/usage/trend', method: 'get', params: { days: 14 } }),
     request<BillingOverview>({ url: '/billing/overview', method: 'get' })
   ])
-  data.value = overview
-  billing.value = billingData
-  render(trend)
+  if (overview.status === 'fulfilled') data.value = overview.value
+  if (billingData.status === 'fulfilled') billing.value = billingData.value
+  if (trend.status === 'fulfilled') render(trend.value)
+  failed.value = [overview, trend, billingData].some((item) => item.status === 'rejected')
+  loading.value = false
 }
 
 function render(points: Point[]) {
@@ -95,6 +101,11 @@ onBeforeUnmount(() => {
     <h2 class="page-title">概览</h2>
     <p class="page-sub">今日实时指标与本月计费口径；生成次数只统计真正走了模型的请求。</p>
 
+    <div v-if="failed" class="load-error">
+      <span class="grow">部分数据没取回来，下面显示的可能是旧值或空值。</span>
+      <el-button link type="danger" :loading="loading" @click="load">重试</el-button>
+    </div>
+
     <div class="stat-grid">
       <div class="stat-card">
         <div class="label">今日请求</div>
@@ -115,13 +126,13 @@ onBeforeUnmount(() => {
     </div>
 
     <el-row :gutter="18">
-      <el-col :span="16">
+      <el-col :xs="24" :sm="16">
         <el-card>
           <template #header><b>近 14 天趋势</b></template>
-          <div ref="chartEl" style="height: 300px"></div>
+          <div ref="chartEl" v-loading="loading" class="chart-box"></div>
         </el-card>
       </el-col>
-      <el-col :span="8">
+      <el-col :xs="24" :sm="8">
         <el-card>
           <template #header><b>套餐额度</b></template>
           <div class="plan-line">
@@ -152,6 +163,10 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.chart-box {
+  height: 300px;
+}
+
 .plan-line {
   display: flex;
   justify-content: space-between;
