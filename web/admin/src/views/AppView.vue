@@ -65,6 +65,7 @@
             <el-button link type="primary" @click="openRotate(row)">轮换密钥</el-button>
             <template v-if="row.source === 'DB'">
               <el-button link @click="openLimits(row)">配额/到期</el-button>
+              <el-button link type="primary" @click="openIp(row)">IP 白名单</el-button>
               <el-button v-if="row.ipPolicyMode !== 'OFF'" link type="danger" @click="forceOffIp(row)">强制关闭 IP</el-button>
               <el-button link type="danger" @click="remove(row)">删除</el-button>
             </template>
@@ -168,6 +169,72 @@
         <el-button type="primary" @click="secretVisible = false">我已妥善保存</el-button>
       </template>
     </el-dialog>
+
+    <el-drawer v-model="ipVisible" :title="`IP 白名单 · ${ipTarget?.appId || ''}`" size="720px" destroy-on-close>
+      <div v-loading="ipLoading">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          title="给新租户签发凭据时顺手配好白名单，租户侧就不用再摸一遍；规则按应用生效，只影响服务端到服务端调用。"
+        />
+        <el-form label-position="top" style="margin-top: 16px">
+          <el-form-item label="策略模式">
+            <el-radio-group v-model="ipForm.mode">
+              <el-radio-button value="OFF">关闭</el-radio-button>
+              <el-radio-button value="OBSERVE">观察</el-radio-button>
+              <el-radio-button value="ENFORCE">强制拦截</el-radio-button>
+            </el-radio-group>
+            <div class="field-tip">
+              观察只记录本应拒绝的请求，不拦截；没有生效规则时不能开观察或强制拦截，避免把应用一刀切死。
+            </div>
+          </el-form-item>
+        </el-form>
+        <div class="ip-head">
+          <b>允许的 CIDR</b>
+          <el-button size="small" @click="addIpRule">添加规则</el-button>
+        </div>
+        <el-table :data="ipForm.rules" size="small" empty-text="还没有规则" style="margin-top: 10px">
+          <el-table-column label="CIDR" min-width="170">
+            <template #default="{ row }">
+              <el-input v-model="row.cidr" placeholder="203.0.113.0/24 或单个 IP" />
+            </template>
+          </el-table-column>
+          <el-table-column label="备注" min-width="130">
+            <template #default="{ row }">
+              <el-input v-model="row.remark" placeholder="办公出口" />
+            </template>
+          </el-table-column>
+          <el-table-column label="到期时间" width="185">
+            <template #default="{ row }">
+              <el-date-picker
+                v-model="row.expiresAt"
+                type="datetime"
+                placeholder="长期有效"
+                clearable
+                style="width: 100%"
+              />
+            </template>
+          </el-table-column>
+          <el-table-column label="启用" width="64">
+            <template #default="{ row }"><el-switch v-model="row.enabled" /></template>
+          </el-table-column>
+          <el-table-column label="" width="46">
+            <template #default="{ $index }">
+              <el-button link type="danger" @click="ipForm.rules.splice($index, 1)">删</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <p class="field-tip" style="margin-top: 10px">
+          不知道业务出口 IP 时，让租户在业务服务器上执行 <span class="mono">GET /openapi/v1/ip-probe</span>，
+          响应里的 clientIp 就是实际来源。
+        </p>
+      </div>
+      <template #footer>
+        <el-button @click="ipVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="saving" @click="saveIp">保存</el-button>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -207,6 +274,77 @@ const rotateSecret = ref('')
 
 const secretVisible = ref(false)
 const issued = reactive({ appId: '', secret: '' })
+
+interface IpRuleForm {
+  cidr: string
+  remark: string
+  enabled: boolean
+  expiresAt: string | null
+}
+
+const ipVisible = ref(false)
+const ipLoading = ref(false)
+const ipTarget = ref<AppCredential | null>(null)
+const ipForm = reactive<{ mode: string; rules: IpRuleForm[] }>({ mode: 'OFF', rules: [] })
+
+async function openIp(row: AppCredential) {
+  ipTarget.value = row
+  ipVisible.value = true
+  ipLoading.value = true
+  try {
+    const policy = await platformApi.getIpPolicy(row.appId)
+    ipForm.mode = policy.mode || 'OFF'
+    ipForm.rules = (policy.rules || []).map((rule) => ({
+      cidr: String(rule.cidr || ''),
+      remark: String(rule.remark || ''),
+      enabled: rule.enabled !== false,
+      expiresAt: rule.expiresAt ? String(rule.expiresAt) : null
+    }))
+  } catch (error) {
+    notifyError(error, '加载 IP 白名单失败：')
+  } finally {
+    ipLoading.value = false
+  }
+}
+
+function addIpRule() {
+  ipForm.rules.push({ cidr: '', remark: '', enabled: true, expiresAt: null })
+}
+
+function ipRuleEffective(rule: IpRuleForm) {
+  if (!rule.cidr.trim() || !rule.enabled) return false
+  return !rule.expiresAt || new Date(rule.expiresAt).getTime() > Date.now()
+}
+
+async function saveIp() {
+  const rules = ipForm.rules
+    .filter((rule) => rule.cidr.trim())
+    .map((rule) => ({
+      cidr: rule.cidr.trim(),
+      remark: rule.remark.trim() || null,
+      enabled: rule.enabled,
+      expiresAt: rule.expiresAt || null
+    }))
+  if (new Set(rules.map((rule) => rule.cidr)).size !== rules.length) {
+    ElMessage.warning('存在重复的 CIDR')
+    return
+  }
+  if (ipForm.mode !== 'OFF' && !ipForm.rules.some(ipRuleEffective)) {
+    ElMessage.warning('开启 IP 策略时至少需要一条已启用且未过期的 CIDR')
+    return
+  }
+  saving.value = true
+  try {
+    await platformApi.saveIpPolicy(ipTarget.value?.appId || '', { mode: ipForm.mode, rules })
+    ElMessage.success('IP 白名单已保存')
+    ipVisible.value = false
+    await load()
+  } catch (error) {
+    notifyError(error, '保存 IP 白名单失败：')
+  } finally {
+    saving.value = false
+  }
+}
 
 function randomSecret() {
   const bytes = new Uint8Array(24)
@@ -432,5 +570,10 @@ onMounted(load)
   display: flex;
   gap: 8px;
   width: 100%;
+}
+.ip-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 </style>

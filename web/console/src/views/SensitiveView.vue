@@ -57,6 +57,13 @@ const query = reactive({ page: 1, size: 20, category: '', keyword: '' })
 
 const template = ref<TemplateView | null>(null)
 
+/** 平台词库只读浏览：和本租户词条共用一套分页结构，scope=builtin 由后端固定看租户 0。 */
+const builtinVisible = ref(false)
+const builtinLoading = ref(false)
+const builtinRows = ref<Word[]>([])
+const builtinTotal = ref(0)
+const builtinQuery = reactive({ page: 1, size: 20, category: '', keyword: '' })
+
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },
   { value: 'POLITICAL', label: '涉政敏感' },
@@ -148,6 +155,36 @@ async function load() {
 
 async function loadTemplate() {
   template.value = await request<TemplateView>({ url: '/sensitive-words/template', method: 'get' })
+}
+
+async function openBuiltin() {
+  builtinVisible.value = true
+  builtinQuery.page = 1
+  await loadBuiltin()
+}
+
+async function loadBuiltin() {
+  builtinLoading.value = true
+  try {
+    const data = await request<Page>({
+      url: '/sensitive-words',
+      method: 'get',
+      params: { ...builtinQuery, scope: 'builtin' }
+    })
+    builtinRows.value = data.items
+    builtinTotal.value = data.total
+  } finally {
+    builtinLoading.value = false
+  }
+}
+
+/** 平台词只读：命中平台词时给本租户加一条同名白名单即可豁免。 */
+function whitelistFromBuiltin(row: Word) {
+  builtinVisible.value = false
+  createForm.word = row.word
+  createForm.category = row.category
+  createForm.action = 'ALLOW'
+  createVisible.value = true
 }
 
 async function create() {
@@ -276,6 +313,7 @@ onMounted(async () => {
           <span v-for="v in templateVersions" :key="`${v.code}-${v.version}`" class="muted">
             {{ v.name }} {{ v.version }}（{{ v.wordCount }} 条，{{ v.status === 'ACTIVE' ? '启用' : '归档' }}）
           </span>
+          <el-button v-if="templateTotal" size="small" @click="openBuiltin">查看词条</el-button>
         </div>
       </template>
       <div v-if="templateTotal" class="cat-grid">
@@ -289,6 +327,61 @@ onMounted(async () => {
         平台词只展示类别与条数，不列具体词条；涉政类由部署方按合规要求自行导入。本租户当前自定义词 {{ ownTotal }} 条。
       </p>
     </el-card>
+
+    <el-drawer v-model="builtinVisible" title="平台词库（只读）" size="720px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="平台词对所有租户始终生效；命中平台词时，在本租户词里加一条同名词并选「白名单放行」即可豁免。"
+      />
+      <div class="toolbar" style="margin-top: 14px">
+        <el-input
+          v-model="builtinQuery.keyword"
+          placeholder="搜索词条"
+          clearable
+          style="width: 200px"
+          @keyup.enter="loadBuiltin"
+        />
+        <el-select v-model="builtinQuery.category" placeholder="全部类别" clearable style="width: 140px" @change="loadBuiltin">
+          <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value" />
+        </el-select>
+        <el-button @click="loadBuiltin">查询</el-button>
+        <div class="spacer"></div>
+        <span class="muted">共 {{ builtinTotal }} 条</span>
+      </div>
+      <el-table v-loading="builtinLoading" :data="builtinRows" max-height="520" empty-text="没有匹配的词条">
+        <el-table-column prop="word" label="词条" min-width="180" class-name="mono" />
+        <el-table-column label="类别" width="110">
+          <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
+        </el-table-column>
+        <el-table-column label="动作" width="110">
+          <template #default="{ row }">
+            <el-tag :type="row.action === 'BLOCK' ? 'danger' : row.action === 'ALLOW' ? 'success' : 'warning'" size="small">
+              {{ actionLabel(row.action) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="80">
+          <template #default="{ row }">
+            <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '停用' }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="110">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="whitelistFromBuiltin(row)">加白名单</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-pagination
+        v-model:current-page="builtinQuery.page"
+        :page-size="builtinQuery.size"
+        :total="builtinTotal"
+        layout="total, prev, pager, next"
+        class="pager-row"
+        @current-change="loadBuiltin"
+      />
+    </el-drawer>
 
     <el-card style="margin-top: 16px">
       <div class="toolbar">

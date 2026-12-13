@@ -66,6 +66,80 @@ public class FaqImportExportService {
         return builder.toString();
     }
 
+    /**
+     * 导入模板（TXT）：每行一条问答，写成「问题|答案」。
+     *
+     * <p>给习惯用记事本维护问答的租户；只带问题与答案两列，标签、同义词、权重、
+     * 直接发布这些能力仍然走 CSV 模板，避免两份格式各自演进。</p>
+     */
+    public String importTemplateTxt() {
+        StringBuilder builder = new StringBuilder(Csv.BOM);
+        builder.append("# 每行一条问答，格式：问题|答案\n");
+        builder.append("# 竖线只切第一个，答案里出现竖线不受影响；答案里的换行请改成空格\n");
+        builder.append("# 以 # 开头的行和空行会被忽略；用这个格式导入的条目不写标签，默认存为草稿\n");
+        builder.append("# 需要标签、同义词、权重或直接发布，请下载 CSV 模板\n");
+        builder.append("# 示例（去掉行首 # 即可使用）：\n");
+        builder.append("# 怎么创建销售订单|在「销售」→「订单」里点新建，选客户和商品后保存即可。\n");
+        return builder.toString();
+    }
+
+    /**
+     * 导入 TXT：每行「问题|答案」，竖线只切第一个，答案里再出现竖线原样保留。
+     *
+     * <p>不给 TXT 开口子支持标签与同义词：两套格式各写一份解析，迟早对不上；
+     * 需要这些字段就用 CSV。行号直接取 TXT 原文件行号，注释和空行不占号。</p>
+     */
+    public ImportReport importTxt(Long tenantId, String text, boolean dryRun, String operator) {
+        String cleaned = text == null ? "" : (text.startsWith(Csv.BOM) ? text.substring(1) : text);
+        if (cleaned.isBlank()) {
+            throw new BizException(ErrorCode.IMPORT_FAILED, "文件为空");
+        }
+        List<String> rows = new ArrayList<>();
+        List<Integer> lineNos = new ArrayList<>();
+        String[] lines = cleaned.split("\\r?\\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            if (Csv.ignorable(lines[i])) {
+                continue;
+            }
+            String line = lines[i].trim();
+            int separator = line.indexOf('|');
+            String question = separator < 0 ? line : line.substring(0, separator).trim();
+            String answer = separator < 0 ? "" : line.substring(separator + 1).trim();
+            rows.add(Csv.line(question, answer));
+            lineNos.add(i + 1);
+        }
+        int total = rows.size();
+        if (total > MAX_ROWS) {
+            throw new BizException(ErrorCode.IMPORT_FAILED, "单次导入不能超过 " + MAX_ROWS + " 行");
+        }
+        if (!dryRun) {
+            preflightQuota(tenantId, rows);
+        }
+        Map<String, Long> known = faqService.idsByQuestion(tenantId, collectQuestions(rows));
+        int created = 0;
+        int updated = 0;
+        int skipped = 0;
+        List<RowError> errors = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            switch (applyRow(
+                    tenantId, known, lineNos.get(i), Csv.parse(rows.get(i)), dryRun, operator, errors)) {
+                case CREATED -> created++;
+                case UPDATED -> updated++;
+                case SKIPPED -> skipped++;
+                default -> {}
+            }
+        }
+        if (!dryRun) {
+            eventPublisher.publishEvent(new FaqAuditEvent(
+                    tenantId,
+                    AuditAction.FAQ_IMPORT.name(),
+                    "import-txt",
+                    "total=" + total + ",created=" + created + ",updated=" + updated + ",errors=" + errors.size(),
+                    operator == null ? "admin" : operator));
+        }
+        return new ImportReport(total, created, updated, skipped, dryRun, errors);
+    }
+
     /** 导出全量 FAQ（不含已删除），带 UTF-8 BOM 便于 Excel 直接打开。 */
     public String export(Long tenantId) {
         StringBuilder builder = new StringBuilder(Csv.BOM).append(HEADER).append('\n');
@@ -141,49 +215,11 @@ public class FaqImportExportService {
                 errors.add(new RowError(lineNo, null, "CSV 格式错误：" + ex.getMessage()));
                 continue;
             }
-            if (cells.isEmpty()) {
-                continue;
-            }
-            String question = cell(cells, 0);
-            String answer = cell(cells, 1);
-            if (question == null || question.isBlank()) {
-                errors.add(new RowError(lineNo, null, "question 不能为空"));
-                continue;
-            }
-            if (answer == null || answer.isBlank()) {
-                errors.add(new RowError(lineNo, question, "answer 不能为空"));
-                continue;
-            }
-            try {
-                FaqDoc.AnswerType answerType = parseAnswerType(cell(cells, 2));
-                List<String> tags = splitMulti(cell(cells, 3));
-                List<String> synonyms = splitMulti(cell(cells, 4));
-                int weight = parseWeight(cell(cells, 5));
-                boolean publish = parsePublish(cell(cells, 6));
-                FaqCommand command =
-                        new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
-
-                Long existingId = known.get(question);
-                if (existingId != null) {
-                    if (dryRun) {
-                        skipped++;
-                    } else {
-                        faqService.update(tenantId, existingId, command, operator);
-                        updated++;
-                    }
-                } else if (dryRun) {
-                    created++;
-                } else {
-                    // 记回 known：同一文件里重复出现的问题，第二次起走更新，避免撞唯一约束
-                    known.put(question, faqService.create(tenantId, command, operator));
-                    created++;
-                }
-            } catch (BizException ex) {
-                errors.add(new RowError(lineNo, question, ex.getMessage()));
-            } catch (RuntimeException ex) {
-                log.warn("[tenant={}] 导入第 {} 行失败", tenantId, lineNo, ex);
-                errors.add(
-                        new RowError(lineNo, question, "处理失败：" + ex.getClass().getSimpleName()));
+            switch (applyRow(tenantId, known, lineNo, cells, dryRun, operator, errors)) {
+                case CREATED -> created++;
+                case UPDATED -> updated++;
+                case SKIPPED -> skipped++;
+                default -> {}
             }
         }
 
@@ -199,6 +235,71 @@ public class FaqImportExportService {
                     operator == null ? "admin" : operator));
         }
         return new ImportReport(total, created, updated, skipped, dryRun, errors);
+    }
+
+    /**
+     * 单行落库：校验列、生成命令、按问题文本决定新增还是更新。
+     * <p>CSV 与 TXT 两种入口都走这里，保证「同一问题按内容更新、单行失败不影响其他行」的口径一致。</p>
+     */
+    private RowOutcome applyRow(
+            Long tenantId,
+            Map<String, Long> known,
+            int lineNo,
+            List<String> cells,
+            boolean dryRun,
+            String operator,
+            List<RowError> errors) {
+        if (cells == null || cells.isEmpty()) {
+            return RowOutcome.NONE;
+        }
+        String question = cell(cells, 0);
+        String answer = cell(cells, 1);
+        if (question == null || question.isBlank()) {
+            errors.add(new RowError(lineNo, null, "question 不能为空"));
+            return RowOutcome.NONE;
+        }
+        if (answer == null || answer.isBlank()) {
+            errors.add(new RowError(lineNo, question, "answer 不能为空"));
+            return RowOutcome.NONE;
+        }
+        try {
+            FaqDoc.AnswerType answerType = parseAnswerType(cell(cells, 2));
+            List<String> tags = splitMulti(cell(cells, 3));
+            List<String> synonyms = splitMulti(cell(cells, 4));
+            int weight = parseWeight(cell(cells, 5));
+            boolean publish = parsePublish(cell(cells, 6));
+            FaqCommand command =
+                    new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
+
+            Long existingId = known.get(question);
+            if (existingId != null) {
+                if (dryRun) {
+                    return RowOutcome.SKIPPED;
+                }
+                faqService.update(tenantId, existingId, command, operator);
+                return RowOutcome.UPDATED;
+            }
+            if (dryRun) {
+                return RowOutcome.CREATED;
+            }
+            // 记回 known：同一文件里重复出现的问题，第二次起走更新，避免撞唯一约束
+            known.put(question, faqService.create(tenantId, command, operator));
+            return RowOutcome.CREATED;
+        } catch (BizException ex) {
+            errors.add(new RowError(lineNo, question, ex.getMessage()));
+        } catch (RuntimeException ex) {
+            log.warn("[tenant={}] 导入第 {} 行失败", tenantId, lineNo, ex);
+            errors.add(new RowError(lineNo, question, "处理失败：" + ex.getClass().getSimpleName()));
+        }
+        return RowOutcome.NONE;
+    }
+
+    /** @param NONE 该行有错误或为空，已写入 errors */
+    private enum RowOutcome {
+        NONE,
+        CREATED,
+        UPDATED,
+        SKIPPED
     }
 
     /**
