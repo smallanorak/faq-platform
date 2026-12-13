@@ -144,6 +144,26 @@ class ConsoleBillingControllerTest {
                 .andExpect(jsonPath("$.data.outTradeNo").value("P1"));
     }
 
+    @Test
+    @DisplayName("导出流水：备注里的公式被前缀打断，Excel 不会执行")
+    void ledgerExportGuardsFormulaInjection() throws Exception {
+        when(billing.allLedger(11L))
+                .thenReturn(List.of(new BillingService.LedgerView(
+                        1L,
+                        "RECHARGE",
+                        10000,
+                        10000,
+                        "ORDER",
+                        "P1",
+                        "=HYPERLINK(\"http://evil\",\"点我\")",
+                        Instant.parse("2026-12-13T08:00:00Z"))));
+
+        mockMvc.perform(get("/api/v1/console/billing/ledger/export"))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("'=HYPERLINK")));
+    }
+
     private static BillingService.PlanView plan() {
         return new BillingService.PlanView(
                 "BASIC", "基础版", "TIME", 9900, "MONTH", 20000, 2000000, 150, 200, 30, 5000, false, 0);

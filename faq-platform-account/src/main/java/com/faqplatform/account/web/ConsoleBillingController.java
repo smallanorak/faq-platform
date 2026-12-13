@@ -6,6 +6,7 @@ import com.faqplatform.billing.service.BillingService;
 import com.faqplatform.billing.service.PaymentService;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
+import com.faqplatform.core.text.Csv;
 import com.faqplatform.core.web.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -151,12 +152,8 @@ public class ConsoleBillingController {
             if (i > 0) {
                 line.append(',');
             }
-            String value = values[i] == null ? "" : values[i];
-            if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
-                line.append('"').append(value.replace("\"", "\"\"")).append('"');
-            } else {
-                line.append(value);
-            }
+            // 走 Csv.guard：备注、关联单号是用户可控字段，导出后可能被 Excel 当公式执行
+            line.append(Csv.guard(values[i]));
         }
         return line.toString();
     }
