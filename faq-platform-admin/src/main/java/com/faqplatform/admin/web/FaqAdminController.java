@@ -212,17 +212,26 @@ public class FaqAdminController {
         return ResponseEntity.ok().headers(headers).body(csv.getBytes(StandardCharsets.UTF_8));
     }
 
-    @Operation(summary = "下载导入模板", description = "直接下载 .csv；模板只含表头与 # 注释行，导入得 0 条，不会写入示例数据")
+    @Operation(summary = "下载导入模板", description = "format=csv 为多列表格，format=txt 为每行「问题|答案」；模板只含表头与 # 注释行，导入得 0 条")
     @GetMapping("/import-template")
-    public ResponseEntity<byte[]> importTemplate() {
-        return csvAttachment("faq-import-template.csv", importExportService.importTemplate());
+    public ResponseEntity<byte[]> importTemplate(@RequestParam(defaultValue = "csv") String format) {
+        boolean txt = "txt".equalsIgnoreCase(format);
+        String content = txt ? importExportService.importTemplateTxt() : importExportService.importTemplate();
+        String filename = txt ? "faq-import-template.txt" : "faq-import-template.csv";
+        return attachment(filename, content, txt ? MediaType.TEXT_PLAIN : MediaType.parseMediaType("text/csv"));
     }
 
-    @Operation(summary = "导入 CSV", description = "dryRun=true 只返回校验结果；写入前先做配额预检")
+    @Operation(summary = "导入 FAQ", description = "format=csv（默认）按表头解析，format=txt 按每行「问题|答案」解析；dryRun=true 只返回校验结果")
     @PostMapping(value = "/import", consumes = MediaType.TEXT_PLAIN_VALUE)
     public ApiResponse<FaqImportExportService.ImportReport> importCsv(
-            @RequestBody String csv, @RequestParam(defaultValue = "true") boolean dryRun) {
-        return ApiResponse.ok(importExportService.importCsv(TenantContext.requireTenantId(), csv, dryRun, operator()));
+            @RequestBody String text,
+            @RequestParam(defaultValue = "true") boolean dryRun,
+            @RequestParam(defaultValue = "csv") String format) {
+        Long tenantId = TenantContext.requireTenantId();
+        return ApiResponse.ok(
+                "txt".equalsIgnoreCase(format)
+                        ? importExportService.importTxt(tenantId, text, dryRun, operator())
+                        : importExportService.importCsv(tenantId, text, dryRun, operator()));
     }
 
     @Operation(summary = "查询关联问题", description = "命中 FAQ 后可推荐的相关问题，按维护顺序返回")
@@ -254,10 +263,10 @@ public class FaqAdminController {
         return info == null || info.appId() == null ? "admin" : info.appId();
     }
 
-    /** 模板一律按附件直出：浏览器点一下就落成 .csv，curl -OJ 也能直接得到文件。 */
-    private ResponseEntity<byte[]> csvAttachment(String filename, String content) {
+    /** 模板一律按附件直出：浏览器点一下就落成实体文件，curl -OJ 也能直接得到文件。 */
+    private ResponseEntity<byte[]> attachment(String filename, String content, MediaType type) {
         HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(new MediaType("text", "csv", StandardCharsets.UTF_8));
+        headers.setContentType(new MediaType(type, StandardCharsets.UTF_8));
         headers.setContentDisposition(
                 ContentDisposition.attachment().filename(filename).build());
         return ResponseEntity.ok().headers(headers).body(content.getBytes(StandardCharsets.UTF_8));

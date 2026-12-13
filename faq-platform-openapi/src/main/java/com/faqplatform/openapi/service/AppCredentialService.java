@@ -404,6 +404,20 @@ public class AppCredentialService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
+    /**
+     * 按 appId 反查归属租户：平台端没有租户上下文，签发凭据后要直接配 IP 白名单，
+     * 需要先拿到归属租户再走同一套 IP 策略读写（审计里也能对上 tenantId）。
+     */
+    public long tenantIdOf(String rawAppId) {
+        String appId = normalizeAppId(rawAppId);
+        Map<String, Object> row = findDbPolicyRow(appId);
+        Long tenantId = row == null ? null : toLong(row.get("tenant_id"));
+        if (tenantId == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "接入应用不存在：" + appId);
+        }
+        return tenantId;
+    }
+
     private static void requireOwner(Map<String, Object> row, long tenantId, String appId) {
         Long owner = toLong(row.get("tenant_id"));
         if (owner == null || owner != tenantId) {

@@ -70,13 +70,14 @@ export const tenantApi = {
     request<SynonymGap[]>({ url: '/api/v1/tenant/faq/synonym-gaps', params: { maxSynonyms, days, limit } }),
 
   exportCsv: () => requestRaw({ url: '/api/v1/tenant/faq/export', method: 'GET' }),
-  importTemplate: () => requestRaw({ url: '/api/v1/tenant/faq/import-template', method: 'GET' }),
-  importCsv: (csv: string, dryRun: boolean) =>
+  importTemplate: (format: 'csv' | 'txt' = 'csv') =>
+    requestRaw({ url: '/api/v1/tenant/faq/import-template', method: 'GET', params: { format } }),
+  importCsv: (text: string, dryRun: boolean, format: 'csv' | 'txt' = 'csv') =>
     request<ImportReport>({
       url: '/api/v1/tenant/faq/import',
       method: 'POST',
-      params: { dryRun },
-      body: csv,
+      params: { dryRun, format },
+      body: text,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' }
     }),
 

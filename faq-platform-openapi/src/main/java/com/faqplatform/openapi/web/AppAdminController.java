@@ -81,6 +81,31 @@ public class AppAdminController {
                 operator()));
     }
 
+    @Operation(summary = "读取 IP 白名单", description = "平台端替租户看一眼当前生效的 IP 策略与 CIDR 规则；配置文件应用只读")
+    @GetMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> getIpPolicy(@PathVariable String appId) {
+        return ApiResponse.ok(
+                appCredentialService.getIpPolicy(appCredentialService.tenantIdOf(appId), appId));
+    }
+
+    @Operation(summary = "保存 IP 白名单", description = "覆盖式保存，与租户控制台同一套校验；OBSERVE 只记录，ENFORCE 拦截")
+    @PutMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> updateIpPolicy(
+            @PathVariable String appId, @RequestBody IpPolicyRequest request) {
+        List<AppCredentialService.IpRuleCommand> rules = request.rules() == null
+                ? List.of()
+                : request.rules().stream()
+                        .map(rule -> new AppCredentialService.IpRuleCommand(
+                                rule.cidr(), rule.remark(), rule.enabled(), rule.expiresAt()))
+                        .toList();
+        return ApiResponse.ok(appCredentialService.updateIpPolicy(
+                appCredentialService.tenantIdOf(appId),
+                appId,
+                new AppCredentialService.IpPolicyCommand(request.mode(), rules),
+                null,
+                operator()));
+    }
+
     @Operation(summary = "应急关闭 IP 策略", description = "租户管理员失联时由平台强制改为 OFF；不删除规则，租户恢复后可重新开启")
     @PutMapping("/{appId}/ip-policy/off")
     public ApiResponse<AppCredentialService.AppView> forceIpPolicyOff(@PathVariable String appId) {
@@ -155,4 +180,16 @@ public class AppAdminController {
             this(tenantId, name, enabled, secret, null, null, null);
         }
     }
+
+    /** @param mode OFF / OBSERVE / ENFORCE */
+    public record IpPolicyRequest(String mode, List<IpRuleRequest> rules) {}
+
+    /**
+     * @param cidr      CIDR 或单个 IP
+     * @param remark    备注，便于辨认是哪个出口
+     * @param enabled   是否启用
+     * @param expiresAt 到期时间，null 表示长期有效
+     */
+    public record IpRuleRequest(
+            @Size(max = 64) String cidr, @Size(max = 255) String remark, Boolean enabled, Instant expiresAt) {}
 }
