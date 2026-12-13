@@ -314,7 +314,7 @@ http://localhost:8080/admin/
 
 - **FAQ 管理**：状态 / 关键词 / 分类 / 标签四种条件组合筛选分页（关键词由服务端匹配问题与答案，标签下拉带使用次数）、新建/编辑（问题、答案、类型、分类、标签、同义词、权重、创建即发布）、按状态给可用的流转按钮（提交审核 / 发布 / 驳回 / 下线）、版本历史查看与回滚、勾选后批量提交审核 / 发布 / 下线 / 打标签 / 删除（逐条独立事务，部分成功会列出每条失败原因）、CSV 导出、CSV / TXT 导入（先校验再落库，错误行定位到行号；TXT 每行一条 `问题|答案`，不写标签）
 - **常用语**：按 13 个场景维护固定话术（开场白 / 兜底 / 转人工 / 结束语，加服务时间、订单进度、发货物流、退款退货、发票开具、账号登录、价格优惠、投诉安抚、排队提示九个快捷话术），可停用、编辑、软删；同一场景最多一条启用，**兜底**那条会直接用于「没命中 FAQ」时的回答，不必改配置文件
-- **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、失效缓存；网络访问模式（关闭 / 观察 / 强制拦截）可**在平台端直接编辑** CIDR 白名单——给新租户签发凭据时顺手配好，租户侧不用再摸一遍；也能应急强制关闭（保留 CIDR 规则）
+- **接入凭据**：列表区分 DB / CONFIG 来源、签发（密钥自动生成、**只明文显示这一次**、可复制，可设应用级 QPS 与到期时间）、启停、轮换密钥、配额/到期调整、删除（仅 DB 行）、失效缓存；**签发时必须至少填一条 IP 白名单**（CIDR 或单个 IP，单个 IP 自动补 `/32`、`/128`），默认强制拦截、可切仅观察，创建后仍可随时改；网络访问模式（关闭 / 观察 / 强制拦截）可**在平台端直接编辑** CIDR 白名单——给新租户签发凭据时顺手配好，租户侧不用再摸一遍；也能应急强制关闭（保留 CIDR 规则）
 - **管理令牌**：在线签发只读/管理令牌（明文只显示一次）、轮换、停用、删除；给客户开只读账号不用再停一次服务
 - **租户用量**：按租户看窗口内调用量、命中率、生成次数、兜底与拦截次数、平均耗时、FAQ 存量与两列 token 合计；一次 `GET /api/v1/platform/usage?days=N` 拿全
 - **生成设置**：编辑当前租户的系统提示词（1000 字以内），留空保存恢复服务端默认值；未接入配置存储的 Lite 部署只读并提示原因
@@ -400,7 +400,7 @@ http://localhost:8080/admin/
 
 门户左侧导航就是租户的全部配置面，按「开始 / 接入 / 知识 / 账户」四组收拢：概览、开通引导 / 接入管理、模型设置、敏感词 / FAQ 管理、文档导入 / 用量统计、费用管理、账号设置。桌面是固定侧栏，900 以下换成抽屉。下面几张是接入与运营配置页的实拍。
 
-**接入管理**：自助申请凭据的入口。列表给出 App ID、名称、密钥掩码、来源（DB / CONFIG）、网络访问模式与最近使用时间，操作列可配网络访问、轮换密钥、停用、删除；单租户上限默认 3 条（`faq.console.max-apps-per-tenant`），配置文件里的 `demo-app` 不占额度。页面下方直接给当前凭据的 curl 签名示例，复制即用。平台管理员可以绕过租户自助这一步：在管理台「接入凭据」里直接编辑同一套 IP 白名单，给新租户签发凭据时顺手配好。
+**接入管理**：自助申请凭据的入口。申请时必填至少一条 IP 白名单（可先选「仅观察」灰度），创建后仍可在「网络访问」里改；列表给出 App ID、名称、密钥掩码、来源（DB / CONFIG）、网络访问模式与最近使用时间，操作列可配网络访问、轮换密钥、停用、删除；单租户上限默认 3 条（`faq.console.max-apps-per-tenant`），配置文件里的 `demo-app` 不占额度。页面下方直接给当前凭据的 curl 签名示例，复制即用。平台管理员可以绕过租户自助这一步：在管理台「接入凭据」里直接编辑同一套 IP 白名单，给新租户签发凭据时顺手配好。
 
 **敏感词**：平台词库看到类别与条数，点「查看词条」只读浏览全部平台词（可按类别、关键词筛），命中平台词但业务上需要放行时，点「加白名单」会把词条带进新增表单，保存后即对本租户豁免。
 
@@ -961,7 +961,7 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/platform/app` | 数据库应用 + 配置文件应用合并列表，密钥一律掩码（密文行显示 `v1:cipher`），带 `maxQps` 与 `expiresAt` |
-| POST | `/api/v1/platform/app` | 签发，body `{"appId":"crm-portal","tenantId":2,"name":"CRM 门户","secret":"<≥16位>","enabled":true,"maxQps":30,"expiresAt":"2027-01-01T00:00:00Z"}`；`maxQps` / `expiresAt` 可省略；密钥 AES-256-GCM 加密入库，响应只回掩码 |
+| POST | `/api/v1/platform/app` | 签发，body `{"appId":"crm-portal","tenantId":2,"name":"CRM 门户","secret":"<≥16位>","enabled":true,"maxQps":30,"expiresAt":"2027-01-01T00:00:00Z","ipPolicyMode":"ENFORCE","ipRules":[{"cidr":"203.0.113.0/24","remark":"办公出口"}]}`；`maxQps` / `expiresAt` / `ipPolicyMode` 可省略（模式默认 ENFORCE），**`ipRules` 必填**且至少一条启用未过期；密钥 AES-256-GCM 加密入库，响应只回掩码 |
 | PUT | `/api/v1/platform/app/{appId}` | 改租户/名称/启停、调 `maxQps`（0 取消应用级覆盖）、设 `expiresAt`（`clearExpiresAt=true` 清成永不过期），或传 `secret` 轮换（旧密钥立即失效）；`appId` 不可改 |
 | DELETE | `/api/v1/platform/app/{appId}` | 软删，历史调用日志仍可按 appId 追溯 |
 | POST | `/api/v1/platform/app/{appId}/invalidate` | 手动失效本实例凭据缓存 |
@@ -1001,8 +1001,10 @@ curl -X POST http://localhost:8080/api/v1/tenant/webhook/1/test -H "X-Admin-Toke
 ```bash
 curl -X POST http://localhost:8080/api/v1/platform/app \
   -H "X-Platform-Token: local-platform-token" -H "Content-Type: application/json" \
-  -d '{"appId":"crm-portal","tenantId":1,"name":"CRM 门户","secret":"crm-portal-secret-2026","maxQps":30}'
+  -d '{"appId":"crm-portal","tenantId":1,"name":"CRM 门户","secret":"crm-portal-secret-2026","maxQps":30,"ipPolicyMode":"ENFORCE","ipRules":[{"cidr":"203.0.113.0/24","remark":"办公出口"}]}'
 ```
+
+`ipRules` 是必填项：至少一条启用且未过期的 CIDR（单个 IP 可以不写前缀，服务端按 `/32`、`/128` 归一化），缺失时直接 400，不会建出一个没有白名单的凭据；建好后仍可通过 `PUT /api/v1/platform/app/{appId}/ip-policy` 或租户门户「网络访问」修改。
 
 凭据解析规则：**表优先、配置文件兜底**。表中存在的 appId 以表为准（停用状态不会被配置文件覆盖），表中查不到才读 `faq.openapi.apps`。命中结果缓存 `faq.openapi.credential-cache-ttl`（默认 60s），停用/轮换的最长生效延迟就是这个值，平台端写操作会立即失效本实例缓存。
 

@@ -196,8 +196,23 @@ public class AppCredentialService {
      *
      * <p>没有配置主密钥时直接拒绝：签发了也存不下密文，宁可当场报错也不给一个用不了的凭据。</p>
      */
-    public IssuedApp createForTenant(long tenantId, String name, String remark, Long createdBy, String operator) {
+    @Transactional
+    public IssuedApp createForTenant(
+            long tenantId,
+            String name,
+            String remark,
+            List<IpRuleCommand> ipRules,
+            String ipPolicyMode,
+            Long createdBy,
+            String operator) {
         requireCipherConfigured();
+        // 门户申请同样是“白名单必填”：先把规则校验完，再生成 appId 落库
+        List<NormalizedRule> initialRules = normalizeRules(ipRules);
+        IpPolicy.Mode initialMode = ipPolicyMode == null ? IpPolicy.Mode.ENFORCE : parseMode(ipPolicyMode);
+        if (!hasEffectiveRule(initialRules)) {
+            throw new BizException(
+                    ErrorCode.PARAM_INVALID, "申请接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
+        }
         String appId = generateAppId();
         String secret = generateSecret();
         String displayName = name == null || name.isBlank() ? "默认应用" : name.trim();
@@ -211,9 +226,15 @@ public class AppCredentialService {
                 remark,
                 createdBy);
         store.invalidate(appId);
+        applyIpPolicy(tenantId, appId, initialMode, initialRules, createdBy, operator);
         publish("APP_SELF_CREATE", appId, tenantId, "name=" + nullToDash(displayName) + ", source=CONSOLE", operator);
         log.info("门户申请接入应用：appId={}, tenantId={}, operator={}", appId, tenantId, operator);
         return new IssuedApp(findConsoleView(tenantId, appId), secret);
+    }
+
+    /** 兼容旧调用：没有白名单参数时按“缺规则”直接拒绝，避免绕过必填校验。 */
+    public IssuedApp createForTenant(long tenantId, String name, String remark, Long createdBy, String operator) {
+        return createForTenant(tenantId, name, remark, null, null, createdBy, operator);
     }
 
     /** 门户轮换密钥：旧密钥立即失效（双活窗口见方案，需新增列，放到后续批次）。 */
@@ -321,6 +342,22 @@ public class AppCredentialService {
         if (mode != IpPolicy.Mode.OFF && !hasEffectiveRule(normalized)) {
             throw new BizException(ErrorCode.PARAM_INVALID, "启用 IP 策略时至少需要一条已启用且未过期的 CIDR 规则");
         }
+        applyIpPolicy(tenantId, appId, mode, normalized, userId, operator);
+        return getIpPolicy(tenantId, appId);
+    }
+
+    /**
+     * 覆盖式写入 IP 策略：改模式 + 重建规则 + 失效缓存 + 审计。
+     *
+     * <p>调用方负责校验归属与规则有效性；创建凭据时复用本方法写入初始白名单。</p>
+     */
+    private void applyIpPolicy(
+            long tenantId,
+            String appId,
+            IpPolicy.Mode mode,
+            List<NormalizedRule> normalized,
+            Long userId,
+            String operator) {
         List<String> previousCidrs = jdbc.queryForList(
                 "SELECT cidr FROM tenant_app_ip_rule WHERE tenant_id = ? AND app_id = ?",
                 String.class,
@@ -367,7 +404,6 @@ public class AppCredentialService {
                 mode,
                 normalized.size(),
                 operator);
-        return getIpPolicy(tenantId, appId);
     }
 
     /** 平台端应急关闭 IP 策略：只改模式，不删除规则，便于租户恢复后重新开启。 */
@@ -456,7 +492,7 @@ public class AppCredentialService {
             }
             CidrBlock block;
             try {
-                block = CidrBlock.parse(raw.cidr());
+                block = CidrBlock.parse(withImplicitPrefix(raw.cidr()));
             } catch (IllegalArgumentException ex) {
                 throw new BizException(ErrorCode.PARAM_INVALID, ex.getMessage());
             }
@@ -477,6 +513,15 @@ public class AppCredentialService {
     }
 
     private record NormalizedRule(String cidr, String remark, boolean enabled, Instant expiresAt) {}
+
+    /** 只填单个 IP 时按主机地址补齐前缀，和页面提示「CIDR 或单个 IP」保持一致。 */
+    private static String withImplicitPrefix(String raw) {
+        String value = raw.trim();
+        if (value.isEmpty() || value.indexOf('/') >= 0) {
+            return value;
+        }
+        return value + (value.indexOf(':') >= 0 ? "/128" : "/32");
+    }
 
     public record IpRuleCommand(String cidr, String remark, Boolean enabled, Instant expiresAt) {}
 
@@ -539,6 +584,7 @@ public class AppCredentialService {
         return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    @Transactional
     public AppView create(CreateCommand command, String operator) {
         String appId = normalizeAppId(command.appId());
         String secret = requireSecret(command.secret());
@@ -550,6 +596,14 @@ public class AppCredentialService {
             throw new BizException(ErrorCode.PARAM_INVALID, "appId " + appId + " 已存在");
         }
         requireActiveTenant(command.tenantId());
+        // 白名单在创建时就是必填项：先把 CIDR 校验完再落库，避免应用建出来却没有一条可用规则
+        List<NormalizedRule> initialRules = normalizeRules(command.ipRules());
+        IpPolicy.Mode initialMode =
+                command.ipPolicyMode() == null ? IpPolicy.Mode.ENFORCE : parseMode(command.ipPolicyMode());
+        if (!hasEffectiveRule(initialRules)) {
+            throw new BizException(
+                    ErrorCode.PARAM_INVALID, "创建接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
+        }
         int maxQps = command.maxQps() == null ? 0 : Math.max(command.maxQps(), 0);
         jdbc.update(
                 SQL_INSERT,
@@ -561,6 +615,8 @@ public class AppCredentialService {
                 maxQps,
                 toTimestamp(command.expiresAt()));
         store.invalidate(appId);
+        // 同一事务内写入初始白名单；失败则整笔回滚，不留下“能调用但没白名单”的凭据
+        applyIpPolicy(command.tenantId(), appId, initialMode, initialRules, null, operator);
         publish(
                 "APP_CREATE",
                 appId,
@@ -771,6 +827,8 @@ public class AppCredentialService {
      * @param enabled   是否立即启用
      * @param maxQps    应用级 QPS 上限，null 或 0 表示不覆盖租户配额
      * @param expiresAt 凭据过期时间，null 表示永不过期
+     * @param ipPolicyMode 初始 IP 策略：null 按 ENFORCE 处理
+     * @param ipRules      初始白名单，创建时必填且至少一条启用且未过期
      */
     public record CreateCommand(
             String appId,
@@ -779,10 +837,35 @@ public class AppCredentialService {
             String secret,
             boolean enabled,
             Integer maxQps,
-            Instant expiresAt) {
+            Instant expiresAt,
+            String ipPolicyMode,
+            List<IpRuleCommand> ipRules) {
 
         public CreateCommand(String appId, Long tenantId, String name, String secret, boolean enabled) {
-            this(appId, tenantId, name, secret, enabled, null, null);
+            this(appId, tenantId, name, secret, enabled, null, null, null, null);
+        }
+
+        public CreateCommand(
+                String appId,
+                Long tenantId,
+                String name,
+                String secret,
+                boolean enabled,
+                Integer maxQps,
+                Instant expiresAt) {
+            this(appId, tenantId, name, secret, enabled, maxQps, expiresAt, null, null);
+        }
+
+        public CreateCommand(
+                String appId,
+                Long tenantId,
+                String name,
+                String secret,
+                boolean enabled,
+                Integer maxQps,
+                Instant expiresAt,
+                List<IpRuleCommand> ipRules) {
+            this(appId, tenantId, name, secret, enabled, maxQps, expiresAt, null, ipRules);
         }
     }
 

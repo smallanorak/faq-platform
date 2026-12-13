@@ -75,7 +75,7 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="createVisible" title="签发接入凭据" width="560px" destroy-on-close>
+    <el-dialog v-model="createVisible" title="签发接入凭据" width="560px" destroy-on-close class="create-dialog">
       <el-form label-position="top">
         <el-form-item label="appId" required>
           <el-input v-model="createForm.appId" placeholder="crm-portal" />
@@ -87,20 +87,6 @@
         <el-form-item label="应用名称">
           <el-input v-model="createForm.name" placeholder="CRM 门户，可留空" />
         </el-form-item>
-        <div class="form-grid">
-          <el-form-item label="应用级 QPS">
-            <el-input-number v-model="createForm.maxQps" :min="0" controls-position="right" />
-            <div class="field-tip">0 表示跟随租户配额。</div>
-          </el-form-item>
-          <el-form-item label="凭据到期时间">
-            <el-date-picker
-              v-model="createForm.expiresAt"
-              type="datetime"
-              placeholder="留空永不过期"
-              value-format="YYYY-MM-DDTHH:mm:ss.SSSZ"
-            />
-          </el-form-item>
-        </div>
         <el-form-item label="签名密钥" required>
           <div class="secret-row">
             <el-input v-model="createForm.secret" />
@@ -108,9 +94,52 @@
           </div>
           <div class="field-tip">至少 16 位，建议直接用生成的随机串。</div>
         </el-form-item>
-        <el-form-item label="状态">
-          <el-switch v-model="createForm.enabled" active-text="立即启用" />
+        <el-divider content-position="left">IP 白名单（必填）</el-divider>
+        <el-form-item label="访问策略">
+          <el-radio-group v-model="createForm.ipMode">
+            <el-radio-button label="ENFORCE">强制拦截</el-radio-button>
+            <el-radio-button label="OBSERVE">仅观察</el-radio-button>
+          </el-radio-group>
+          <div class="field-tip">
+            强制拦截：只有白名单内的来源能调用；仅观察：先只记录不拦截，便于灰度。创建后可在「IP 白名单」里随时修改。
+          </div>
         </el-form-item>
+        <el-form-item label="允许的来源" required>
+          <div class="create-ip">
+            <div v-for="(rule, index) in createForm.ipRules" :key="index" class="create-ip-row">
+              <el-input v-model="rule.cidr" placeholder="203.0.113.0/24 或单个 IP" />
+              <el-input v-model="rule.remark" placeholder="办公出口" />
+              <el-button link type="danger" :disabled="createForm.ipRules.length <= 1" @click="removeCreateRule(index)">
+                删
+              </el-button>
+            </div>
+            <el-button link type="primary" @click="addCreateRule">+ 加一条</el-button>
+            <div class="field-tip">
+              至少填一条。不知道出口 IP 时，让业务方在服务器上执行 <span class="mono">GET /openapi/v1/ip-probe</span> 取 clientIp。
+            </div>
+          </div>
+        </el-form-item>
+        <el-collapse v-model="createAdvanced" class="advanced">
+          <el-collapse-item title="高级设置（应用级 QPS / 到期时间 / 启用状态）" name="advanced">
+            <div class="form-grid">
+              <el-form-item label="应用级 QPS">
+                <el-input-number v-model="createForm.maxQps" :min="0" controls-position="right" />
+                <div class="field-tip">0 表示跟随租户配额。</div>
+              </el-form-item>
+              <el-form-item label="凭据到期时间">
+                <el-date-picker
+                  v-model="createForm.expiresAt"
+                  type="datetime"
+                  placeholder="留空永不过期"
+                  value-format="YYYY-MM-DDTHH:mm:ss.SSSZ"
+                />
+              </el-form-item>
+            </div>
+            <el-form-item label="状态">
+              <el-switch v-model="createForm.enabled" active-text="立即启用" />
+            </el-form-item>
+          </el-collapse-item>
+        </el-collapse>
       </el-form>
       <template #footer>
         <el-button @click="createVisible = false">取消</el-button>
@@ -253,6 +282,11 @@ const rows = ref<AppCredential[]>([])
 const loading = ref(false)
 const createVisible = ref(false)
 const creating = ref(false)
+const createAdvanced = ref<string[]>([])
+interface CreateIpRule {
+  cidr: string
+  remark: string
+}
 const createForm = reactive({
   appId: '',
   tenantId: '',
@@ -260,8 +294,18 @@ const createForm = reactive({
   maxQps: 0,
   expiresAt: '' as string,
   secret: randomSecret(),
-  enabled: true
+  enabled: true,
+  ipMode: 'ENFORCE' as IpMode,
+  ipRules: [{ cidr: '', remark: '' }] as CreateIpRule[]
 })
+
+function addCreateRule() {
+  createForm.ipRules.push({ cidr: '', remark: '' })
+}
+
+function removeCreateRule(index: number) {
+  createForm.ipRules.splice(index, 1)
+}
 
 const limitsVisible = ref(false)
 const limitsTarget = ref<AppCredential | null>(null)
@@ -394,8 +438,11 @@ function openCreate() {
     maxQps: 0,
     expiresAt: '',
     secret: randomSecret(),
-    enabled: true
+    enabled: true,
+    ipMode: 'ENFORCE' as IpMode,
+    ipRules: [{ cidr: '', remark: '' }]
   })
+  createAdvanced.value = []
   createVisible.value = true
 }
 
@@ -407,6 +454,14 @@ async function create() {
   }
   if (!createForm.tenantId.trim()) return ElMessage.warning('租户 ID 不能为空')
   if (createForm.secret.trim().length < 16) return ElMessage.warning('密钥至少 16 位')
+  // 白名单必填：至少一条有效 CIDR，且不允许重复
+  const ipRules = createForm.ipRules
+    .filter((rule) => rule.cidr.trim())
+    .map((rule) => ({ cidr: rule.cidr.trim(), remark: rule.remark.trim() || null, enabled: true, expiresAt: null }))
+  if (!ipRules.length) return ElMessage.warning('请至少填写一条 IP 白名单（CIDR 或单个 IP）')
+  if (new Set(ipRules.map((rule) => rule.cidr)).size !== ipRules.length) {
+    return ElMessage.warning('存在重复的 CIDR')
+  }
   creating.value = true
   try {
     await platformApi.createApp({
@@ -416,7 +471,9 @@ async function create() {
       secret: createForm.secret.trim(),
       enabled: createForm.enabled,
       maxQps: createForm.maxQps || null,
-      expiresAt: createForm.expiresAt || null
+      expiresAt: createForm.expiresAt || null,
+      ipPolicyMode: createForm.ipMode,
+      ipRules
     })
     createVisible.value = false
     issued.appId = appId
@@ -565,6 +622,20 @@ async function copy(value: string) {
 onMounted(load)
 </script>
 
+<style>
+/* 弹窗内容变长后把高度锁在视口内，正文滚动、底部按钮始终可见 */
+.create-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  margin: 24px auto;
+}
+.create-dialog .el-dialog__body {
+  overflow-y: auto;
+  min-height: 0;
+}
+</style>
+
 <style scoped>
 .secret-row {
   display: flex;
@@ -576,4 +647,28 @@ onMounted(load)
   justify-content: space-between;
   align-items: center;
 }
+.create-ip {
+  width: 100%;
+}
+.create-ip-row {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr auto;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.advanced {
+  margin-top: 4px;
+  border-top: none;
+}
+@media (max-width: 640px) {
+  .create-ip-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .create-ip-row > :last-child {
+    align-self: flex-end;
+  }
+}
 </style>
+
