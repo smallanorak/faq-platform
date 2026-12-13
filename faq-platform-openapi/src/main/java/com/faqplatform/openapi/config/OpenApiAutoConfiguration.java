@@ -157,8 +157,9 @@ public class OpenApiAutoConfiguration {
             OpenApiProperties properties,
             @Value("${faq.openapi.secret-key:}") String secretKey,
             @Value("${faq.openapi.secret-key-previous:}") String previousKey,
-            @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl) {
-        SecretCipher cipher = resolveCipher(secretKey, previousKey);
+            @Value("${faq.openapi.credential-cache-ttl:60s}") Duration cacheTtl,
+            ObjectProvider<SecretCipher> cipherProvider) {
+        SecretCipher cipher = resolveCipher(secretKey, previousKey, cipherProvider);
         return new AppCredentialStore(new JdbcTemplate(dataSource), properties, cipher, cacheTtl.toMillis());
     }
 
@@ -175,24 +176,32 @@ public class OpenApiAutoConfiguration {
             ObjectProvider<TenantGuard> tenantGuard,
             ApplicationEventPublisher eventPublisher,
             @Value("${faq.openapi.secret-key:}") String secretKey,
-            @Value("${faq.openapi.secret-key-previous:}") String previousKey) {
+            @Value("${faq.openapi.secret-key-previous:}") String previousKey,
+            ObjectProvider<SecretCipher> cipherProvider) {
         return new AppCredentialService(
                 new JdbcTemplate(dataSource),
                 properties,
-                resolveCipher(secretKey, previousKey),
+                resolveCipher(secretKey, previousKey, cipherProvider),
                 tenantGuard.getIfAvailable(),
                 store,
                 eventPublisher);
     }
 
     /**
-     * 主密钥解析：未配置返回 null（表内密文一律不可用，但仍可用配置凭据）；
+     * 主密钥解析：显式配置优先；未配置时回落到核心模块提供的 {@link SecretCipher}（本地开发密钥文件）。
+     * 两者都没有才返回 null（表内密文一律不可用，但仍可用配置凭据）；
      * 配置了但格式不对直接抛异常——把"密钥写错"暴露在启动阶段，而不是等到第一个接入方验签失败。
      * 配了 {@code secret-key-previous} 时链上旧密钥，只用于解密旧密文（轮换灰度期）。
      */
-    private SecretCipher resolveCipher(String secretKey, String previousKey) {
+    private SecretCipher resolveCipher(String secretKey, String previousKey,
+            ObjectProvider<SecretCipher> cipherProvider) {
         try {
             SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
+            if (cipher == null) {
+                // 本地开发：核心模块会从 ~/.faq-platform/dev-secret.key 生成或复用主密钥，
+                // 这里复用同一个 Bean，避免门户签发凭据时报「主密钥缺失」。
+                cipher = cipherProvider.getIfAvailable();
+            }
             if (cipher == null) {
                 log.warn("未配置 faq.openapi.secret-key（FAQ_APP_SECRET_KEY），" + "平台端无法签发/轮换凭据，tenant_app 中的密文凭据不可用");
                 return null;
