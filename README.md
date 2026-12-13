@@ -288,6 +288,8 @@ http://localhost:8080/admin/
 
 线上环境的入口是 `http://www.nohub.site/faq/admin/`（nginx 把 `/faq/` 反代到业务端口，管理口另起在 8085 仅供健康检查）。
 
+**产物基址**：仓库里提交的 `static/admin` 按 `/faq/admin/` 基址构建（CI 会逐字节比对，`ADMIN_BASE=/faq/admin/`）。因此 jar 单独起在 8080 时，页面能打开但资源指向 `/faq/admin/assets/*`，没有 nginx 剥前缀会 404——本地联调请用 `npm run dev`，或临时 `npm run build:only` 生成 `/admin/` 基址的产物。线上不需要额外处理，`/faq/` 落到的就是带前缀的那份。
+
 **部署注意**：`/admin/` 与 `/console/` 都必须反代到同一个后端端口（当前 8082），前端产物打在 jar 的 `static/admin`、`static/console` 里，改完前端只要重新发布 jar 即生效。若把 `/console/` 配成指向一份静态目录副本（`alias /var/www/...`），门户会一直停在副本上，改了代码也看不到新版——这是排查过的真实坑。
 
 开发时在 `web/admin` 执行 `npm install && npm run dev`，生产构建 `npm run build` 输出到 `faq-platform-server/src/main/resources/static/admin`。`/admin.html` 只保留 302 兼容跳转，不再提供单文件静态页。
