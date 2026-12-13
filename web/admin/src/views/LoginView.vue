@@ -7,12 +7,12 @@
       </div>
 
       <div class="login-brand-body">
-        <h1>知识库 + 智能客服<br />接入即用</h1>
-        <p>不用自己开发问答系统。任何平台、任何业务，接进来就能对外服务。</p>
+        <h1>一次接入，即可实现<br />FAQ + 智能客服</h1>
+        <p>不用自己开发问答系统。</p>
         <ul class="login-points">
-          <li><strong>知识库与客服一体</strong><span>FAQ、文档、话术一处维护，命中即答，未命中模型兜底</span></li>
-          <li><strong>不挑平台、不挑业务</strong><span>不绑定行业与渠道，问答内容由你定义</span></li>
-          <li><strong>接入即用</strong><span>拿到接口地址就能上线，签名接口与 OpenAI 兼容网关都支持</span></li>
+          <li><strong>知识库</strong><span>FAQ、文档、话术统一维护</span></li>
+          <li><strong>智能客服</strong><span>命中即答，未命中交给模型</span></li>
+          <li><strong>接入</strong><span>标准接口，拿到地址就能用</span></li>
         </ul>
       </div>
 
