@@ -70,6 +70,7 @@
 ### Fixed
 
 - 门户本地签发凭据失败：`OpenApiAutoConfiguration` 原先只读 `faq.openapi.secret-key`，绕过了核心模块「未配置时用 `~/.faq-platform/dev-secret.key`」的本地开发主密钥回落，导致本地不配环境变量时新建/轮换凭据直接 400；改为未显式配置时复用 `SecretCipher` Bean，显式配置仍优先。
+- 门户未知路径回落：补 catch-all 重定向，拼错地址或旧链接改为跳「概览」，不再停在空白壳子上。
 - 账单与流水导出补公式注入防护：`ConsoleBillingController` 自带的 `csv()` 只做引号转义，而备注、关联单号由用户填写，导出成 CSV 被 Excel 打开会执行 `=HYPERLINK(...)` 这类内容；改为走 `Csv.guard()`，并补 `ledgerExportGuardsFormulaInjection` 单测。
 - CI 三个 job 恢复全绿：格式化门禁（25 个文件缺尾行换行）、`static/console` 与 `static/admin` 提交的是 Windows 构建产物（与 Linux 构建哈希不同），以及租户表清单漏登记 `tenant_model_probe_log`（V39 新增表带 `tenant_id` 却未进 `REGISTERED_TENANT_TABLES`，集成测试拦下）。
 - `.gitattributes` 补齐前端源码 `eol=lf`，并把构建产物目录标记为 `-text`：Windows 上 CRLF 检出让 vite 产物内容哈希与 CI 不一致，本地重建即出现「产物与仓库不符」的假告警。修复后在 Windows 与 Linux 重建 `web/console`、`web/admin`，产物哈希完全一致。
