@@ -24,15 +24,21 @@
   --faq-space-8: 32px;
   --faq-space-10: 40px;
 
-  /* 圆角：3 档 */
+  /* 圆角：3 档 + 控件档（按钮/输入框/下拉比卡片收一档，32~34px 高度上 8px 显笨） */
   --faq-radius-sm: 4px;
+  --faq-radius-control: 6px;
   --faq-radius-md: 8px;
   --faq-radius-lg: 12px;
 
-  /* 阴影：3 级 */
-  --faq-shadow-1: 0 1px 2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
-  --faq-shadow-2: 0 4px 12px rgba(15, 23, 42, 0.08), 0 2px 4px rgba(15, 23, 42, 0.04);
-  --faq-shadow-3: 0 16px 40px rgba(15, 23, 42, 0.12), 0 4px 8px rgba(15, 23, 42, 0.06);
+  /* 阴影：3 级。1 级只描一口气，卡片靠边框立起来，不靠投影 */
+  --faq-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --faq-shadow-2: 0 4px 12px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --faq-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.12), 0 4px 8px rgba(16, 24, 40, 0.06);
+
+  /* 控件高度：默认 34px（原 32 偏紧，中文标签在 32 里显挤） */
+  --faq-control-height: 34px;
+  --faq-control-height-sm: 28px;
+  --faq-control-height-lg: 40px;
 
   /* 主色：全站只留一支蓝 */
   --faq-primary: #1d4ed8;
@@ -59,11 +65,12 @@
   --faq-text-tertiary: #6b7280;
   --faq-text-placeholder: #9ca3af;
   --faq-text-disabled: #c2c7cf;
-  --faq-bg-page: #f5f6f8;
+  --faq-bg-page: #f6f7f9;
   --faq-bg-card: #ffffff;
   --faq-bg-fill: #f7f8fa;
-  --faq-border: #e3e6eb;
-  --faq-border-light: #eceef2;
+  --faq-bg-sunken: #f1f3f6;
+  --faq-border: #e5e8ee;
+  --faq-border-light: #eef0f4;
 
   /* 焦点环 */
   --faq-focus-ring: 0 0 0 2px rgba(29, 78, 216, 0.18);
@@ -78,6 +85,24 @@
   --faq-sidebar-active-bar: #8aa5f2;
   --faq-sidebar-strong: #f8fafc;
   --faq-sidebar-group: #64748b;
+
+  /* 登录页深色主视觉：与侧栏同族，标题与正文各留一档亮度 */
+  --faq-hero-bg-1: #0b1220;
+  --faq-hero-bg-2: #111c33;
+  --faq-hero-bg-3: #0c1630;
+  --faq-hero-glow-1: rgba(59, 106, 232, 0.42);
+  --faq-hero-glow-2: rgba(29, 78, 216, 0.26);
+  --faq-hero-grid: rgba(148, 163, 184, 0.14);
+  --faq-hero-title: #ffffff;
+  --faq-hero-brand: #f1f5fd;
+  --faq-hero-text: #a9b6cc;
+  --faq-hero-foot: #6f7f99;
+
+  /* 图表系列色：与统计页 HTML 图例共用一份，改色只改这里 */
+  --faq-chart-1: #5470c6;
+  --faq-chart-2: #91cc75;
+  --faq-chart-3: #fac858;
+  --faq-chart-4: #ee6666;
 
   /* 骨架尺寸 */
   --faq-sidebar-width: 224px;
@@ -135,9 +160,13 @@
   --el-border-color-light: var(--faq-border-light);
   --el-border-color-lighter: var(--faq-border-light);
   --el-border-color-extra-light: var(--faq-border-light);
-  --el-border-radius-base: var(--faq-radius-md);
+  --el-border-radius-base: var(--faq-radius-control);
   --el-border-radius-small: var(--faq-radius-sm);
   --el-border-radius-round: 999px;
+  --el-component-size: var(--faq-control-height);
+  --el-component-size-small: var(--faq-control-height-sm);
+  --el-component-size-large: var(--faq-control-height-lg);
+  --el-tag-border-radius: var(--faq-radius-control);
   --el-font-family: var(--faq-font-family);
   --el-font-size-base: var(--faq-font-base);
   --el-font-size-medium: var(--faq-font-lg);

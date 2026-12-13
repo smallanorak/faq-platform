@@ -59,8 +59,8 @@
           <strong>{{ route.meta.title }}</strong>
         </div>
         <div class="topbar-right">
-          <el-tag v-if="auth.hasAdmin" type="success" effect="plain">租户管理</el-tag>
-          <el-tag v-if="auth.hasPlatform" type="warning" effect="plain">平台治理</el-tag>
+          <span v-if="auth.hasAdmin" class="role-badge">租户管理员</span>
+          <span v-if="auth.hasPlatform" class="role-badge is-platform">平台治理</span>
           <el-button text @click="logout">退出</el-button>
         </div>
       </header>

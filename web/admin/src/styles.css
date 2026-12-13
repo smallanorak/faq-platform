@@ -71,10 +71,11 @@ h4 {
 }
 
 /* ============ 登录页：左右分栏 ============ */
+/* 左栏走深色：与侧栏同族，登录页是产品第一眼，浅灰渐变看起来像未加载完的占位 */
 .login-page {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: minmax(380px, 48fr) 52fr;
+  grid-template-columns: minmax(420px, 46fr) 54fr;
   background: var(--faq-bg-card);
 }
 
@@ -82,12 +83,31 @@ h4 {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: var(--faq-space-10) var(--faq-space-10) var(--faq-space-8);
+  padding: var(--faq-space-10);
+  color: var(--faq-hero-text);
   background:
-    radial-gradient(circle at 18% 12%, rgba(29, 78, 216, 0.1), transparent 46%),
-    linear-gradient(160deg, var(--faq-bg-fill), var(--faq-primary-bg));
-  border-right: 1px solid var(--faq-border-light);
+    radial-gradient(120% 80% at 10% 6%, var(--faq-hero-glow-1), transparent 55%),
+    radial-gradient(90% 70% at 92% 96%, var(--faq-hero-glow-2), transparent 62%),
+    linear-gradient(158deg, var(--faq-hero-bg-1) 0%, var(--faq-hero-bg-2) 54%, var(--faq-hero-bg-3) 100%);
   overflow: hidden;
+}
+
+/* 56px 网格，往右上淡出：给深色块一点材质，不抢标题 */
+.login-brand::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--faq-hero-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--faq-hero-grid) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(78% 62% at 26% 32%, rgba(0, 0, 0, 1) 0%, transparent 76%);
+  mask-image: radial-gradient(78% 62% at 26% 32%, rgba(0, 0, 0, 1) 0%, transparent 76%);
+  pointer-events: none;
+}
+
+.login-brand > * {
+  position: relative;
 }
 
 .login-logo {
@@ -96,7 +116,11 @@ h4 {
   gap: var(--faq-space-3);
   font-size: var(--faq-font-base);
   font-weight: 600;
-  color: var(--faq-text);
+  color: var(--faq-hero-brand);
+}
+
+.login-logo .brand-mark {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 20px rgba(0, 0, 0, 0.35);
 }
 
 .login-brand-body {
@@ -108,15 +132,17 @@ h4 {
 .login-brand-body h1 {
   margin: 0;
   font-size: var(--faq-font-display);
-  line-height: 1.2;
+  font-weight: 650;
+  line-height: 1.18;
   letter-spacing: -0.5px;
+  color: var(--faq-hero-title);
 }
 
 .login-brand-body > p {
   margin: var(--faq-space-3) 0 0;
   font-size: var(--faq-font-lg);
   line-height: var(--faq-lh-relaxed);
-  color: var(--faq-text-secondary);
+  color: var(--faq-hero-text);
 }
 
 .login-points {
@@ -133,19 +159,19 @@ h4 {
   align-items: baseline;
   gap: var(--faq-space-3);
   font-size: var(--faq-font-base);
-  color: var(--faq-text-secondary);
+  color: var(--faq-hero-text);
 }
 
 .login-points strong {
   flex: 0 0 auto;
   min-width: 76px;
-  color: var(--faq-text);
+  color: var(--faq-hero-title);
   font-weight: 600;
 }
 
 .login-brand-foot {
   font-size: var(--faq-font-xs);
-  color: var(--faq-text-tertiary);
+  color: var(--faq-hero-foot);
 }
 
 .login-panel {
@@ -155,6 +181,7 @@ h4 {
   justify-content: center;
   padding: var(--faq-space-10) var(--faq-space-6) var(--faq-space-6);
   position: relative;
+  background: var(--faq-bg-card);
 }
 
 .login-form {
@@ -165,7 +192,9 @@ h4 {
 .login-form h2 {
   margin: 0;
   font-size: var(--faq-font-2xl);
+  font-weight: 650;
   line-height: var(--faq-lh-tight);
+  letter-spacing: -0.2px;
 }
 
 .login-sub {
@@ -184,10 +213,15 @@ h4 {
   font-weight: 500;
 }
 
+.login-form .el-input__wrapper {
+  padding: 1px var(--faq-space-3);
+}
+
 .login-submit {
   width: 100%;
   margin-top: var(--faq-space-2);
-  height: 42px;
+  height: 44px;
+  font-size: var(--faq-font-base);
 }
 
 .login-hint,
@@ -336,9 +370,10 @@ h4 {
   line-height: 40px;
   margin: 2px var(--faq-space-2);
   padding-left: var(--faq-space-4) !important;
-  border-radius: var(--faq-radius-md);
+  border-radius: var(--faq-radius-control);
   color: var(--faq-sidebar-text);
   font-size: var(--faq-font-base);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .nav-menu .el-menu-item:hover {
@@ -350,7 +385,7 @@ h4 {
   background: var(--faq-sidebar-active);
   color: var(--faq-bg-card);
   font-weight: 600;
-  box-shadow: inset 3px 0 0 var(--faq-sidebar-active-bar);
+  box-shadow: inset 2px 0 0 var(--faq-sidebar-active-bar);
 }
 
 .nav-group {
@@ -491,9 +526,9 @@ h4 {
   justify-content: space-between;
   gap: var(--faq-space-4);
   padding: 0 var(--faq-space-6);
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid var(--faq-border);
-  backdrop-filter: blur(10px);
+  background: rgba(255, 255, 255, 0.86);
+  border-bottom: 1px solid var(--faq-border-light);
+  backdrop-filter: saturate(180%) blur(12px);
   position: sticky;
   top: 0;
   z-index: var(--faq-z-sticky);
@@ -523,6 +558,27 @@ h4 {
   display: flex;
   align-items: center;
   gap: var(--faq-space-2);
+}
+
+/* 角色标识：读成「我是谁」，不是「点我」——描边标签在顶栏里像按钮 */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--faq-space-2);
+  border: 1px solid var(--faq-border-light);
+  border-radius: var(--faq-radius-control);
+  background: var(--faq-bg-fill);
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.role-badge.is-platform {
+  border-color: var(--faq-primary-border);
+  background: var(--faq-primary-bg);
+  color: var(--faq-primary-text);
 }
 
 .content {
@@ -583,6 +639,14 @@ h4 {
   flex-wrap: wrap;
 }
 
+/* 卡片里第一行是筛选/操作条时，用一条发丝线把它和表格分开，
+   否则输入框和表头贴在一起，视觉上像表头的一部分 */
+.card > .toolbar:first-child {
+  padding-bottom: var(--faq-space-3);
+  margin-bottom: var(--faq-space-3);
+  border-bottom: 1px solid var(--faq-border-light);
+}
+
 .toolbar .grow {
   flex: 1;
   min-width: 160px;
@@ -594,23 +658,36 @@ h4 {
   gap: var(--faq-space-3);
 }
 
+/* KPI：标签在上、数字在下（DOM 是 v 在前 k 在后，column-reverse 换顺序，
+   不动 7 个页面的模板），数字走等宽数字，扫一行时位数不跳 */
 .kpi {
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
   background: var(--faq-bg-card);
   border: 1px solid var(--faq-border);
   border-radius: var(--faq-radius-md);
   padding: var(--faq-space-4);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi:hover {
+  border-color: var(--faq-primary-border);
+  box-shadow: var(--faq-shadow-1);
 }
 
 .kpi .v {
   font-size: var(--faq-font-2xl);
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1.2;
+  letter-spacing: -0.3px;
   font-variant-numeric: tabular-nums;
   color: var(--faq-text);
 }
 
 .kpi .k {
-  margin-top: var(--faq-space-1);
+  margin-top: 0;
   font-size: var(--faq-font-xs);
   color: var(--faq-text-tertiary);
 }
@@ -680,18 +757,61 @@ h4 {
   height: 320px;
 }
 
+/* 统计页趋势卡：标题与图例同一行，图例用 HTML 画（画布内图例对不齐标题基线） */
+.chart-card {
+  margin-top: var(--faq-space-4);
+}
+
+.chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--faq-space-3);
+  flex-wrap: wrap;
+}
+
+.chart-head .section-title {
+  margin: 0;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-4);
+  flex-wrap: wrap;
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+}
+
+.chart-legend .item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+}
+
+.chart-legend i {
+  width: 10px;
+  height: 3px;
+  border-radius: 999px;
+}
+
 /* 表格：统一密度与数字对齐（正文 14px，行高收在 44~48） */
 .el-table {
   --el-table-header-bg-color: var(--faq-bg-fill);
   --el-table-border-color: var(--faq-border);
   --el-table-row-hover-bg-color: var(--faq-bg-fill);
+  --el-table-header-text-color: var(--faq-text-secondary);
   font-size: var(--faq-font-base);
 }
 
 .el-table th.el-table__cell {
+  height: 40px;
+  padding: 4px 0;
   background: var(--faq-bg-fill);
   color: var(--faq-text-secondary);
+  font-size: var(--faq-font-sm);
   font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .el-table .cell {
@@ -704,8 +824,31 @@ h4 {
   padding: 6px 0;
 }
 
+.el-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+
 .el-table .el-tag {
   font-size: var(--faq-font-xs);
+}
+
+/* 表格里的主按钮（新建/查询）保持一行高，不与 34px 控件错位 */
+.el-table .el-button--small {
+  --el-button-size: var(--faq-control-height-sm);
+}
+
+/* 主按钮带一层很浅的落影，和描边按钮区分开，不做发光 */
+.el-button--primary:not(.is-link):not(.is-text) {
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.24);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):hover {
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.24);
+}
+
+.el-button--primary.is-link,
+.el-button--primary.is-text {
+  box-shadow: none;
 }
 
 /* 表格内的行操作：统一间距，避免链接按钮挤成一串 */
@@ -781,8 +924,8 @@ h4 {
 
   .login-brand {
     padding: var(--faq-space-6);
+    padding-bottom: var(--faq-space-8);
     border-right: 0;
-    border-bottom: 1px solid var(--faq-border-light);
   }
 
   .login-brand-body {
@@ -791,6 +934,7 @@ h4 {
 
   .login-brand-body h1 {
     font-size: var(--faq-font-2xl);
+    letter-spacing: -0.2px;
   }
 
   .login-points,
@@ -932,6 +1076,10 @@ h4 {
 
   .topbar-title .crumb,
   .topbar-title .sep {
+    display: none;
+  }
+
+  .topbar .role-badge {
     display: none;
   }
 

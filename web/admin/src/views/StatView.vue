@@ -31,8 +31,16 @@
         <div class="kpi"><div class="v">{{ summary.rejected }}</div><div class="k">被拦截</div></div>
       </div>
 
-      <div class="card" style="margin-top: 16px">
-        <div class="section-title">按日趋势</div>
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div class="section-title">按日趋势</div>
+          <div class="chart-legend">
+            <span class="item"><i style="background: var(--faq-chart-1)" />调用量</span>
+            <span class="item"><i style="background: var(--faq-chart-2)" />FAQ 命中</span>
+            <span class="item"><i style="background: var(--faq-chart-3)" />兜底</span>
+            <span class="item"><i style="background: var(--faq-chart-4)" />被拦截</span>
+          </div>
+        </div>
         <div ref="chartRef" class="chart" />
       </div>
 
@@ -150,8 +158,9 @@ function renderChart() {
   chart = chart || echarts.init(chartRef.value)
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['调用量', 'FAQ 命中', '兜底', '被拦截'], top: 0, right: 0 },
-    grid: { left: 8, right: 24, top: 48, bottom: 8, containLabel: true },
+    /* 图例移到 HTML 里（见模板 .chart-legend）：画布内图例与卡片标题不在一条基线，
+       取色也只能写在 JS 里，挪出来后与标题同高、跟主题同一份 token */
+    grid: { left: 8, right: 24, top: 20, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       boundaryGap: false,
