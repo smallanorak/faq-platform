@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 品牌标识统一：管理台与自助门户共用同一份 `logo.svg`（64×64 圆角、`#2563eb → #1e3a8a` 渐变方块 + 白色字母 F），替换此前两端各写一套的内联 "F"/"FAQ" 方块；`index.html` 的 favicon 由 data-URI 改为引用该文件，登录页与布局头同一张图。
+- 部署：nginx `/console/` 由 `alias /var/www/faq-console/` 改为 `proxy_pass http://127.0.0.1:8082/console/`。原配置指向 12-06 的一份静态副本，`build.sh` 从不更新它，导致门户改版后线上仍是旧包；改为反代后与 `/faq/` 同源同包，改完只需重新发布 jar。
+
+- 管理台视觉统一：设计 token 收敛到 `web/admin/src/tokens.css`（字号 7 级、4 基数间距、4/8/12 圆角、3 级阴影、单主色四态、语义色三件套），登录页改为左右分栏，7 个页面批量去掉 hex 与小数 px；同时修掉原 `styles.css` 在非 scoped CSS 里写 `:deep()` 导致侧栏样式从未生效的问题。
+- 管理台列表骨架：表格正文 14px、行高 45px，一屏可见行数提升约 50%；表头限高固定、分页条常驻；新增 `useTableFill` 按可视区实测高度并取整到整行，替换十个列表页写死的 `calc(100vh - 320px)`；统计页图表轴标签被裁与 2.5 类小数刻度修正。
+- 管理台响应式：1280 以下侧栏自动收起为短标签导航（tooltip 给全名，手动收放不被自动逻辑覆盖），1100 以下 KPI 卡片转两列，768 以下侧栏改为抽屉、表格取消固定列改横向滚动、分页精简为总数 + 页码。
+- 前端守卫：新增 stylelint 配置（`.vue` 用 `postcss-html`、`**/*.css` 用 `postcss`），拦 `color-no-hex` 与小数 px，`npm run verify` 串联 typecheck / eslint / lint:css / build。
+- 文档：README 增补「界面规范」一节并重拍四张管理台截图；`docs/管理台视觉调整方案-2026-12-13.md` 补落地记录与验收数据；`CONTRIBUTING.md` 的 CI 说明补上 stylelint，`docs/分支与发布流程.md` 补部署侧 Gitee 优先的拉取顺序。
+
 ### Added
 
 - 管理台账号密码登录：新增 `POST /api/v1/admin/auth/login|logout` 与 `GET /api/v1/admin/auth/me`，校验通过后签发一枚绑定租户的管理端令牌（`admin_token` 表，复用既有轮换、审计与多实例缓存失效机制），页面不再要求手填令牌；同一账号只保留一个会话，重新登录让旧会话失效。配置项 `faq.admin-login.*`（`FAQ_ADMIN_LOGIN_USERNAME/PASSWORD/TENANT_ID/ROLE/PLATFORM_TOKEN`），密码为空时入口自动关闭。可选 `PLATFORM_TOKEN` 用于一并下发平台治理令牌，登录后平台菜单也不用手填。

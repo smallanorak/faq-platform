@@ -807,6 +807,26 @@ h4 {
 
   .kpis {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--faq-space-2);
+  }
+
+  /* KPI 卡片压扁：两行 4 张从 184px 降到 118px，表格能进首屏 */
+  .kpi {
+    padding: var(--faq-space-2) var(--faq-space-3);
+    border-radius: var(--faq-radius-sm);
+  }
+
+  .kpi .v {
+    font-size: var(--faq-font-lg);
+  }
+
+  .kpi .k {
+    margin-top: 0;
+    line-height: var(--faq-lh-tight);
+  }
+
+  .page {
+    gap: var(--faq-space-3);
   }
 
   /* 手机端：标题与操作按钮不再抢一行，按钮换行铺满 */
@@ -834,6 +854,8 @@ h4 {
 
   .pager {
     justify-content: center;
+    flex-direction: column;
+    gap: var(--faq-space-2);
   }
 
   .pager .el-pagination {
@@ -866,6 +888,15 @@ h4 {
   .pager .el-pagination__sizes,
   .pager .el-pagination__jump {
     display: none;
+  }
+
+  /* 页码按钮缩到 24px 且不再内部换行，‹ 1 2 3 … › 挤在一行 */
+  .pager .el-pagination {
+    --el-pagination-button-width: 24px;
+    --el-pagination-button-height: 26px;
+    --el-pagination-item-gap: 4px;
+    font-size: var(--faq-font-sm);
+    flex-wrap: nowrap;
   }
 }
 
