@@ -193,8 +193,8 @@ public class OpenApiAutoConfiguration {
      * 配置了但格式不对直接抛异常——把"密钥写错"暴露在启动阶段，而不是等到第一个接入方验签失败。
      * 配了 {@code secret-key-previous} 时链上旧密钥，只用于解密旧密文（轮换灰度期）。
      */
-    private SecretCipher resolveCipher(String secretKey, String previousKey,
-            ObjectProvider<SecretCipher> cipherProvider) {
+    private SecretCipher resolveCipher(
+            String secretKey, String previousKey, ObjectProvider<SecretCipher> cipherProvider) {
         try {
             SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
             if (cipher == null) {

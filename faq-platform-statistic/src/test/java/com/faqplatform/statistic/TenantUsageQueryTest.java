@@ -73,7 +73,8 @@ class TenantUsageQueryTest {
 
     @Test
     void lastMonthBillableIsIsolatedByTenantAndMonth() {
-        Date prevMonthDay = Date.valueOf(LocalDateTime.now().toLocalDate().withDayOfMonth(1).minusMonths(1));
+        Date prevMonthDay =
+                Date.valueOf(LocalDateTime.now().toLocalDate().withDayOfMonth(1).minusMonths(1));
         jdbc.update(
                 "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, billable_calls) VALUES (1, ?, 10, 7)",
                 prevMonthDay);
