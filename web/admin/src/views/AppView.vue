@@ -12,7 +12,13 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有接入应用，点右上角签发">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+        max-height="max(320px, calc(100vh - 320px))"
+        empty-text="还没有接入应用，点右上角签发"
+      >
         <el-table-column prop="appId" label="appId" width="210" class-name="mono" />
         <el-table-column prop="tenantId" label="租户" width="190" class-name="mono" />
         <el-table-column prop="name" label="名称" min-width="130">

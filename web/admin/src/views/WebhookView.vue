@@ -12,7 +12,13 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有订阅，点右上角新建">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+        max-height="max(320px, calc(100vh - 320px))"
+        empty-text="还没有订阅，点右上角新建"
+      >
         <el-table-column prop="id" label="ID" width="76" />
         <el-table-column prop="url" label="回调地址" min-width="280" show-overflow-tooltip />
         <el-table-column label="事件" width="200">

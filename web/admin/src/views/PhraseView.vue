@@ -14,7 +14,13 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有话术，点右上角新建">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+        max-height="max(320px, calc(100vh - 320px))"
+        empty-text="还没有话术，点右上角新建"
+      >
         <el-table-column prop="id" label="ID" width="80" />
         <el-table-column label="场景" width="120">
           <template #default="{ row }">{{ sceneLabel(row.scene) }}</template>

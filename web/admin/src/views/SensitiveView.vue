@@ -52,8 +52,14 @@
         <el-switch v-model="masked" active-text="脱敏显示" />
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe empty-text="没有查到词条">
-        <el-table-column label="词条" min-width="220">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+        max-height="max(320px, calc(100vh - 320px))"
+        empty-text="没有查到词条"
+      >
+        <el-table-column label="词条" min-width="260" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="mono">{{ masked ? mask(row.word) : row.word }}</span>
             <el-tag

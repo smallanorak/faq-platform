@@ -369,6 +369,42 @@ h4 {
   margin-right: var(--faq-space-2);
 }
 
+/* 收起状态只留文字首字与图标位，圆点会挤在 16px 里 */
+.sidebar.collapsed .nav-dot {
+  display: none;
+}
+
+/* 收起状态：首字方块导航 */
+.nav-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--faq-space-1);
+  padding: var(--faq-space-2) 0 var(--faq-space-4);
+}
+
+.nav-rail-item {
+  width: 44px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--faq-radius-md);
+  color: var(--faq-sidebar-text);
+  font-size: var(--faq-font-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.nav-rail-item:hover {
+  background: var(--faq-sidebar-hover);
+  color: var(--faq-bg-card);
+}
+
+.nav-rail-item.is-active {
+  background: var(--faq-sidebar-active);
+  color: var(--faq-bg-card);
+}
+
 .sidebar-foot {
   padding: var(--faq-space-2);
   border-top: 1px solid var(--faq-sidebar-divider);
@@ -648,14 +684,10 @@ h4 {
 }
 
 @media (max-width: 1024px) {
-  .sidebar {
-    width: var(--faq-sidebar-collapsed);
-    flex-basis: var(--faq-sidebar-collapsed);
-  }
-
-  .brand-text,
-  .nav-group {
-    display: none;
+  /* 侧栏收起由布局组件的 el-menu collapse 接管（组件里按 matchMedia 切），
+     这里只保证窄屏内容区不被挤 */
+  .content {
+    padding: var(--faq-space-5) var(--faq-space-4) var(--faq-space-8);
   }
 }
 

@@ -53,6 +53,7 @@
         :data="rows"
         row-key="id"
         stripe
+        max-height="max(320px, calc(100vh - 320px))"
         empty-text="没有符合条件的 FAQ"
         @selection-change="onSelectionChange"
       >
@@ -83,7 +84,7 @@
             <span v-if="(row.tags || []).length > 3" class="muted"> +{{ row.tags.length - 3 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>

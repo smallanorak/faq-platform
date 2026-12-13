@@ -42,7 +42,13 @@
         <el-button type="primary" plain @click="load(1)">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe empty-text="没有符合条件的审计记录">
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+        max-height="max(320px, calc(100vh - 320px))"
+        empty-text="没有符合条件的审计记录"
+      >
         <el-table-column label="时间" width="180">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>

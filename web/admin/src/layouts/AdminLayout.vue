@@ -10,19 +10,39 @@
       </div>
 
       <el-scrollbar class="nav-scroll">
-        <el-menu :default-active="route.path" :collapse="collapsed" router class="nav-menu">
+        <el-menu v-show="!collapsed" :default-active="route.path" router class="nav-menu">
           <template v-for="group in visibleGroups" :key="group.title">
-            <div v-show="!collapsed" class="nav-group">{{ group.title }}</div>
+            <div class="nav-group">{{ group.title }}</div>
             <el-menu-item v-for="item in group.items" :key="item.path" :index="item.path">
               <span class="nav-dot" />
               <template #title>{{ item.label }}</template>
             </el-menu-item>
           </template>
         </el-menu>
+
+        <!-- 收起状态：Element 折叠菜单需要图标，这里用首字方块兜底，悬停给全名 -->
+        <nav v-show="collapsed" class="nav-rail">
+          <el-tooltip
+            v-for="item in flatItems"
+            :key="item.path"
+            :content="item.label"
+            placement="right"
+            :show-after="200"
+          >
+            <router-link
+              :to="item.path"
+              class="nav-rail-item"
+              :class="{ 'is-active': route.path === item.path }"
+              :aria-label="item.label"
+            >
+              {{ item.rail }}
+            </router-link>
+          </el-tooltip>
+        </nav>
       </el-scrollbar>
 
       <div class="sidebar-foot">
-        <el-button text class="collapse-btn" @click="collapsed = !collapsed">
+        <el-button text class="collapse-btn" @click="toggleNav">
           {{ collapsed ? '展开' : '收起导航' }}
         </el-button>
       </div>
@@ -52,57 +72,82 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { auth } from '@/stores/auth'
 
 const route = useRoute()
 const router = useRouter()
-const collapsed = ref(false)
 
-const groups = [
+// 窄屏自动收起，宽屏自动展开；用户手动点过后不被自动逻辑覆盖，直到下次跨断点
+// 1280 是 FAQ 列表全部列能放下的临界宽度（侧栏 224 + 内容 1168）
+const compactQuery = window.matchMedia('(max-width: 1280px)')
+const collapsed = ref(compactQuery.matches)
+let manual = false
+
+function syncCompact() {
+  if (!manual) collapsed.value = compactQuery.matches
+}
+
+function onBreakpointChange() {
+  manual = false
+  syncCompact()
+}
+
+compactQuery.addEventListener('change', onBreakpointChange)
+onBeforeUnmount(() => compactQuery.removeEventListener('change', onBreakpointChange))
+
+function toggleNav() {
+  manual = true
+  collapsed.value = !collapsed.value
+}
+
+type NavItem = { path: string; label: string; rail: string }
+type NavGroup = { title: string; scope: 'admin' | 'platform' | 'any'; items: NavItem[] }
+
+const groups: NavGroup[] = [
   {
     title: '内容运营',
     scope: 'admin',
     items: [
-      { path: '/faq', label: 'FAQ 管理' },
-      { path: '/phrases', label: '常用语' },
-      { path: '/todo', label: '未命中待办' },
-      { path: '/synonyms', label: '同义问法' },
-      { path: '/sensitive', label: '敏感词库' }
+      { path: '/faq', label: 'FAQ 管理', rail: '知识' },
+      { path: '/phrases', label: '常用语', rail: '话术' },
+      { path: '/todo', label: '未命中待办', rail: '待办' },
+      { path: '/synonyms', label: '同义问法', rail: '同义' },
+      { path: '/sensitive', label: '敏感词库', rail: '敏感' }
     ]
   },
   {
     title: '模型与集成',
     scope: 'admin',
     items: [
-      { path: '/llm', label: '生成设置' },
-      { path: '/webhooks', label: 'WebHook' }
+      { path: '/llm', label: '生成设置', rail: '模型' },
+      { path: '/webhooks', label: 'WebHook', rail: '回调' }
     ]
   },
   {
     title: '数据',
     scope: 'admin',
-    items: [{ path: '/stats', label: '调用统计' }]
+    items: [{ path: '/stats', label: '调用统计', rail: '统计' }]
   },
   {
     title: '平台治理',
     scope: 'platform',
     items: [
-      { path: '/tenants', label: '租户管理' },
-      { path: '/plans', label: '套餐规则' },
-      { path: '/apps', label: '接入凭据' },
-      { path: '/tokens', label: '管理令牌' },
-      { path: '/usage', label: '租户用量' }
+      { path: '/tenants', label: '租户管理', rail: '租户' },
+      { path: '/plans', label: '套餐规则', rail: '套餐' },
+      { path: '/apps', label: '接入凭据', rail: '凭据' },
+      { path: '/tokens', label: '管理令牌', rail: '令牌' },
+      { path: '/usage', label: '租户用量', rail: '用量' }
     ]
   },
   {
     title: '安全',
     scope: 'any',
-    items: [{ path: '/audit', label: '审计日志' }]
+    items: [{ path: '/audit', label: '审计日志', rail: '审计' }]
   }
-] as const
+]
 
 const visibleGroups = computed(() =>
   groups.filter((group) => {
@@ -111,6 +156,8 @@ const visibleGroups = computed(() =>
     return auth.hasAny
   })
 )
+
+const flatItems = computed(() => visibleGroups.value.flatMap((group) => group.items))
 
 async function logout() {
   try {
