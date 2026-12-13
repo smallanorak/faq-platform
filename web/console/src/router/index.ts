@@ -26,7 +26,9 @@ const router = createRouter({
         { path: 'billing', component: () => import('@/views/BillingView.vue'), meta: { title: '费用管理' } },
         { path: 'settings', component: () => import('@/views/SettingsView.vue'), meta: { title: '账号设置' } }
       ]
-    }
+    },
+    // 未知路径回概览：手册或旧链接拼错时不要停在空白壳子上
+    { path: '/:pathMatch(.*)*', redirect: '/dashboard' }
   ]
 })
 
