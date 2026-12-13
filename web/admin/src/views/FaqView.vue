@@ -85,24 +85,26 @@
         </el-table-column>
         <el-table-column label="操作" width="300" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
-            <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="transition(row, 'submit', '提交审核')">
-              提交审核
-            </el-button>
-            <el-button v-if="row.status === 'PENDING'" link type="success" @click="transition(row, 'publish', '发布')">
-              发布
-            </el-button>
-            <el-button v-if="row.status === 'PENDING'" link type="warning" @click="transition(row, 'reject', '驳回')">
-              驳回
-            </el-button>
-            <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="transition(row, 'offline', '下线')">
-              下线
-            </el-button>
-            <el-button v-if="row.status === 'OFFLINE'" link type="success" @click="transition(row, 'publish', '重新发布')">
-              重新发布
-            </el-button>
-            <el-button link @click="openVersions(row)">版本</el-button>
-            <el-button link type="danger" @click="removeFaq(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
+              <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="transition(row, 'submit', '提交审核')">
+                提交审核
+              </el-button>
+              <el-button v-if="row.status === 'PENDING'" link type="success" @click="transition(row, 'publish', '发布')">
+                发布
+              </el-button>
+              <el-button v-if="row.status === 'PENDING'" link type="warning" @click="transition(row, 'reject', '驳回')">
+                驳回
+              </el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="transition(row, 'offline', '下线')">
+                下线
+              </el-button>
+              <el-button v-if="row.status === 'OFFLINE'" link type="success" @click="transition(row, 'publish', '重新发布')">
+                重新发布
+              </el-button>
+              <el-button link @click="openVersions(row)">版本</el-button>
+              <el-button link type="danger" @click="removeFaq(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>

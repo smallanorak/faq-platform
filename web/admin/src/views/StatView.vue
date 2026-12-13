@@ -144,10 +144,19 @@ function renderChart() {
   chart = chart || echarts.init(chartRef.value)
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['调用量', 'FAQ 命中', '兜底', '被拦截'] },
-    grid: { left: 44, right: 18, top: 44, bottom: 32 },
-    xAxis: { type: 'category', data: points.value.map((point) => point.date), boundaryGap: false },
-    yAxis: { type: 'value' },
+    legend: { data: ['调用量', 'FAQ 命中', '兜底', '被拦截'], top: 0, right: 0 },
+    grid: { left: 8, right: 24, top: 48, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: points.value.map((point) => point.date),
+      axisLabel: {
+        hideOverlap: true,
+        // 日期只留月-日，日跨度短时避免口径重复
+        formatter: (value: string) => (value || '').slice(5)
+      }
+    },
+    yAxis: { type: 'value', minInterval: 1 },
     series: [
       { name: '调用量', type: 'line', smooth: true, data: points.value.map((point) => point.total) },
       { name: 'FAQ 命中', type: 'line', smooth: true, data: points.value.map((point) => point.faqHits) },

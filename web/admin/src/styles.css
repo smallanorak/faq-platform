@@ -569,12 +569,12 @@ h4 {
   height: 320px;
 }
 
-/* 表格：统一密度与数字对齐 */
+/* 表格：统一密度与数字对齐（正文 14px，行高收在 44~48） */
 .el-table {
   --el-table-header-bg-color: var(--faq-bg-fill);
   --el-table-border-color: var(--faq-border);
   --el-table-row-hover-bg-color: var(--faq-bg-fill);
-  font-size: var(--faq-font-sm);
+  font-size: var(--faq-font-base);
 }
 
 .el-table th.el-table__cell {
@@ -584,13 +584,34 @@ h4 {
 }
 
 .el-table .cell {
+  padding: 0 12px;
   line-height: var(--faq-lh-normal);
-  padding: 10px 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.el-table td.el-table__cell {
+  padding: 6px 0;
 }
 
 .el-table .el-tag {
   font-size: var(--faq-font-xs);
+}
+
+/* 表格内的行操作：统一间距，避免链接按钮挤成一串 */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--faq-space-3);
+  row-gap: var(--faq-space-1);
+}
+
+.row-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-table__empty-block {
+  min-height: 128px;
 }
 
 /* 表单栅格 */

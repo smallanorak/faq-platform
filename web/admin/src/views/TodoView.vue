@@ -40,15 +40,17 @@
           </el-table-column>
           <el-table-column label="操作" width="190" fixed="right">
             <template #default="{ row }">
-              <el-button link type="primary" @click="openSimilar(row.question)">找相似</el-button>
-              <el-button
-                link
-                type="success"
-                :disabled="drafted.has(row.question)"
-                @click="draft(row.question)"
-              >
-                {{ drafted.has(row.question) ? '已转草稿' : '转草稿' }}
-              </el-button>
+              <div class="row-actions">
+                <el-button link type="primary" @click="openSimilar(row.question)">找相似</el-button>
+                <el-button
+                  link
+                  type="success"
+                  :disabled="drafted.has(row.question)"
+                  @click="draft(row.question)"
+                >
+                  {{ drafted.has(row.question) ? '已转草稿' : '转草稿' }}
+                </el-button>
+              </div>
             </template>
           </el-table-column>
         </el-table>
