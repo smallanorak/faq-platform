@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.sql.Date;
 import java.sql.Timestamp;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -57,6 +58,34 @@ class TenantUsageQueryTest {
     }
 
     @Test
+    void overviewExposesYesterdayBaselineForCards() {
+        callYesterday("FAQ", "昨天的问题", 200);
+        callYesterday("FALLBACK", "昨天的兜底", 100);
+        call("FAQ", "今天的问题", 100);
+
+        TenantUsageQuery.Overview o = query.overview(1L);
+        assertThat(o.todayTotal()).isEqualTo(1);
+        assertThat(o.yesterdayTotal()).isEqualTo(2);
+        assertThat(o.yesterdayHitRate()).isEqualTo(0.5D);
+        assertThat(o.yesterdayAvgCostMs()).isEqualTo(150D);
+        assertThat(o.lastMonthBillable()).isZero();
+    }
+
+    @Test
+    void lastMonthBillableIsIsolatedByTenantAndMonth() {
+        Date prevMonthDay =
+                Date.valueOf(LocalDateTime.now().toLocalDate().withDayOfMonth(1).minusMonths(1));
+        jdbc.update(
+                "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, billable_calls) VALUES (1, ?, 10, 7)",
+                prevMonthDay);
+        jdbc.update(
+                "INSERT INTO qa_stat_daily (tenant_id, stat_date, total, billable_calls) VALUES (2, ?, 10, 9)",
+                prevMonthDay);
+
+        assertThat(query.overview(1L).lastMonthBillable()).isEqualTo(7);
+    }
+
+    @Test
     void topMissedOnlyCountsFallbackAndIsolatesTenant() {
         call("FALLBACK", "发票怎么开", 10);
         call("FALLBACK", "发票怎么开", 10);
@@ -80,12 +109,20 @@ class TenantUsageQueryTest {
     }
 
     private void call(String source, String question, int cost) {
+        callAt(source, question, cost, LocalDateTime.now().minusMinutes(1));
+    }
+
+    private void callYesterday(String source, String question, int cost) {
+        callAt(source, question, cost, LocalDate.now().minusDays(1).atTime(12, 0));
+    }
+
+    private void callAt(String source, String question, int cost, LocalDateTime createdAt) {
         jdbc.update(
                 "INSERT INTO qa_call_log (tenant_id, source, question, cost_ms, created_at) VALUES (1, ?, ?, ?, ?)",
                 source,
                 question,
                 cost,
-                Timestamp.valueOf(LocalDateTime.now().minusMinutes(1)));
+                Timestamp.valueOf(createdAt));
     }
 
     private void insertOtherTenantFallback() {

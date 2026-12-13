@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts'
+import { axisStyle, chartColor, initChart, type EChartsInstance } from '@/utils/chart'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 import { ElMessage } from 'element-plus'
 import { request } from '@/utils/request'
 
@@ -36,37 +37,60 @@ const overview = ref<Overview | null>(null)
 const trend = ref<Point[]>([])
 const missed = ref<Missed[]>([])
 const days = ref(30)
+const isMobile = useMediaQuery('(max-width: 768px)')
 const chartEl = ref<HTMLDivElement>()
-let chart: echarts.ECharts | null = null
+const loading = ref(false)
+const failed = ref(false)
+let chart: EChartsInstance | null = null
 
 async function load() {
-  const [o, t, m] = await Promise.all([
+  loading.value = true
+  const [o, t, m] = await Promise.allSettled([
     request<Overview>({ url: '/usage/overview', method: 'get' }),
     request<Point[]>({ url: '/usage/trend', method: 'get', params: { days: days.value } }),
     request<Missed[]>({ url: '/usage/top-missed', method: 'get', params: { days: days.value, limit: 10 } })
   ])
-  overview.value = o
-  trend.value = t
-  missed.value = m
+  if (o.status === 'fulfilled') overview.value = o.value
+  if (t.status === 'fulfilled') trend.value = t.value
+  if (m.status === 'fulfilled') missed.value = m.value
+  failed.value = [o, t, m].some((item) => item.status === 'rejected')
+  loading.value = false
   render()
 }
 
 function render() {
   if (!chartEl.value) return
-  chart = chart || echarts.init(chartEl.value)
+  chart = chart || initChart(chartEl.value)
+  const axis = axisStyle()
+  const series = [
+    { key: 'total', name: '请求数' },
+    { key: 'faqHits', name: 'FAQ 命中' },
+    { key: 'generated', name: '生成' },
+    { key: 'fallbacks', name: '兜底' },
+    { key: 'rejected', name: '拦截' }
+  ] as const
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['请求数', 'FAQ 命中', '生成', '兜底', '拦截'] },
-    grid: { left: 44, right: 18, top: 36, bottom: 30 },
-    xAxis: { type: 'category', data: trend.value.map((p) => p.date.slice(5)) },
-    yAxis: { type: 'value' },
-    series: [
-      { name: '请求数', type: 'line', smooth: true, data: trend.value.map((p) => p.total) },
-      { name: 'FAQ 命中', type: 'line', smooth: true, data: trend.value.map((p) => p.faqHits) },
-      { name: '生成', type: 'line', smooth: true, data: trend.value.map((p) => p.generated) },
-      { name: '兜底', type: 'line', smooth: true, data: trend.value.map((p) => p.fallbacks) },
-      { name: '拦截', type: 'line', smooth: true, data: trend.value.map((p) => p.rejected) }
-    ]
+    // containLabel：按轴标签实际宽度留白，窄屏最后一个日期不会被切掉
+    grid: { left: 8, right: 14, top: 16, bottom: 6, containLabel: true },
+    // showMaxLabel：末位日期是当天，被自动隐藏会误以为数据没更新
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: trend.value.map((p) => p.date.slice(5)),
+      ...axis,
+      axisLabel: { ...axis.axisLabel, showMaxLabel: true }
+    },
+    yAxis: { type: 'value', ...axis },
+    series: series.map((item, index) => ({
+      name: item.name,
+      type: 'line' as const,
+      smooth: true,
+      showSymbol: false,
+      lineStyle: { width: 2, color: chartColor(index + 1) },
+      itemStyle: { color: chartColor(index + 1) },
+      data: trend.value.map((p) => p[item.key])
+    }))
   })
 }
 
@@ -102,6 +126,11 @@ onBeforeUnmount(() => {
     <h2 class="page-title">用量统计</h2>
     <p class="page-sub">历史日期读日聚合、今天读明细，缺数据的天补 0，保证曲线连续。</p>
 
+    <div v-if="failed" class="load-error">
+      <span class="grow">这次没取到完整数据，曲线和列表可能缺项。</span>
+      <el-button link type="danger" :loading="loading" @click="load">重试</el-button>
+    </div>
+
     <div class="toolbar">
       <el-radio-group v-model="days" @change="load">
         <el-radio-button :value="7">近 7 天</el-radio-button>
@@ -119,26 +148,53 @@ onBeforeUnmount(() => {
     </div>
 
     <el-card style="margin-bottom: 18px">
-      <template #header><b>请求趋势</b></template>
-      <div ref="chartEl" style="height: 320px"></div>
+      <template #header>
+        <div class="chart-head">
+          <b>请求趋势</b>
+          <div class="chart-legend">
+            <span class="item"><i class="s1" />请求数</span>
+            <span class="item"><i class="s2" />FAQ 命中</span>
+            <span class="item"><i class="s3" />生成</span>
+            <span class="item"><i class="s4" />兜底</span>
+            <span class="item"><i class="s5" />拦截</span>
+          </div>
+        </div>
+      </template>
+      <div ref="chartEl" v-loading="loading" class="chart-box"></div>
     </el-card>
 
     <el-card>
       <template #header><b>未命中问题 Top 10</b></template>
-      <el-table :data="missed" empty-text="窗口内没有兜底问题">
+      <el-table v-if="!isMobile" :data="missed" empty-text="窗口内没有兜底问题">
         <el-table-column type="index" width="60" />
         <el-table-column prop="question" label="问题" min-width="360" />
         <el-table-column prop="count" label="出现次数" width="120" class-name="num" />
       </el-table>
+
+      <div v-if="isMobile" class="mobile-cards">
+        <div v-for="(row, index) in missed" :key="row.question" class="mobile-card">
+          <div class="mobile-card-top">第 {{ index + 1 }} 位</div>
+          <div class="mobile-card-title">{{ row.question }}</div>
+          <div class="mobile-card-meta">出现 {{ row.count }} 次</div>
+        </div>
+        <el-empty v-if="!missed.length" description="窗口内没有兜底问题" :image-size="60" />
+      </div>
     </el-card>
   </div>
 </template>
 
 <style scoped>
+.chart-box {
+  height: 320px;
+}
+
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-bottom: 18px;
 }
 </style>
+
+

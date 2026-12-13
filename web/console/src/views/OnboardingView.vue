@@ -61,7 +61,7 @@ onMounted(load)
     </el-card>
 
     <el-row :gutter="18">
-      <el-col :span="14">
+      <el-col :xs="24" :sm="14">
         <el-card>
           <template #header><b>第一步：选择接入模式</b></template>
           <el-radio-group v-model="mode">
@@ -75,7 +75,7 @@ onMounted(load)
           <el-button type="primary" @click="saveMode">保存模式</el-button>
         </el-card>
       </el-col>
-      <el-col :span="10">
+      <el-col :xs="24" :sm="10">
         <el-card>
           <template #header><b>接下来</b></template>
           <div class="next-item">
@@ -102,7 +102,7 @@ onMounted(load)
 
 <style scoped>
 .hint {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 13px;
   margin: 14px 0 18px;
 }
@@ -111,7 +111,7 @@ onMounted(load)
   justify-content: space-between;
   align-items: center;
   padding: 10px 0;
-  border-bottom: 1px dashed #eef1f6;
+  border-bottom: 1px dashed var(--faq-border-light);
   font-size: 14px;
 }
 .next-item:last-of-type {

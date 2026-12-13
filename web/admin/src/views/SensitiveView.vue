@@ -52,25 +52,35 @@
         <el-switch v-model="masked" active-text="脱敏显示" />
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe empty-text="没有查到词条">
-        <el-table-column label="词条" min-width="180">
+      <el-table
+        v-if="!isMobile"
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="没有查到词条"
+      >
+        <el-table-column label="词条" min-width="260" show-overflow-tooltip>
           <template #default="{ row }">
             <span class="mono">{{ masked ? mask(row.word) : row.word }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column label="类别" width="130">
-          <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
-        </el-table-column>
-        <el-table-column label="动作" width="100">
-          <template #default="{ row }">
-            <el-tag :type="actionTag(row.action)" effect="light">{{ actionLabel(row.action) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="来源" width="110">
-          <template #default="{ row }">
-            <el-tag :type="row.source === 'SYSTEM' ? 'info' : 'success'" effect="plain">
+            <el-tag
+              class="source-tag"
+              size="small"
+              :type="row.source === 'SYSTEM' ? 'info' : 'success'"
+              effect="plain"
+            >
               {{ row.source === 'SYSTEM' ? '平台内置' : row.source === 'IMPORT' ? '导入' : '手工' }}
             </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="类别" width="120">
+          <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
+        </el-table-column>
+        <el-table-column label="动作" width="96">
+          <template #default="{ row }">
+            <el-tag :type="actionTag(row.action)" effect="light">{{ actionLabel(row.action) }}</el-tag>
           </template>
         </el-table-column>
         <el-table-column label="状态" width="88">
@@ -80,21 +90,52 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="180">
+        <el-table-column label="更新时间" width="170">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="150" fixed="right">
           <template #default="{ row }">
-            <el-button v-if="scope === 'builtin'" text type="primary" @click="openWhitelist(row)">
-              加白名单
-            </el-button>
+            <div class="row-actions">
+              <el-button v-if="scope === 'builtin'" text type="primary" @click="openWhitelist(row)">
+                加白名单
+              </el-button>
+              <template v-else>
+                <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
+                <el-button text type="danger" @click="removeWord(row)">删除</el-button>
+              </template>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 手机端：5 列在 390 宽只看得见词条与类别，改逐条卡片 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有查到词条</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="actionTag(row.action)" effect="light" size="small">{{ actionLabel(row.action) }}</el-tag>
+            <el-tag :type="row.enabled ? 'success' : 'info'" effect="light" size="small">
+              {{ row.enabled ? '生效' : '停用' }}
+            </el-tag>
+            <el-tag size="small" :type="row.source === 'SYSTEM' ? 'info' : 'success'" effect="plain">
+              {{ row.source === 'SYSTEM' ? '平台内置' : row.source === 'IMPORT' ? '导入' : '手工' }}
+            </el-tag>
+          </div>
+          <div class="mobile-card-title mono">{{ masked ? mask(row.word) : row.word }}</div>
+          <div class="mobile-card-meta muted">
+            {{ categoryLabel(row.category) }} · 更新 {{ formatTime(row.updatedAt) }}
+          </div>
+          <div class="row-actions mobile-card-actions">
+            <template v-if="scope === 'builtin'">
+              <el-button text type="primary" @click="openWhitelist(row)">加白名单</el-button>
+            </template>
             <template v-else>
               <el-button text type="primary" @click="openEdit(row)">编辑</el-button>
               <el-button text type="danger" @click="removeWord(row)">删除</el-button>
             </template>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
+        </article>
+      </div>
 
       <div class="pager">
         <el-pagination
@@ -153,6 +194,12 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { SensitiveWord, SensitiveWordSummary } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },
@@ -351,7 +398,12 @@ onMounted(loadAll)
 .dialog-hint {
   margin: 0;
   color: var(--el-text-color-secondary);
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
   line-height: 1.6;
+}
+
+.source-tag {
+  margin-left: var(--faq-space-2);
+  vertical-align: middle;
 }
 </style>

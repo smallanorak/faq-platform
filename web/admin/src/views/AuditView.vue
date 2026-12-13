@@ -42,18 +42,43 @@
         <el-button type="primary" plain @click="load(1)">查询</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" stripe empty-text="没有符合条件的审计记录">
-        <el-table-column label="时间" width="180">
+      <el-table
+        v-if="!isMobile"
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="没有符合条件的审计记录"
+      >
+        <el-table-column label="时间" width="160">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="租户" width="190" class-name="mono">
+        <el-table-column label="租户" width="110" class-name="mono">
           <template #default="{ row }">{{ row.tenantId ?? '平台级' }}</template>
         </el-table-column>
-        <el-table-column prop="action" label="动作" width="210" class-name="mono" />
-        <el-table-column prop="target" label="目标" min-width="190" class-name="mono" show-overflow-tooltip />
-        <el-table-column prop="operator" label="操作人" width="200" />
-        <el-table-column prop="detail" label="详情" min-width="260" show-overflow-tooltip />
+        <el-table-column prop="action" label="动作" width="200" class-name="mono" />
+        <el-table-column prop="target" label="目标" min-width="160" class-name="mono" show-overflow-tooltip />
+        <el-table-column prop="operator" label="操作人" width="170" />
+        <el-table-column prop="detail" label="详情" min-width="220" show-overflow-tooltip />
       </el-table>
+
+      <!-- 手机端：表格只露出时间和租户，动作与目标要横滑才看得见，改卡片把动作提到第一行 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有符合条件的审计记录</div>
+        <article v-for="(row, i) in rows" :key="`${row.createdAt}-${i}`" class="mobile-card">
+          <div class="mobile-card-top">
+            <span class="mono">{{ row.action }}</span>
+            <span class="muted">{{ formatTime(row.createdAt) }}</span>
+          </div>
+          <div v-if="row.target" class="mobile-card-title">{{ row.target }}</div>
+          <div class="mobile-card-meta muted">
+            租户 {{ row.tenantId ?? '平台级' }}<template v-if="row.operator"> · {{ row.operator }}</template>
+          </div>
+          <div v-if="row.detail" class="mobile-card-meta muted">{{ row.detail }}</div>
+        </article>
+      </div>
 
       <div class="pager">
         <span class="muted">共 {{ total }} 条</span>
@@ -76,6 +101,13 @@ import { tenantApi } from '@/api/tenant'
 import type { AuditRow } from '@/api/types'
 import { notifyError } from '@/api/http'
 import { auth } from '@/stores/auth'
+import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+
+const isMobile = useMediaQuery('(max-width: 768px)')
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const actions = [
   'FAQ_CREATE',

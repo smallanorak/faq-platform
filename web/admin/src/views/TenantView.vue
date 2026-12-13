@@ -18,7 +18,15 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有租户，点右上角开通">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有租户，点右上角开通"
+      >
         <el-table-column prop="id" label="ID" width="190" class-name="mono" />
         <el-table-column prop="code" label="编码" width="140" class-name="mono" />
         <el-table-column prop="name" label="名称" min-width="160" />
@@ -132,6 +140,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { platformApi } from '@/api/platform'
 import type { Tenant } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<Tenant[]>([])
 const loading = ref(false)

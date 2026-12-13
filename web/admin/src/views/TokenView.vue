@@ -12,7 +12,15 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有令牌，点右上角签发">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有令牌，点右上角签发"
+      >
         <el-table-column prop="id" label="ID" width="76" />
         <el-table-column prop="name" label="名称" width="160" class-name="mono" />
         <el-table-column prop="tenantId" label="租户" width="190" class-name="mono">
@@ -91,6 +99,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { platformApi } from '@/api/platform'
 import type { AdminToken } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<AdminToken[]>([])
 const loading = ref(false)

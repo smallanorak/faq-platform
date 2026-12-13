@@ -2,7 +2,9 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import type { FormInstance, FormRules } from 'element-plus'
 import { request } from '@/utils/request'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 interface FaqItem {
   id: number
@@ -26,6 +28,7 @@ interface PageResult {
 }
 
 const router = useRouter()
+const isMobile = useMediaQuery('(max-width: 768px)')
 const rows = ref<FaqItem[]>([])
 const total = ref(0)
 const loading = ref(false)
@@ -33,6 +36,7 @@ const query = reactive({ page: 1, size: 20, status: '', keyword: '' })
 
 const dialogVisible = ref(false)
 const editingId = ref<number | null>(null)
+const formRef = ref<FormInstance>()
 const form = reactive({
   question: '',
   answer: '',
@@ -56,6 +60,14 @@ const statusType: Record<string, 'info' | 'warning' | 'success' | 'danger'> = {
   OFFLINE: 'danger'
 }
 
+const rules: FormRules = {
+  question: [
+    { required: true, message: '请填写标准问题', trigger: 'blur' },
+    { min: 2, message: '问题至少 2 个字', trigger: 'blur' }
+  ],
+  answer: [{ required: true, message: '请填写答案', trigger: 'blur' }]
+}
+
 async function load() {
   loading.value = true
   try {
@@ -69,6 +81,7 @@ async function load() {
 
 function openCreate() {
   editingId.value = null
+  formRef.value?.clearValidate()
   Object.assign(form, {
     question: '',
     answer: '',
@@ -85,6 +98,7 @@ async function openEdit(row: FaqItem) {
   const detail = await request<{ item: FaqItem }>({ url: `/faq/${row.id}`, method: 'get' })
   const item = detail.item
   editingId.value = item.id
+  formRef.value?.clearValidate()
   Object.assign(form, {
     question: item.question,
     answer: item.answer,
@@ -98,6 +112,8 @@ async function openEdit(row: FaqItem) {
 }
 
 async function save() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   const payload = { ...form }
   if (editingId.value) {
     await request({ url: `/faq/${editingId.value}`, method: 'put', data: payload })
@@ -138,12 +154,12 @@ onMounted(load)
           <el-option v-for="(label, key) in statusLabel" :key="key" :label="label" :value="key" />
         </el-select>
         <el-button @click="load">查询</el-button>
-        <div style="flex: 1"></div>
+        <div class="spacer"></div>
         <el-button @click="router.push('/faq/import')">从文档导入</el-button>
         <el-button type="primary" @click="openCreate">新增 FAQ</el-button>
       </div>
 
-      <el-table v-loading="loading" :data="rows" empty-text="还没有 FAQ，先从文档导入或手动新增">
+      <el-table v-if="!isMobile" v-loading="loading" :data="rows" empty-text="还没有 FAQ，先从文档导入或手动新增">
         <el-table-column prop="question" label="问题" min-width="260" />
         <el-table-column prop="answer" label="答案" min-width="320" show-overflow-tooltip />
         <el-table-column label="标签" min-width="130">
@@ -169,31 +185,57 @@ onMounted(load)
         </el-table-column>
       </el-table>
 
+      <div v-if="isMobile" v-loading="loading" class="mobile-cards">
+        <div v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="statusType[row.status]" size="small">{{ statusLabel[row.status] }}</el-tag>
+            <span v-for="tag in row.tags" :key="tag" class="tag-plain">{{ tag }}</span>
+          </div>
+          <div class="mobile-card-title">{{ row.question }}</div>
+          <div class="mobile-card-text">{{ row.answer }}</div>
+          <div class="mobile-card-actions">
+            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button v-if="row.status === 'DRAFT'" link @click="changeStatus(row, 'PENDING')">提交审核</el-button>
+            <el-button
+              v-if="row.status === 'PENDING' || row.status === 'OFFLINE'"
+              link
+              type="success"
+              @click="changeStatus(row, 'PUBLISHED')"
+            >
+              发布
+            </el-button>
+            <el-button v-if="row.status === 'PUBLISHED'" link @click="changeStatus(row, 'OFFLINE')">下线</el-button>
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </div>
+        </div>
+        <el-empty v-if="!loading && rows.length === 0" description="还没有 FAQ，先从文档导入或手动新增" :image-size="60" />
+      </div>
+
       <el-pagination
         v-model:current-page="query.page"
         v-model:page-size="query.size"
         :total="total"
         layout="total, prev, pager, next"
-        style="margin-top: 16px; justify-content: flex-end"
+        class="pager-row"
         @current-change="load"
       />
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editingId ? '编辑 FAQ' : '新增 FAQ'" width="680px">
-      <el-form label-position="top">
-        <el-form-item label="标准问题">
+      <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+        <el-form-item label="标准问题" prop="question">
           <el-input v-model="form.question" maxlength="500" show-word-limit />
         </el-form-item>
-        <el-form-item label="答案">
+        <el-form-item label="答案" prop="answer">
           <el-input v-model="form.answer" type="textarea" :rows="6" maxlength="20000" show-word-limit />
         </el-form-item>
         <el-row :gutter="12">
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="标签（回车添加）">
               <el-select v-model="form.tags" multiple filterable allow-create default-first-option style="width: 100%" />
             </el-form-item>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="12">
             <el-form-item label="同义问法（回车添加）">
               <el-select v-model="form.synonyms" multiple filterable allow-create default-first-option style="width: 100%" />
             </el-form-item>
@@ -212,11 +254,7 @@ onMounted(load)
 </template>
 
 <style scoped>
-.toolbar {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
 </style>
+
+
+

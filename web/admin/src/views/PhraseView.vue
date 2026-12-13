@@ -14,15 +14,24 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有话术，点右上角新建">
-        <el-table-column prop="id" label="ID" width="80" />
-        <el-table-column label="场景" width="120">
+      <el-table
+        v-if="!isMobile"
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有话术，点右上角新建"
+      >
+        <el-table-column prop="id" label="ID" width="70" />
+        <el-table-column label="场景" width="110">
           <template #default="{ row }">{{ sceneLabel(row.scene) }}</template>
         </el-table-column>
-        <el-table-column prop="title" label="标题" width="170">
+        <el-table-column prop="title" label="标题" width="150">
           <template #default="{ row }">{{ row.title || '—' }}</template>
         </el-table-column>
-        <el-table-column label="内容" min-width="320">
+        <el-table-column label="内容" min-width="260">
           <template #default="{ row }">
             <el-text line-clamp="2">{{ row.content }}</el-text>
           </template>
@@ -33,17 +42,41 @@
             <el-tag :type="row.enabled ? 'success' : 'info'" effect="light">{{ row.enabled ? '启用' : '停用' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="更新时间" width="170">
+        <el-table-column label="更新时间" width="150">
           <template #default="{ row }">{{ formatTime(row.updatedAt) }}</template>
         </el-table-column>
         <el-table-column label="操作" width="180" fixed="right">
           <template #default="{ row }">
-            <el-button link type="primary" @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
-            <el-button link @click="openEditor(row)">编辑</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <div class="row-actions">
+              <el-button link type="primary" @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+              <el-button link @click="openEditor(row)">编辑</el-button>
+              <el-button link type="danger" @click="remove(row)">删除</el-button>
+            </div>
           </template>
         </el-table-column>
       </el-table>
+
+      <!-- 手机端：话术正文在表格里被截断，卡片直接给两行正文 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">还没有话术，点右上角新建</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag size="small" effect="plain">{{ sceneLabel(row.scene) }}</el-tag>
+            <el-tag :type="row.enabled ? 'success' : 'info'" effect="light" size="small">
+              {{ row.enabled ? '启用' : '停用' }}
+            </el-tag>
+            <span class="muted mono">#{{ row.id }}</span>
+          </div>
+          <div class="mobile-card-title">{{ row.title || '未命名话术' }}</div>
+          <div class="mobile-card-text line-2">{{ row.content }}</div>
+          <div class="mobile-card-meta muted">排序 {{ row.sortNo }} · 更新 {{ formatTime(row.updatedAt) }}</div>
+          <div class="row-actions mobile-card-actions">
+            <el-button link type="primary" @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+            <el-button link @click="openEditor(row)">编辑</el-button>
+            <el-button link type="danger" @click="remove(row)">删除</el-button>
+          </div>
+        </article>
+      </div>
     </div>
 
     <el-dialog v-model="editorVisible" :title="editingId ? `编辑话术 #${editingId}` : '新建话术'" width="560px" destroy-on-close>
@@ -143,6 +176,12 @@ import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Phrase, PhraseImportReport, PhraseTemplate } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const scenes = [
   { value: 'GREETING', text: '开场白' },
@@ -363,22 +402,22 @@ onMounted(load)
 
 .import-tip {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .import-report {
   margin-top: 14px;
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
   line-height: 1.8;
 }
 
 .import-warnings {
-  color: #b88230;
+  color: var(--faq-warning);
   margin-top: 6px;
 }
 
 .import-errors {
-  color: #c45656;
+  color: var(--faq-danger);
   margin-top: 6px;
 }
 </style>

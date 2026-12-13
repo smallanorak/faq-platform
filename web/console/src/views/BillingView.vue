@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { request } from '@/utils/request'
+import { billStatusLabel, billStatusType, billingModeLabel, ledgerTypeLabel } from '@/utils/labels'
+import { useMediaQuery } from '@/composables/useMediaQuery'
 
 interface Plan {
   code: string
@@ -87,6 +89,7 @@ interface Notice {
 }
 
 const overview = ref<Overview | null>(null)
+const isMobile = useMediaQuery('(max-width: 768px)')
 const plans = ref<Plan[]>([])
 const bills = ref<Bill[]>([])
 const ledger = ref<Ledger[]>([])
@@ -407,9 +410,11 @@ onMounted(async () => {
         <div class="tab-actions">
           <el-button link type="primary" @click="download('/api/v1/console/billing/bills/export')">导出账单 CSV</el-button>
         </div>
-        <el-table :data="bills" empty-text="还没有出账">
+        <el-table v-if="!isMobile" :data="bills" empty-text="还没有出账">
           <el-table-column prop="period" label="账期" width="120" />
-          <el-table-column prop="billingMode" label="计费方式" width="120" />
+          <el-table-column label="计费方式" width="120">
+            <template #default="{ row }">{{ billingModeLabel(row.billingMode) }}</template>
+          </el-table-column>
           <el-table-column prop="calls" label="调用次数" width="120" />
           <el-table-column label="token" width="120">
             <template #default="{ row }">{{ row.tokens.toLocaleString() }}</template>
@@ -420,7 +425,11 @@ onMounted(async () => {
           <el-table-column label="已付" width="120">
             <template #default="{ row }">{{ yuan(row.paidCent ?? 0) }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }">
+              <el-tag :type="billStatusType(row.status)" size="small">{{ billStatusLabel(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
           <el-table-column prop="issuedAt" label="出账时间" min-width="170" />
           <el-table-column label="操作" width="200" fixed="right">
             <template #default="{ row }">
@@ -443,15 +452,52 @@ onMounted(async () => {
             </template>
           </el-table-column>
         </el-table>
+
+        <div v-if="isMobile" class="mobile-cards">
+          <div v-for="row in bills" :key="row.id" class="mobile-card">
+            <div class="mobile-card-top">
+              <span>{{ row.period }}</span>
+              <el-tag :type="billStatusType(row.status)" size="small">{{ billStatusLabel(row.status) }}</el-tag>
+            </div>
+            <div class="mobile-card-title">{{ yuan(row.amountCent) }}</div>
+            <div class="mobile-card-meta">
+              已付 {{ yuan(row.paidCent ?? 0) }} · {{ billingModeLabel(row.billingMode) }}
+            </div>
+            <div class="mobile-card-meta">
+              {{ row.calls.toLocaleString() }} 次 · {{ row.tokens.toLocaleString() }} token
+            </div>
+            <div class="mobile-card-actions">
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="payBill(row)"
+              >
+                余额支付
+              </el-button>
+              <el-button
+                v-if="row.status === 'ISSUED' || row.status === 'PARTIAL'"
+                type="primary"
+                link
+                @click="openBillCheckout(row)"
+              >
+                在线支付
+              </el-button>
+            </div>
+          </div>
+          <el-empty v-if="!bills.length" description="还没有出账" :image-size="60" />
+        </div>
       </el-tab-pane>
 
       <el-tab-pane label="流水" name="ledger">
         <div class="tab-actions">
           <el-button link type="primary" @click="download('/api/v1/console/billing/ledger/export')">导出流水 CSV</el-button>
         </div>
-        <el-table :data="ledger" empty-text="还没有资金变动">
+        <el-table v-if="!isMobile" :data="ledger" empty-text="还没有资金变动">
           <el-table-column prop="createdAt" label="时间" min-width="170" />
-          <el-table-column prop="type" label="类型" width="130" />
+          <el-table-column label="类型" width="130">
+            <template #default="{ row }">{{ ledgerTypeLabel(row.type) }}</template>
+          </el-table-column>
           <el-table-column label="金额" width="120">
             <template #default="{ row }">{{ yuan(row.amountCent) }}</template>
           </el-table-column>
@@ -460,6 +506,19 @@ onMounted(async () => {
           </el-table-column>
           <el-table-column prop="remark" label="备注" min-width="220" />
         </el-table>
+
+        <div v-if="isMobile" class="mobile-cards">
+          <div v-for="row in ledger" :key="row.id" class="mobile-card">
+            <div class="mobile-card-top">
+              <span>{{ ledgerTypeLabel(row.type) }}</span>
+              <span>{{ row.createdAt }}</span>
+            </div>
+            <div class="mobile-card-title">{{ yuan(row.amountCent) }}</div>
+            <div class="mobile-card-meta">余额 {{ yuan(row.balanceAfterCent) }}</div>
+            <div v-if="row.remark" class="mobile-card-text">{{ row.remark }}</div>
+          </div>
+          <el-empty v-if="!ledger.length" description="还没有资金变动" :image-size="60" />
+        </div>
       </el-tab-pane>
     </el-tabs>
 
@@ -553,23 +612,38 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+/* 四块数据 + 充值按钮：自动折行，390 下按两列排，不再横向溢出 */
 .overview {
-  display: flex;
-  align-items: center;
-  gap: 48px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--faq-space-4) var(--faq-space-6);
+  align-items: start;
+}
+.overview > .el-button {
+  justify-self: start;
+  align-self: center;
+}
+@media (max-width: 560px) {
+  .overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .overview > .el-button {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
 }
 .overview .label {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .overview .value {
   font-size: 22px;
   font-weight: 600;
-  color: #1f2937;
+  color: var(--faq-text);
   margin-top: 6px;
 }
 .overview .sub {
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
   margin-top: 4px;
 }
@@ -581,15 +655,15 @@ onMounted(async () => {
 .amount {
   font-size: 20px;
   font-weight: 700;
-  color: #2f5fd0;
+  color: var(--faq-primary);
 }
 .amount-hint {
   margin-left: 8px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .plan {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--faq-border);
   height: 100%;
 }
 .plan :deep(.el-card__body) {
@@ -601,8 +675,8 @@ onMounted(async () => {
   margin-top: auto;
 }
 .plan.active {
-  border-color: #2f5fd0;
-  box-shadow: 0 0 0 1px #2f5fd0 inset;
+  border-color: var(--faq-primary);
+  box-shadow: 0 0 0 1px var(--faq-primary) inset;
 }
 .plan-name {
   font-size: 16px;
@@ -611,19 +685,19 @@ onMounted(async () => {
 .plan-price {
   font-size: 24px;
   font-weight: 700;
-  color: #2f5fd0;
+  color: var(--faq-primary);
   margin: 10px 0;
 }
 .plan-price .unit {
   font-size: 12px;
   font-weight: 400;
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
 }
 .plan-list {
   list-style: none;
   padding: 0;
   margin: 0 0 16px;
-  color: #4b5563;
+  color: var(--faq-text-secondary);
   font-size: 13px;
   line-height: 1.9;
   min-height: 120px;
@@ -638,8 +712,8 @@ onMounted(async () => {
   margin-left: 6px;
   padding: 0 6px;
   border-radius: 8px;
-  background: #d93025;
-  color: #fff;
+  background: var(--faq-danger);
+  color: var(--faq-bg-card);
   font-size: 11px;
   line-height: 16px;
 }
@@ -648,14 +722,14 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 10px 0;
-  border-bottom: 1px solid #f1f3f5;
-  color: #6b7280;
+  border-bottom: 1px solid var(--faq-border-light);
+  color: var(--faq-text-tertiary);
 }
 .notice-item:last-child {
   border-bottom: none;
 }
 .notice-item.unread .notice-title {
-  color: #1f2937;
+  color: var(--faq-text);
   font-weight: 600;
 }
 .notice-title {
@@ -668,7 +742,8 @@ onMounted(async () => {
 }
 .notice-item .sub {
   font-size: 12px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   margin-top: 4px;
 }
 </style>
+

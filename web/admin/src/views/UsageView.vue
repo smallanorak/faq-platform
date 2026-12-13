@@ -23,7 +23,15 @@
     </div>
 
     <div class="card">
-      <el-table v-loading="loading" :data="rows" stripe empty-text="还没有租户">
+      <el-table
+        ref="tableRef"
+        v-loading="loading"
+        :data="rows"
+        stripe
+
+        :max-height="tableMax"
+        empty-text="还没有租户"
+      >
         <el-table-column prop="name" label="租户" min-width="150" />
         <el-table-column prop="code" label="编码" width="130" class-name="mono" />
         <el-table-column label="状态" width="88">
@@ -57,6 +65,10 @@ import { computed, onMounted, ref } from 'vue'
 import { platformApi } from '@/api/platform'
 import type { UsageTenant } from '@/api/types'
 import { notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+
+const tableRef = ref()
+const { tableMax } = useTableFill(() => tableRef.value)
 
 const days = ref(7)
 const loading = ref(false)

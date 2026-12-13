@@ -1,17 +1,13 @@
+/* 基础层：变量在 tokens.css，这里只写结构、布局与组件外观 */
 :root {
-  --page-bg: #f4f6fb;
-  --card-bg: #ffffff;
-  --line: #e5e9f2;
-  --text: #1f2937;
-  --muted: #6b7280;
-  --brand: #1d4ed8;
-  --brand-soft: #e8efff;
-  --danger: #dc2626;
-  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
-  color: var(--text);
-  background: var(--page-bg);
+  font-family: var(--faq-font-family);
+  color: var(--faq-text);
+  background: var(--faq-bg-page);
+  font-size: var(--faq-font-base);
+  line-height: var(--faq-lh-normal);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 * {
@@ -26,7 +22,8 @@ body,
 }
 
 body {
-  background: var(--page-bg);
+  background: var(--faq-bg-page);
+  color: var(--faq-text);
 }
 
 a {
@@ -34,122 +31,312 @@ a {
   text-decoration: none;
 }
 
-/* 登录 */
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--faq-focus-ring);
+  border-radius: var(--faq-radius-sm);
+}
+
+::selection {
+  background: var(--faq-primary-bg);
+  color: var(--faq-primary-text);
+}
+
+/* 细滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--faq-border) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--faq-border);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--faq-text-disabled);
+}
+
+/* ============ 登录页：左右分栏 ============ */
+/* 左栏走深色：与侧栏同族，登录页是产品第一眼，浅灰渐变看起来像未加载完的占位 */
 .login-page {
   min-height: 100vh;
   display: grid;
-  place-items: center;
-  padding: 32px 16px;
-  background:
-    radial-gradient(circle at 15% 15%, rgba(29, 78, 216, 0.14), transparent 32%),
-    radial-gradient(circle at 85% 80%, rgba(16, 185, 129, 0.12), transparent 30%),
-    #f4f6fb;
+  grid-template-columns: minmax(420px, 46fr) 54fr;
+  background: var(--faq-bg-card);
 }
 
+.login-brand {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--faq-space-10);
+  color: var(--faq-hero-text);
+  background:
+    radial-gradient(120% 80% at 10% 6%, var(--faq-hero-glow-1), transparent 55%),
+    radial-gradient(90% 70% at 92% 96%, var(--faq-hero-glow-2), transparent 62%),
+    linear-gradient(158deg, var(--faq-hero-bg-1) 0%, var(--faq-hero-bg-2) 54%, var(--faq-hero-bg-3) 100%);
+  overflow: hidden;
+}
+
+/* 56px 网格，往右上淡出：给深色块一点材质，不抢标题 */
+.login-brand::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, var(--faq-hero-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--faq-hero-grid) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(78% 62% at 26% 32%, rgba(0, 0, 0, 1) 0%, transparent 76%);
+  mask-image: radial-gradient(78% 62% at 26% 32%, rgba(0, 0, 0, 1) 0%, transparent 76%);
+  pointer-events: none;
+}
+
+.login-brand > * {
+  position: relative;
+}
+
+.login-logo {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-3);
+  font-size: var(--faq-font-base);
+  font-weight: 600;
+  color: var(--faq-hero-brand);
+}
+
+.login-logo .brand-mark {
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 8px 20px rgba(0, 0, 0, 0.35);
+}
+
+.login-brand-body {
+  margin-top: auto;
+  margin-bottom: auto;
+  max-width: 460px;
+}
+
+.login-brand-body h1 {
+  margin: 0;
+  font-size: var(--faq-font-display);
+  font-weight: 650;
+  line-height: 1.18;
+  letter-spacing: -0.5px;
+  color: var(--faq-hero-title);
+}
+
+.login-brand-body > p {
+  margin: var(--faq-space-3) 0 0;
+  font-size: var(--faq-font-lg);
+  line-height: var(--faq-lh-relaxed);
+  color: var(--faq-hero-text);
+}
+
+.login-points {
+  margin: var(--faq-space-8) 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--faq-space-3);
+}
+
+.login-points li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--faq-space-3);
+  font-size: var(--faq-font-base);
+  color: var(--faq-hero-text);
+}
+
+.login-points strong {
+  flex: 0 0 auto;
+  min-width: 76px;
+  color: var(--faq-hero-title);
+  font-weight: 600;
+}
+
+.login-brand-foot {
+  font-size: var(--faq-font-xs);
+  color: var(--faq-hero-foot);
+}
+
+.login-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--faq-space-10) var(--faq-space-6) var(--faq-space-6);
+  position: relative;
+  background: var(--faq-bg-card);
+}
+
+.login-form {
+  width: 100%;
+  max-width: 400px;
+}
+
+.login-form h2 {
+  margin: 0;
+  font-size: var(--faq-font-2xl);
+  font-weight: 650;
+  line-height: var(--faq-lh-tight);
+  letter-spacing: -0.2px;
+}
+
+.login-sub {
+  margin: var(--faq-space-2) 0 var(--faq-space-6);
+  font-size: var(--faq-font-base);
+  color: var(--faq-text-tertiary);
+  line-height: var(--faq-lh-relaxed);
+}
+
+.login-form .el-form-item {
+  margin-bottom: var(--faq-space-4);
+}
+
+.login-form .el-form-item__label {
+  color: var(--faq-text-secondary);
+  font-weight: 500;
+}
+
+.login-form .el-input__wrapper {
+  padding: 1px var(--faq-space-3);
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: var(--faq-space-2);
+  height: 44px;
+  font-size: var(--faq-font-base);
+}
+
+.login-hint,
+.login-session {
+  margin: var(--faq-space-3) 0 0;
+  font-size: var(--faq-font-xs);
+  line-height: var(--faq-lh-relaxed);
+  color: var(--faq-text-tertiary);
+}
+
+.login-foot {
+  position: absolute;
+  bottom: var(--faq-space-6);
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+}
+
+/* 兼容旧登录类名 */
 .login-card {
   width: min(460px, 100%);
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 34px 34px 26px;
-  box-shadow: 0 24px 60px rgba(21, 43, 95, 0.12);
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-8);
+  box-shadow: var(--faq-shadow-2);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-bottom: 22px;
+  gap: var(--faq-space-3);
+  margin-bottom: var(--faq-space-5);
 }
 
 .brand-mark {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--faq-radius-md);
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #1d4ed8, #3b82f6);
-  color: #fff;
-  font-size: 24px;
-  font-weight: 800;
-  box-shadow: 0 8px 20px rgba(29, 78, 216, 0.35);
+  background: linear-gradient(145deg, var(--faq-primary), var(--faq-primary-hover));
+  color: var(--faq-bg-card);
+  font-size: var(--faq-font-xl);
+  font-weight: 700;
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.28);
 }
 
 .brand-mark.small {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  font-size: 17px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--faq-radius-sm);
+  font-size: var(--faq-font-lg);
+}
+
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 21px;
-  letter-spacing: 0.2px;
+  font-size: var(--faq-font-xl);
 }
 
 .brand p {
-  margin: 3px 0 0;
-  color: var(--muted);
-  font-size: 13px;
+  margin: 2px 0 0;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
 .login-tip {
-  margin-bottom: 20px;
+  margin-bottom: var(--faq-space-4);
 }
 
 .field-tip {
-  margin-top: 5px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
+  margin-top: var(--faq-space-1);
+  font-size: var(--faq-font-xs);
+  line-height: var(--faq-lh-relaxed);
+  color: var(--faq-text-tertiary);
 }
 
-.login-submit {
-  width: 100%;
-  margin-top: 4px;
-}
-
-.login-foot {
-  margin-top: 20px;
-  padding-top: 16px;
-  border-top: 1px dashed var(--line);
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.7;
-}
-
-/* 布局 */
+/* ============ 后台骨架 ============ */
 .admin-shell {
   display: flex;
   min-height: 100vh;
 }
 
 .sidebar {
-  width: 232px;
-  flex: 0 0 232px;
-  background: #0f172a;
-  color: #cbd5e1;
+  width: var(--faq-sidebar-width);
+  flex: 0 0 var(--faq-sidebar-width);
+  background: var(--faq-sidebar-bg);
+  color: var(--faq-sidebar-text);
   display: flex;
   flex-direction: column;
   transition: width 0.2s ease, flex-basis 0.2s ease;
   position: sticky;
   top: 0;
   height: 100vh;
+  z-index: var(--faq-z-sticky);
 }
 
 .sidebar.collapsed {
-  width: 68px;
-  flex-basis: 68px;
+  width: var(--faq-sidebar-collapsed);
+  flex-basis: var(--faq-sidebar-collapsed);
 }
 
 .sidebar-brand {
-  height: 68px;
+  height: var(--faq-topbar-height);
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 18px;
-  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  gap: var(--faq-space-2);
+  padding: 0 var(--faq-space-4);
+  border-bottom: 1px solid var(--faq-sidebar-divider);
 }
 
 .brand-text {
@@ -159,14 +346,13 @@ a {
 }
 
 .brand-text strong {
-  color: #f8fafc;
-  font-size: 14px;
-  letter-spacing: 0.2px;
+  color: var(--faq-sidebar-strong);
+  font-size: var(--faq-font-base);
 }
 
 .brand-text span {
-  color: #94a3b8;
-  font-size: 11px;
+  color: var(--faq-sidebar-muted);
+  font-size: var(--faq-font-xs);
 }
 
 .nav-scroll {
@@ -176,34 +362,37 @@ a {
 .nav-menu {
   border: 0;
   background: transparent;
-  padding: 8px 0 16px;
+  padding: var(--faq-space-2) 0 var(--faq-space-4);
 }
 
 .nav-menu .el-menu-item {
   height: 40px;
-  margin: 2px 10px;
-  border-radius: 8px;
-  color: #cbd5e1;
-  font-size: 13.5px;
+  line-height: 40px;
+  margin: 2px var(--faq-space-2);
+  padding-left: var(--faq-space-4) !important;
+  border-radius: var(--faq-radius-control);
+  color: var(--faq-sidebar-text);
+  font-size: var(--faq-font-base);
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.nav-menu :deep(.el-menu-item:hover) {
-  background: rgba(148, 163, 184, 0.12);
-  color: #fff;
+.nav-menu .el-menu-item:hover {
+  background: var(--faq-sidebar-hover);
+  color: var(--faq-bg-card);
 }
 
-.nav-menu :deep(.el-menu-item.is-active) {
-  background: rgba(59, 130, 246, 0.2);
-  color: #fff;
+.nav-menu .el-menu-item.is-active {
+  background: var(--faq-sidebar-active);
+  color: var(--faq-bg-card);
   font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--faq-sidebar-active-bar);
 }
 
 .nav-group {
-  padding: 16px 22px 6px;
-  color: #64748b;
-  font-size: 10.5px;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
+  padding: var(--faq-space-4) var(--faq-space-4) var(--faq-space-1);
+  color: var(--faq-sidebar-group);
+  font-size: var(--faq-font-xs);
+  letter-spacing: 0.08em;
 }
 
 .nav-dot {
@@ -212,17 +401,115 @@ a {
   border-radius: 50%;
   background: currentColor;
   opacity: 0.5;
-  margin-right: 8px;
+  margin-right: var(--faq-space-2);
+}
+
+/* 收起状态只留文字首字与图标位，圆点会挤在 16px 里 */
+.sidebar.collapsed .nav-dot {
+  display: none;
+}
+
+/* 收起状态：首字方块导航 */
+.nav-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--faq-space-1);
+  padding: var(--faq-space-2) 0 var(--faq-space-4);
+}
+
+.nav-rail-item {
+  width: 44px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--faq-radius-md);
+  color: var(--faq-sidebar-text);
+  font-size: var(--faq-font-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.nav-rail-item:hover {
+  background: var(--faq-sidebar-hover);
+  color: var(--faq-bg-card);
+}
+
+.nav-rail-item.is-active {
+  background: var(--faq-sidebar-active);
+  color: var(--faq-bg-card);
 }
 
 .sidebar-foot {
-  padding: 12px;
-  border-top: 1px solid rgba(148, 163, 184, 0.16);
+  padding: var(--faq-space-2);
+  border-top: 1px solid var(--faq-sidebar-divider);
+}
+
+/* 手机端汉堡：不引图标包，三条线用 CSS 画 */
+.nav-toggle {
+  padding: 0 var(--faq-space-1);
+  color: var(--faq-text-secondary);
+}
+
+.burger {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 16px;
+  height: 16px;
+}
+
+.burger i {
+  display: block;
+  height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.nav-drawer .el-drawer__body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--faq-sidebar-bg);
+}
+
+.drawer-brand {
+  height: var(--faq-topbar-height);
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+  padding: 0 var(--faq-space-4);
+  border-bottom: 1px solid var(--faq-sidebar-divider);
+}
+
+.drawer-nav {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--faq-space-2) var(--faq-space-6);
+}
+
+.drawer-link {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 var(--faq-space-4);
+  border-radius: var(--faq-radius-md);
+  color: var(--faq-sidebar-text);
+  font-size: var(--faq-font-base);
+}
+
+.drawer-link.is-active {
+  background: var(--faq-sidebar-active);
+  color: var(--faq-bg-card);
+  font-weight: 600;
 }
 
 .collapse-btn {
   width: 100%;
-  color: #94a3b8;
+  color: var(--faq-sidebar-muted);
+  justify-content: flex-start;
 }
 
 .main-panel {
@@ -233,35 +520,35 @@ a {
 }
 
 .topbar {
-  height: 64px;
+  height: var(--faq-topbar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 0 24px;
-  background: rgba(255, 255, 255, 0.92);
-  border-bottom: 1px solid var(--line);
-  backdrop-filter: blur(10px);
+  gap: var(--faq-space-4);
+  padding: 0 var(--faq-space-6);
+  background: rgba(255, 255, 255, 0.86);
+  border-bottom: 1px solid var(--faq-border-light);
+  backdrop-filter: saturate(180%) blur(12px);
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--faq-z-sticky);
 }
 
 .topbar-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--faq-space-2);
   min-width: 0;
 }
 
 .topbar-title .crumb,
 .topbar-title .sep {
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
 .topbar-title strong {
-  font-size: 15px;
+  font-size: var(--faq-font-base);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -270,58 +557,94 @@ a {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--faq-space-2);
+}
+
+/* 角色标识：读成「我是谁」，不是「点我」——描边标签在顶栏里像按钮 */
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--faq-space-2);
+  border: 1px solid var(--faq-border-light);
+  border-radius: var(--faq-radius-control);
+  background: var(--faq-bg-fill);
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-xs);
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.role-badge.is-platform {
+  border-color: var(--faq-primary-border);
+  background: var(--faq-primary-bg);
+  color: var(--faq-primary-text);
 }
 
 .content {
-  padding: 22px 24px 40px;
-  max-width: 1680px;
+  padding: var(--faq-space-6) var(--faq-space-6) var(--faq-space-10);
+  max-width: var(--faq-content-max);
   width: 100%;
   margin: 0 auto;
 }
 
-/* 通用页面 */
+/* ============ 通用页面 ============ */
 .page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--faq-space-4);
 }
 
 .page-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: var(--faq-space-4);
   flex-wrap: wrap;
 }
 
 .page-head h2 {
   margin: 0;
-  font-size: 20px;
-  letter-spacing: -0.2px;
+  font-size: var(--faq-font-xl);
+  line-height: var(--faq-lh-tight);
 }
 
 .page-head p {
-  margin: 6px 0 0;
-  font-size: 12.5px;
-  line-height: 1.7;
-  color: var(--muted);
+  margin: var(--faq-space-1) 0 0;
+  font-size: var(--faq-font-sm);
+  line-height: var(--faq-lh-relaxed);
+  color: var(--faq-text-tertiary);
   max-width: 880px;
 }
 
 .card {
-  background: var(--card-bg);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: 18px;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-5);
+  box-shadow: var(--faq-shadow-1);
+  /* 卡片经常是 flex/grid 子项，默认 min-width:auto 会被表格的最小内容宽度撑破容器 */
+  min-width: 0;
+}
+
+/* 页面直接子项同理：统计页的两栏与单卡片在 390 宽下都曾把 body 撑宽 28~4px */
+.page > * {
+  min-width: 0;
 }
 
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--faq-space-2);
   flex-wrap: wrap;
+}
+
+/* 卡片里第一行是筛选/操作条时，用一条发丝线把它和表格分开，
+   否则输入框和表头贴在一起，视觉上像表头的一部分 */
+.card > .toolbar:first-child {
+  padding-bottom: var(--faq-space-3);
+  margin-bottom: var(--faq-space-3);
+  border-bottom: 1px solid var(--faq-border-light);
 }
 
 .toolbar .grow {
@@ -331,51 +654,67 @@ a {
 
 .kpis {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--faq-space-3);
 }
 
+/* KPI：标签在上、数字在下（DOM 是 v 在前 k 在后，column-reverse 换顺序，
+   不动 7 个页面的模板），数字走等宽数字，扫一行时位数不跳 */
 .kpi {
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 14px 16px;
+  display: flex;
+  flex-direction: column-reverse;
+  justify-content: flex-end;
+  gap: 2px;
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-md);
+  padding: var(--faq-space-4);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi:hover {
+  border-color: var(--faq-primary-border);
+  box-shadow: var(--faq-shadow-1);
 }
 
 .kpi .v {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.5px;
+  font-size: var(--faq-font-2xl);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+  color: var(--faq-text);
 }
 
 .kpi .k {
-  margin-top: 4px;
-  font-size: 12px;
-  color: var(--muted);
+  margin-top: 0;
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
 }
 
 .mono {
-  font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  font-size: 12.5px;
+  font-family: var(--faq-font-mono);
+  font-size: var(--faq-font-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .muted {
-  color: var(--muted);
+  color: var(--faq-text-tertiary);
 }
 
 .danger-text {
-  color: var(--danger);
+  color: var(--faq-danger);
 }
 
 .secret-box {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px dashed #93c5fd;
-  border-radius: 10px;
-  background: #f8fbff;
-  margin: 12px 0;
+  gap: var(--faq-space-2);
+  padding: var(--faq-space-3);
+  border: 1px dashed var(--faq-primary-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-primary-bg);
+  margin: var(--faq-space-3) 0;
   min-width: 0;
 }
 
@@ -383,12 +722,13 @@ a {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 12.5px;
+  font-size: var(--faq-font-sm);
+  font-family: var(--faq-font-mono);
 }
 
 .section-title {
-  margin: 18px 0 10px;
-  font-size: 14px;
+  margin: var(--faq-space-4) 0 var(--faq-space-2);
+  font-size: var(--faq-font-base);
   font-weight: 600;
 }
 
@@ -397,18 +737,18 @@ a {
 }
 
 .empty {
-  padding: 36px 12px;
+  padding: var(--faq-space-8) var(--faq-space-3);
   text-align: center;
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
 .pager {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
-  padding-top: 14px;
+  gap: var(--faq-space-3);
+  padding-top: var(--faq-space-3);
   flex-wrap: wrap;
 }
 
@@ -417,45 +757,211 @@ a {
   height: 320px;
 }
 
+/* 统计页趋势卡：标题与图例同一行，图例用 HTML 画（画布内图例对不齐标题基线） */
+.chart-card {
+  margin-top: var(--faq-space-4);
+}
+
+.chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--faq-space-3);
+  flex-wrap: wrap;
+}
+
+.chart-head .section-title {
+  margin: 0;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-4);
+  flex-wrap: wrap;
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+}
+
+.chart-legend .item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+}
+
+.chart-legend i {
+  width: 10px;
+  height: 3px;
+  border-radius: 999px;
+}
+
+/* 表格：统一密度与数字对齐（正文 14px，行高收在 44~48） */
 .el-table {
-  --el-table-header-bg-color: #f8fafc;
-  --el-table-border-color: var(--line);
-  font-size: 13px;
+  --el-table-header-bg-color: var(--faq-bg-fill);
+  --el-table-border-color: var(--faq-border);
+  --el-table-row-hover-bg-color: var(--faq-bg-fill);
+  --el-table-header-text-color: var(--faq-text-secondary);
+  font-size: var(--faq-font-base);
+}
+
+.el-table th.el-table__cell {
+  height: 40px;
+  padding: 4px 0;
+  background: var(--faq-bg-fill);
+  color: var(--faq-text-secondary);
+  font-size: var(--faq-font-sm);
+  font-weight: 600;
+  letter-spacing: 0.01em;
 }
 
 .el-table .cell {
-  line-height: 1.5;
+  padding: 0 12px;
+  line-height: var(--faq-lh-normal);
+  font-variant-numeric: tabular-nums;
 }
 
+.el-table td.el-table__cell {
+  padding: 6px 0;
+}
+
+.el-table tbody tr {
+  transition: background-color 0.15s ease;
+}
+
+.el-table .el-tag {
+  font-size: var(--faq-font-xs);
+}
+
+/* 表格里的主按钮（新建/查询）保持一行高，不与 34px 控件错位 */
+.el-table .el-button--small {
+  --el-button-size: var(--faq-control-height-sm);
+}
+
+/* 主按钮带一层很浅的落影，和描边按钮区分开，不做发光 */
+.el-button--primary:not(.is-link):not(.is-text) {
+  box-shadow: 0 1px 2px rgba(29, 78, 216, 0.24);
+}
+
+.el-button--primary:not(.is-link):not(.is-text):hover {
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.24);
+}
+
+.el-button--primary.is-link,
+.el-button--primary.is-text {
+  box-shadow: none;
+}
+
+/* 表格内的行操作：统一间距，避免链接按钮挤成一串 */
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--faq-space-3);
+  row-gap: var(--faq-space-1);
+}
+
+.row-actions .el-button + .el-button {
+  margin-left: 0;
+}
+
+.el-table__empty-block {
+  min-height: 128px;
+}
+
+/* 弹窗与抽屉的宽度来自组件的 inline style / CSS 变量，窄屏只能用 max-width 兜住，
+   否则 720/860 的编辑弹窗在 390 手机上会整块溢出到视口外 */
+.el-dialog {
+  max-width: calc(100vw - 24px);
+}
+
+.el-drawer {
+  max-width: 100vw;
+}
+
+.el-message-box {
+  max-width: calc(100vw - 32px);
+}
+
+/* 表单栅格 */
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0 18px;
+  gap: 0 var(--faq-space-4);
 }
 
 .form-grid .span-2 {
   grid-column: span 2;
 }
 
+/* 两行截断（列表长文本） */
+.line-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ============ 响应式：三档 ============ */
+/* 4 张 KPI 卡每张 180 起，内容区收窄到 1100 以下才需要换两行 */
+@media (max-width: 1100px) {
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1024px) {
+  /* 侧栏收起由布局组件的 el-menu collapse 接管（组件里按 matchMedia 切），
+     这里只保证窄屏内容区不被挤 */
+  .content {
+    padding: var(--faq-space-5) var(--faq-space-4) var(--faq-space-8);
+  }
+}
+
 @media (max-width: 900px) {
-  .sidebar {
-    width: 68px;
-    flex-basis: 68px;
+  .login-page {
+    grid-template-columns: 1fr;
   }
 
-  .brand-text,
-  .nav-group {
+  .login-brand {
+    padding: var(--faq-space-6);
+    padding-bottom: var(--faq-space-8);
+    border-right: 0;
+  }
+
+  .login-brand-body {
+    margin: var(--faq-space-6) 0 0;
+  }
+
+  .login-brand-body h1 {
+    font-size: var(--faq-font-2xl);
+    letter-spacing: -0.2px;
+  }
+
+  .login-points,
+  .login-brand-foot {
     display: none;
   }
 
+  .login-panel {
+    justify-content: flex-start;
+    padding: var(--faq-space-8) var(--faq-space-4) var(--faq-space-10);
+  }
+
+  .login-foot {
+    position: static;
+    margin-top: var(--faq-space-8);
+  }
+
   .content {
-    padding: 16px 12px 32px;
+    padding: var(--faq-space-4) var(--faq-space-3) var(--faq-space-8);
   }
 
   .topbar {
-    padding: 0 12px;
+    padding: 0 var(--faq-space-3);
   }
+}
 
+@media (max-width: 768px) {
   .form-grid {
     grid-template-columns: 1fr;
   }
@@ -463,5 +969,180 @@ a {
   .form-grid .span-2 {
     grid-column: span 1;
   }
+
+  .kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--faq-space-2);
+  }
+
+  /* KPI 卡片压扁：两行 4 张从 184px 降到 118px，表格能进首屏 */
+  .kpi {
+    padding: var(--faq-space-2) var(--faq-space-3);
+    border-radius: var(--faq-radius-sm);
+  }
+
+  .kpi .v {
+    font-size: var(--faq-font-lg);
+  }
+
+  .kpi .k {
+    margin-top: 0;
+    line-height: var(--faq-lh-tight);
+  }
+
+  .page {
+    gap: var(--faq-space-3);
+  }
+
+  /* 手机端：标题与操作按钮不再抢一行，按钮换行铺满 */
+  .page-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .page-head h2 {
+    font-size: var(--faq-font-lg);
+  }
+
+  .page-head p {
+    display: none;
+  }
+
+  .card {
+    padding: var(--faq-space-3);
+  }
+
+  /* 手机端弹窗：贴顶一点、内容区自己滚，按钮留在视口内 */
+  .el-dialog {
+    --el-dialog-margin-top: 6vh;
+    margin-bottom: var(--faq-space-4);
+  }
+
+  .el-dialog__body {
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+  }
+
+  .chart {
+    height: 240px;
+  }
+
+  /* 手机端 FAQ 列表卡片：表格 7 列横拖看不全，改逐条卡片 */
+  .mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--faq-space-2);
+  }
+
+  .mobile-card {
+    border: 1px solid var(--faq-border);
+    border-radius: var(--faq-radius-md);
+    padding: var(--faq-space-3);
+    min-width: 0;
+  }
+
+  .mobile-card-top {
+    display: flex;
+    align-items: center;
+    gap: var(--faq-space-2);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-title {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-base);
+    font-weight: 600;
+    line-height: var(--faq-lh-normal);
+  }
+
+  .mobile-card-text {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-sm);
+    line-height: var(--faq-lh-relaxed);
+    color: var(--faq-text-secondary);
+  }
+
+  .mobile-card-meta {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-actions {
+    margin-top: var(--faq-space-2);
+    padding-top: var(--faq-space-2);
+    border-top: 1px solid var(--faq-border-light);
+    column-gap: var(--faq-space-4);
+  }
+
+  .topbar-title .crumb,
+  .topbar-title .sep {
+    display: none;
+  }
+
+  .topbar .role-badge {
+    display: none;
+  }
+
+  .pager {
+    justify-content: center;
+    flex-direction: column;
+    gap: var(--faq-space-2);
+  }
+
+  .pager .el-pagination {
+    justify-content: center;
+    flex-wrap: wrap;
+    row-gap: var(--faq-space-2);
+  }
+
+  .el-table .cell {
+    padding: 0 var(--faq-space-2);
+  }
+
+  /* 手机端取消固定列：260px 的固定操作列会盖住大半个表，改成横向滚动查看。
+     Element 的规则是 .el-table__body-wrapper tr td.el-table-fixed-column--right，
+     这里必须用同级别选择器 + !important 才能盖过 */
+  .el-table .el-table__header-wrapper tr th.el-table-fixed-column--left,
+  .el-table .el-table__header-wrapper tr th.el-table-fixed-column--right,
+  .el-table .el-table__body-wrapper tr td.el-table-fixed-column--left,
+  .el-table .el-table__body-wrapper tr td.el-table-fixed-column--right {
+    position: static !important;
+    box-shadow: none;
+  }
+
+  .el-table .el-table-fixed-column--left::before,
+  .el-table .el-table-fixed-column--right::before {
+    display: none;
+  }
+
+  /* 分页只留总数、页码和翻页，每页条数与跳页在手机上放不下 */
+  .pager .el-pagination__sizes,
+  .pager .el-pagination__jump {
+    display: none;
+  }
+
+  /* 总数单独占一行，页码与翻页整齐排在第二行 */
+  .pager .el-pagination__total {
+    flex: 1 0 100%;
+    margin-right: 0;
+    text-align: center;
+  }
+
+  /* 页码按钮缩到 24px：一屏能放下 ‹ 1 2 3 … ›。
+     允许整行换行（ul.el-pager 自身是独立单元，不会把 1 2 3 拆开），
+     否则「共 261 条」加上 7 个页码在 390 宽会顶出 30px */
+  .pager .el-pagination {
+    --el-pagination-button-width: 24px;
+    --el-pagination-button-height: 26px;
+    --el-pagination-item-gap: 4px;
+    font-size: var(--faq-font-sm);
+    flex-wrap: wrap;
+  }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

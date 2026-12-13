@@ -40,3 +40,5 @@ deploy/systemd/* text eol=lf
 *.mjs text eol=lf
 *.css text eol=lf
 faq-platform-server/src/main/resources/static/** -text
+# 构建会把 public/logo.svg 原样拷进 static，行尾必须两端一致（CI 逐字节比对产物）
+*.svg text eol=lf

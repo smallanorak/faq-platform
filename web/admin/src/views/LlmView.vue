@@ -115,7 +115,7 @@ onMounted(load)
 <style scoped>
 .tip-line {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
 }
 
 .usage-bar {

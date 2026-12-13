@@ -117,7 +117,7 @@ async function removeItem(index: number) {
     <p class="page-sub">上传或粘贴文档，选择切分策略；预览结果可编辑、可勾选，确认后全部落为待审核草稿。</p>
 
     <el-row :gutter="18">
-      <el-col :span="9">
+      <el-col :xs="24" :sm="9">
         <el-card>
           <template #header><b>1. 选择文档</b></template>
           <el-upload
@@ -160,7 +160,7 @@ async function removeItem(index: number) {
         </el-card>
       </el-col>
 
-      <el-col :span="15">
+      <el-col :xs="24" :sm="15">
         <el-card>
           <template #header>
             <div class="head">
@@ -198,11 +198,11 @@ async function removeItem(index: number) {
 <style scoped>
 .upload-text {
   font-size: 14px;
-  color: #1f3a68;
+  color: var(--faq-text);
 }
 .upload-hint {
   font-size: 12px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
   margin-top: 6px;
 }
 .sample-row {
@@ -213,7 +213,7 @@ async function removeItem(index: number) {
 }
 .muted {
   font-size: 12px;
-  color: #9aa4b2;
+  color: var(--faq-text-tertiary);
 }
 .head {
   display: flex;
@@ -221,7 +221,7 @@ async function removeItem(index: number) {
   align-items: center;
 }
 .sub {
-  color: #6b7280;
+  color: var(--faq-text-tertiary);
   font-size: 12px;
 }
 .footer {
@@ -231,3 +231,4 @@ async function removeItem(index: number) {
   margin-top: 16px;
 }
 </style>
+

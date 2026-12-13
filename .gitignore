@@ -33,6 +33,9 @@ logs/
 # 运行期产物
 docker/*.env
 
+# 本地自测脚本与运行日志（含本机账号，不入库）
+/.local-*
+
 # 接入示例的编译输出（run.cmd 生成）
 examples/java-signature/out/
 

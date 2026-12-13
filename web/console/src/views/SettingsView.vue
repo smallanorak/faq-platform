@@ -4,6 +4,7 @@ import { ElMessage } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { request } from '@/utils/request'
 import { useUserStore } from '@/stores/user'
+import { accessModeLabel, planLabel } from '@/utils/labels'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -44,19 +45,19 @@ async function changePassword() {
     <p class="page-sub">一个账号对应一个租户；租户下所有凭据共享同一份额度与词库。</p>
 
     <el-row :gutter="18">
-      <el-col :span="10">
+      <el-col :xs="24" :sm="10">
         <el-card>
           <template #header><b>账号信息</b></template>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="租户">{{ tenantName }}</el-descriptions-item>
             <el-descriptions-item label="租户编码">{{ userStore.me?.tenantCode }}</el-descriptions-item>
             <el-descriptions-item label="手机号">{{ userStore.me?.maskedPhone }}</el-descriptions-item>
-            <el-descriptions-item label="使用模式">{{ userStore.me?.mode }}</el-descriptions-item>
-            <el-descriptions-item label="当前套餐">{{ userStore.me?.planCode }}</el-descriptions-item>
+            <el-descriptions-item label="使用模式">{{ accessModeLabel(userStore.me?.mode) }}</el-descriptions-item>
+            <el-descriptions-item label="当前套餐">{{ planLabel(userStore.me?.planCode) }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-col>
-      <el-col :span="14">
+      <el-col :xs="24" :sm="14">
         <el-card>
           <template #header><b>修改口令</b></template>
           <el-form label-position="top" style="max-width: 420px">

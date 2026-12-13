@@ -48,11 +48,13 @@
       </div>
 
       <el-table
+        v-if="!isMobile"
         ref="tableRef"
         v-loading="loading"
         :data="rows"
         row-key="id"
         stripe
+        :max-height="tableMax"
         empty-text="没有符合条件的 FAQ"
         @selection-change="onSelectionChange"
       >
@@ -83,8 +85,49 @@
             <span v-if="(row.tags || []).length > 3" class="muted"> +{{ row.tags.length - 3 }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="300" fixed="right">
+        <el-table-column label="操作" width="260" fixed="right">
           <template #default="{ row }">
+            <div class="row-actions">
+              <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
+              <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="transition(row, 'submit', '提交审核')">
+                提交审核
+              </el-button>
+              <el-button v-if="row.status === 'PENDING'" link type="success" @click="transition(row, 'publish', '发布')">
+                发布
+              </el-button>
+              <el-button v-if="row.status === 'PENDING'" link type="warning" @click="transition(row, 'reject', '驳回')">
+                驳回
+              </el-button>
+              <el-button v-if="row.status === 'PUBLISHED'" link type="warning" @click="transition(row, 'offline', '下线')">
+                下线
+              </el-button>
+              <el-button v-if="row.status === 'OFFLINE'" link type="success" @click="transition(row, 'publish', '重新发布')">
+                重新发布
+              </el-button>
+              <el-button link @click="openVersions(row)">版本</el-button>
+              <el-button link type="danger" @click="removeFaq(row)">删除</el-button>
+            </div>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 手机端：表格 7 列在 390 宽只能横着拖，改成逐条卡片，主问题与动作都在首屏 -->
+      <div v-else v-loading="loading" class="mobile-cards">
+        <div v-if="!rows.length" class="empty">没有符合条件的 FAQ</div>
+        <article v-for="row in rows" :key="row.id" class="mobile-card">
+          <div class="mobile-card-top">
+            <el-tag :type="statusType(row.status)" effect="light" size="small">{{ statusLabel(row.status) }}</el-tag>
+            <span class="muted mono">#{{ row.id }}</span>
+            <span class="muted">权重 {{ row.weight }}</span>
+          </div>
+          <div class="mobile-card-title">{{ row.question }}</div>
+          <div v-if="row.answer" class="mobile-card-text line-2">{{ row.answer }}</div>
+          <div class="mobile-card-meta muted">
+            {{ categoryName(row.categoryId) }}
+            <template v-if="row.synonyms?.length"> · 同义 {{ row.synonyms.length }} 条</template>
+            <template v-if="row.tags?.length"> · {{ row.tags.slice(0, 3).join(' / ') }}</template>
+          </div>
+          <div class="row-actions mobile-card-actions">
             <el-button link type="primary" @click="openEditor(row.id)">编辑</el-button>
             <el-button v-if="row.status === 'DRAFT'" link type="primary" @click="transition(row, 'submit', '提交审核')">
               提交审核
@@ -103,9 +146,9 @@
             </el-button>
             <el-button link @click="openVersions(row)">版本</el-button>
             <el-button link type="danger" @click="removeFaq(row)">删除</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
+          </div>
+        </article>
+      </div>
 
       <div class="pager">
         <span class="muted">共 {{ total }} 条</span>
@@ -248,6 +291,12 @@ import type { UploadFile } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import type { Category, FaqItem, FaqVersion, ImportReport, TagCount } from '@/api/types'
 import { errorMessage, notifyError } from '@/api/http'
+import { useTableFill } from '@/composables/useTableFill'
+import { useMediaQuery } from '@/composables/useMediaQuery'
+const { tableMax } = useTableFill(() => tableRef.value)
+
+// 768 以下换卡片列表：7 列表格在手机上一行只能看到一个半列
+const isMobile = useMediaQuery('(max-width: 768px)')
 
 const route = useRoute()
 
@@ -676,21 +725,25 @@ onMounted(async () => {
   flex-wrap: wrap;
   margin: 14px 0;
   padding: 10px 12px;
-  border: 1px solid #bfdbfe;
-  border-radius: 10px;
-  background: #eff6ff;
-  font-size: 13px;
+  border: 1px solid var(--faq-primary-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-primary-bg);
+  font-size: var(--faq-font-sm);
 }
 
 .question-cell {
   font-weight: 500;
-  color: var(--text);
+  color: var(--faq-text);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .sub-line {
   margin-top: 3px;
-  font-size: 12px;
+  font-size: var(--faq-font-xs);
 }
 
 .tag-gap {
@@ -699,7 +752,7 @@ onMounted(async () => {
 
 .version-card {
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--faq-radius-md);
   padding: 12px;
   margin-bottom: 10px;
 }
@@ -709,7 +762,7 @@ onMounted(async () => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .version-question {
@@ -720,7 +773,7 @@ onMounted(async () => {
 .version-answer {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
   white-space: pre-wrap;
   max-height: 160px;
   overflow: auto;
@@ -736,16 +789,16 @@ onMounted(async () => {
 
 .import-tip {
   margin: 0 0 10px;
-  font-size: 12.5px;
+  font-size: var(--faq-font-xs);
 }
 
 .import-report {
   margin-top: 14px;
   padding: 12px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fafcff;
-  font-size: 13px;
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-bg-fill);
+  font-size: var(--faq-font-sm);
 }
 
 .import-errors {
@@ -753,9 +806,9 @@ onMounted(async () => {
   max-height: 180px;
   overflow: auto;
   padding: 8px;
-  border: 1px solid #fecaca;
-  border-radius: 6px;
-  background: #fff7f7;
-  font-size: 12px;
+  border: 1px solid var(--faq-danger-border);
+  border-radius: var(--faq-radius-sm);
+  background: var(--faq-danger-bg);
+  font-size: var(--faq-font-xs);
 }
 </style>

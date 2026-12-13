@@ -1,0 +1,183 @@
+/* 设计 token：全站唯一变量来源。除本文件外，组件里不要再写字号/圆角/十六进制颜色。 */
+:root {
+  /* 字号：6 级 + 展示级 */
+  --faq-font-xs: 12px;
+  --faq-font-sm: 13px;
+  --faq-font-base: 14px;
+  --faq-font-lg: 16px;
+  --faq-font-xl: 20px;
+  --faq-font-2xl: 26px;
+  --faq-font-display: 40px;
+
+  /* 行高 */
+  --faq-lh-tight: 1.3;
+  --faq-lh-normal: 1.5;
+  --faq-lh-relaxed: 1.7;
+
+  /* 间距：4 基数 */
+  --faq-space-1: 4px;
+  --faq-space-2: 8px;
+  --faq-space-3: 12px;
+  --faq-space-4: 16px;
+  --faq-space-5: 20px;
+  --faq-space-6: 24px;
+  --faq-space-8: 32px;
+  --faq-space-10: 40px;
+
+  /* 圆角：3 档 + 控件档（按钮/输入框/下拉比卡片收一档，32~34px 高度上 8px 显笨） */
+  --faq-radius-sm: 4px;
+  --faq-radius-control: 6px;
+  --faq-radius-md: 8px;
+  --faq-radius-lg: 12px;
+
+  /* 阴影：3 级。1 级只描一口气，卡片靠边框立起来，不靠投影 */
+  --faq-shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --faq-shadow-2: 0 4px 12px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --faq-shadow-3: 0 16px 40px rgba(16, 24, 40, 0.12), 0 4px 8px rgba(16, 24, 40, 0.06);
+
+  /* 控件高度：默认 34px（原 32 偏紧，中文标签在 32 里显挤） */
+  --faq-control-height: 34px;
+  --faq-control-height-sm: 28px;
+  --faq-control-height-lg: 40px;
+
+  /* 主色：全站只留一支蓝 */
+  --faq-primary: #1d4ed8;
+  --faq-primary-hover: #3b6ae8;
+  --faq-primary-active: #1740b8;
+  --faq-primary-bg: #eef3ff;
+  --faq-primary-border: #c7d7fb;
+  --faq-primary-text: #1740b8;
+
+  /* 语义色三件套 */
+  --faq-success: #15803d;
+  --faq-success-bg: #ecfdf3;
+  --faq-success-border: #b7e4c7;
+  --faq-warning: #b45309;
+  --faq-warning-bg: #fff8ea;
+  --faq-warning-border: #f5d9a8;
+  --faq-danger: #b91c1c;
+  --faq-danger-bg: #fef2f2;
+  --faq-danger-border: #f3c2c2;
+
+  /* 中性色 */
+  --faq-text: #111827;
+  --faq-text-secondary: #4b5563;
+  --faq-text-tertiary: #6b7280;
+  --faq-text-placeholder: #9ca3af;
+  --faq-text-disabled: #c2c7cf;
+  --faq-bg-page: #f6f7f9;
+  --faq-bg-card: #ffffff;
+  --faq-bg-fill: #f7f8fa;
+  --faq-bg-sunken: #f1f3f6;
+  --faq-border: #e5e8ee;
+  --faq-border-light: #eef0f4;
+
+  /* 焦点环 */
+  --faq-focus-ring: 0 0 0 2px rgba(29, 78, 216, 0.18);
+
+  /* 侧栏（深色） */
+  --faq-sidebar-bg: #0f172a;
+  --faq-sidebar-text: #cbd5e1;
+  --faq-sidebar-muted: #94a3b8;
+  --faq-sidebar-divider: rgba(148, 163, 184, 0.16);
+  --faq-sidebar-hover: rgba(148, 163, 184, 0.12);
+  --faq-sidebar-active: rgba(91, 131, 236, 0.24);
+  --faq-sidebar-active-bar: #8aa5f2;
+  --faq-sidebar-strong: #f8fafc;
+  --faq-sidebar-group: #64748b;
+
+  /* 登录页深色主视觉：与侧栏同族，标题与正文各留一档亮度 */
+  --faq-hero-bg-1: #0b1220;
+  --faq-hero-bg-2: #111c33;
+  --faq-hero-bg-3: #0c1630;
+  --faq-hero-glow-1: rgba(59, 106, 232, 0.42);
+  --faq-hero-glow-2: rgba(29, 78, 216, 0.26);
+  --faq-hero-grid: rgba(148, 163, 184, 0.14);
+  --faq-hero-title: #ffffff;
+  --faq-hero-brand: #f1f5fd;
+  --faq-hero-text: #a9b6cc;
+  --faq-hero-foot: #6f7f99;
+
+  /* 图表系列色：与统计页 HTML 图例共用一份，改色只改这里 */
+  --faq-chart-1: #5470c6;
+  --faq-chart-2: #91cc75;
+  --faq-chart-3: #fac858;
+  --faq-chart-4: #ee6666;
+
+  /* 骨架尺寸 */
+  --faq-sidebar-width: 224px;
+  --faq-sidebar-collapsed: 64px;
+  --faq-topbar-height: 56px;
+  --faq-content-max: 1600px;
+
+  /* 层级 */
+  --faq-z-sticky: 10;
+  --faq-z-dropdown: 20;
+  --faq-z-drawer: 30;
+  --faq-z-modal: 40;
+  --faq-z-toast: 50;
+
+  /* 字体栈：带 Linux 兜底，服务器无头截图不掉字 */
+  --faq-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei UI', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', 'WenQuanYi Micro Hei',
+    'Helvetica Neue', Arial, sans-serif;
+  --faq-font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, 'SF Mono', Menlo, monospace;
+
+  /* 兼容旧变量名：页面里已有的 var(--text)/var(--muted) 继续可用 */
+  --page-bg: var(--faq-bg-page);
+  --card-bg: var(--faq-bg-card);
+  --line: var(--faq-border);
+  --text: var(--faq-text);
+  --muted: var(--faq-text-tertiary);
+  --brand: var(--faq-primary);
+  --brand-soft: var(--faq-primary-bg);
+  --danger: var(--faq-danger);
+}
+
+/* Element Plus 变量覆盖：必须在 element-plus 样式之后引入 */
+:root {
+  --el-color-primary: var(--faq-primary);
+  --el-color-primary-light-3: #5b83ec;
+  --el-color-primary-light-5: #8aa5f2;
+  --el-color-primary-light-7: #b9c9f7;
+  --el-color-primary-light-8: #d3ddfa;
+  --el-color-primary-light-9: var(--faq-primary-bg);
+  --el-color-primary-dark-2: var(--faq-primary-active);
+  --el-color-success: var(--faq-success);
+  --el-color-success-light-9: var(--faq-success-bg);
+  --el-color-warning: var(--faq-warning);
+  --el-color-warning-light-9: var(--faq-warning-bg);
+  --el-color-danger: var(--faq-danger);
+  --el-color-danger-light-9: var(--faq-danger-bg);
+  --el-color-error: var(--faq-danger);
+  --el-color-info: var(--faq-text-tertiary);
+  --el-text-color-primary: var(--faq-text);
+  --el-text-color-regular: var(--faq-text-secondary);
+  --el-text-color-secondary: var(--faq-text-tertiary);
+  --el-text-color-placeholder: var(--faq-text-placeholder);
+  --el-text-color-disabled: var(--faq-text-disabled);
+  --el-border-color: var(--faq-border);
+  --el-border-color-light: var(--faq-border-light);
+  --el-border-color-lighter: var(--faq-border-light);
+  --el-border-color-extra-light: var(--faq-border-light);
+  --el-border-radius-base: var(--faq-radius-control);
+  --el-border-radius-small: var(--faq-radius-sm);
+  --el-border-radius-round: 999px;
+  --el-component-size: var(--faq-control-height);
+  --el-component-size-small: var(--faq-control-height-sm);
+  --el-component-size-large: var(--faq-control-height-lg);
+  --el-tag-border-radius: var(--faq-radius-control);
+  --el-font-family: var(--faq-font-family);
+  --el-font-size-base: var(--faq-font-base);
+  --el-font-size-medium: var(--faq-font-lg);
+  --el-font-size-small: var(--faq-font-sm);
+  --el-font-size-extra-small: var(--faq-font-xs);
+  --el-bg-color: var(--faq-bg-card);
+  --el-bg-color-page: var(--faq-bg-page);
+  --el-bg-color-overlay: var(--faq-bg-card);
+  --el-fill-color-light: var(--faq-bg-fill);
+  --el-fill-color-blank: var(--faq-bg-card);
+  --el-box-shadow-light: var(--faq-shadow-1);
+  --el-box-shadow: var(--faq-shadow-2);
+  --el-transition-duration: 0.18s;
+}

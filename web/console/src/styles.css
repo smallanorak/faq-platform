@@ -1,60 +1,90 @@
-:root {
-  --brand: #1f3a68;
-  --brand-light: #2f5a9a;
-  --bg: #f5f7fb;
-}
+/* 门户全局样式：只放跨页面的骨架与通用类，页面内布局留在各组件的 scoped 块里。
+ * 颜色/字号/圆角一律取 tokens.css 的变量，避免两个应用各长一套。 */
 
 * {
   box-sizing: border-box;
 }
 
-body {
-  margin: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  background: var(--bg);
-  color: #1f2329;
+html,
+body,
+#app {
+  height: 100%;
 }
 
+body {
+  margin: 0;
+  font-family: var(--faq-font-family);
+  font-size: var(--faq-font-base);
+  line-height: var(--faq-lh-normal);
+  color: var(--faq-text);
+  background: var(--faq-bg-page);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--faq-primary);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--faq-primary-hover);
+}
+
+/* 页面标题层：标题 + 一句话说明，列表页统一用它开头 */
 .page-title {
-  margin: 0 0 4px;
-  font-size: 20px;
+  margin: 0 0 var(--faq-space-1);
+  font-size: var(--faq-font-xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--faq-text);
 }
 
 .page-sub {
-  margin: 0 0 20px;
-  color: #6b7280;
-  font-size: 13px;
+  margin: 0 0 var(--faq-space-5);
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
+/* 通用卡片：和管理台 .card 对齐（白底 + 发丝线 + 12px 圆角，几乎不留投影） */
+.card {
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-5);
+}
+
+/* 概览固定 4 张 KPI：按列数铺，避免 auto-fit 在 1024 档掉出一张孤卡 */
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--faq-space-4);
+  margin-bottom: var(--faq-space-5);
 }
 
 .stat-card {
-  background: #fff;
-  border-radius: 10px;
-  padding: 18px 20px;
-  border: 1px solid #e8ecf3;
+  background: var(--faq-bg-card);
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-lg);
+  padding: var(--faq-space-4) var(--faq-space-5);
+  box-shadow: var(--faq-shadow-1);
 }
 
 .stat-card .label {
-  color: #6b7280;
-  font-size: 13px;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
 }
 
 .stat-card .value {
-  margin-top: 8px;
-  font-size: 26px;
-  font-weight: 600;
+  margin-top: var(--faq-space-2);
+  font-size: var(--faq-font-2xl);
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
+  color: var(--faq-text);
 }
 
 .mono {
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-family: var(--faq-font-mono);
 }
 
 .num {
@@ -62,6 +92,258 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.el-card {
-  border-radius: 10px;
+/* 工具栏里把右侧操作推到边上 */
+.spacer {
+  flex: 1;
 }
+
+/* 列表页头部工具条：桌面一行，手机上输入类占满、按钮平分两列 */
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+  flex-wrap: wrap;
+  margin-bottom: var(--faq-space-3);
+}
+
+@media (max-width: 768px) {
+  .toolbar > .el-input,
+  .toolbar > .el-select {
+    width: 100% !important;
+    flex: 1 1 100%;
+  }
+
+  .toolbar > .spacer {
+    display: none;
+  }
+
+  .toolbar > .el-button {
+    flex: 1 1 calc(50% - var(--faq-space-1));
+    margin-left: 0;
+  }
+}
+
+/* 分页：桌面靠右，手机上居中，避免贴着屏幕边缘 */
+.pager-row {
+  margin-top: var(--faq-space-4);
+  justify-content: flex-end;
+}
+
+/* 卡片里的纯文本标签，比 el-tag 轻一档 */
+.tag-plain {
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+}
+
+@media (max-width: 768px) {
+  .pager-row {
+    justify-content: center;
+    flex-wrap: wrap;
+    row-gap: var(--faq-space-2);
+  }
+}
+
+/* Element Plus 结构性覆盖：圆角/边框跟 token 走，阴影只留一层 */
+.el-card {
+  --el-card-border-color: var(--faq-border);
+  --el-card-padding: var(--faq-space-5);
+  border-radius: var(--faq-radius-lg);
+  box-shadow: var(--faq-shadow-1) !important;
+}
+
+.el-card__header {
+  border-bottom-color: var(--faq-border-light);
+  font-weight: 600;
+}
+
+.el-table {
+  --el-table-header-bg-color: var(--faq-bg-fill);
+  --el-table-border-color: var(--faq-border-light);
+  --el-table-row-hover-bg-color: var(--faq-bg-fill);
+  font-size: var(--faq-font-sm);
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  color: var(--faq-text-tertiary);
+  font-size: var(--faq-font-sm);
+}
+
+.el-dialog {
+  border-radius: var(--faq-radius-lg);
+  max-width: calc(100vw - 24px);
+}
+
+/* 抽屉同理：760px 的策略抽屉在手机上要收进视口 */
+.el-drawer {
+  max-width: 100vw;
+}
+
+/* 加载失败提示：接口挂了要告诉用户能重试，而不是停在空值 */
+.load-error {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-3);
+  margin-bottom: var(--faq-space-4);
+  padding: var(--faq-space-2) var(--faq-space-3);
+  border: 1px solid var(--faq-danger-border);
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-danger-bg);
+  color: var(--faq-danger);
+  font-size: var(--faq-font-sm);
+}
+
+.load-error .grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.el-tag {
+  font-weight: 500;
+}
+
+/* 手机端导航抽屉：Drawer 节点挂在 body 下，scoped 样式够不到，只能写全局 */
+.nav-drawer .el-drawer__body {
+  padding: 0;
+  background: var(--faq-sidebar-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+/* 图表头：标题与图例同基线，图例用 HTML 画，避免和画布留白抢空间 */
+.chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--faq-space-3);
+  flex-wrap: wrap;
+}
+
+.chart-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-4);
+  flex-wrap: wrap;
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+}
+
+.chart-legend .item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+}
+
+.chart-legend i {
+  width: 10px;
+  height: 3px;
+  border-radius: 999px;
+}
+
+.chart-legend i.s1 {
+  background: var(--faq-chart-1);
+}
+
+.chart-legend i.s2 {
+  background: var(--faq-chart-2);
+}
+
+.chart-legend i.s3 {
+  background: var(--faq-chart-3);
+}
+
+.chart-legend i.s4 {
+  background: var(--faq-chart-4);
+}
+
+.chart-legend i.s5 {
+  background: var(--faq-text-placeholder);
+}
+
+@media (max-width: 768px) {
+  .page-title {
+    font-size: var(--faq-font-lg);
+  }
+
+  .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--faq-space-3);
+  }
+
+  /* 列表卡片化：与管理台同一套类名，桌面上不生效 */
+  .mobile-cards {
+    display: flex;
+    flex-direction: column;
+    gap: var(--faq-space-2);
+  }
+
+  .mobile-card {
+    border: 1px solid var(--faq-border);
+    border-radius: var(--faq-radius-md);
+    padding: var(--faq-space-3);
+    min-width: 0;
+  }
+
+  .mobile-card-top {
+    display: flex;
+    align-items: center;
+    gap: var(--faq-space-2);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-title {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-base);
+    font-weight: 600;
+    line-height: var(--faq-lh-normal);
+    word-break: break-word;
+  }
+
+  .mobile-card-text {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-sm);
+    line-height: var(--faq-lh-relaxed);
+    color: var(--faq-text-secondary);
+    word-break: break-word;
+  }
+
+  .mobile-card-meta {
+    margin-top: var(--faq-space-1);
+    font-size: var(--faq-font-xs);
+  }
+
+  .mobile-card-actions {
+    margin-top: var(--faq-space-2);
+    padding-top: var(--faq-space-2);
+    border-top: 1px solid var(--faq-border-light);
+    column-gap: var(--faq-space-4);
+  }
+
+  /* 固定列在手机上会盖住大半个表，卡片视图下直接解除 */
+  .el-table .el-table__header-wrapper tr th.el-table-fixed-column--left,
+  .el-table .el-table__header-wrapper tr th.el-table-fixed-column--right,
+  .el-table .el-table__body-wrapper tr td.el-table-fixed-column--left,
+  .el-table .el-table__body-wrapper tr td.el-table-fixed-column--right {
+    position: static !important;
+    box-shadow: none;
+  }
+}
+/* 键盘焦点：用一圈淡品牌色代替默认 outline，深色侧栏上也能看见 */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--faq-focus-ring);
+  border-radius: var(--faq-radius-sm);
+}
+
+::selection {
+  background: var(--faq-primary-bg);
+  color: var(--faq-primary-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+

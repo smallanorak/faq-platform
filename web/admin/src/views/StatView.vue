@@ -31,8 +31,16 @@
         <div class="kpi"><div class="v">{{ summary.rejected }}</div><div class="k">被拦截</div></div>
       </div>
 
-      <div class="card" style="margin-top: 16px">
-        <div class="section-title">按日趋势</div>
+      <div class="card chart-card">
+        <div class="chart-head">
+          <div class="section-title">按日趋势</div>
+          <div class="chart-legend">
+            <span class="item"><i style="background: var(--faq-chart-1)" />调用量</span>
+            <span class="item"><i style="background: var(--faq-chart-2)" />FAQ 命中</span>
+            <span class="item"><i style="background: var(--faq-chart-3)" />兜底</span>
+            <span class="item"><i style="background: var(--faq-chart-4)" />被拦截</span>
+          </div>
+        </div>
         <div ref="chartRef" class="chart" />
       </div>
 
@@ -75,11 +83,17 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts'
+// 只引需要的图表与组件：整包 echarts 会让这个路由单独背 1MB
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { ElMessage } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import { notifyError, request } from '@/api/http'
 import type { TopReport, TrendPoint } from '@/api/types'
+
+echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const days = ref(7)
 const source = ref('')
@@ -87,7 +101,7 @@ const loading = ref(false)
 const points = ref<TrendPoint[]>([])
 const top = ref<TopReport>({ questions: [], topFaqs: [] })
 const chartRef = ref<HTMLDivElement>()
-let chart: echarts.ECharts | null = null
+let chart: ReturnType<typeof echarts.init> | null = null
 
 const traceId = ref('')
 const traceLoading = ref(false)
@@ -144,10 +158,20 @@ function renderChart() {
   chart = chart || echarts.init(chartRef.value)
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['调用量', 'FAQ 命中', '兜底', '被拦截'] },
-    grid: { left: 44, right: 18, top: 44, bottom: 32 },
-    xAxis: { type: 'category', data: points.value.map((point) => point.date), boundaryGap: false },
-    yAxis: { type: 'value' },
+    /* 图例移到 HTML 里（见模板 .chart-legend）：画布内图例与卡片标题不在一条基线，
+       取色也只能写在 JS 里，挪出来后与标题同高、跟主题同一份 token */
+    grid: { left: 8, right: 24, top: 20, bottom: 8, containLabel: true },
+    xAxis: {
+      type: 'category',
+      boundaryGap: false,
+      data: points.value.map((point) => point.date),
+      axisLabel: {
+        hideOverlap: true,
+        // 日期只留月-日，日跨度短时避免口径重复
+        formatter: (value: string) => (value || '').slice(5)
+      }
+    },
+    yAxis: { type: 'value', minInterval: 1 },
     series: [
       { name: '调用量', type: 'line', smooth: true, data: points.value.map((point) => point.total) },
       { name: 'FAQ 命中', type: 'line', smooth: true, data: points.value.map((point) => point.faqHits) },
@@ -220,16 +244,16 @@ onBeforeUnmount(() => {
 .trace-card {
   margin-top: 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--faq-radius-md);
   padding: 12px 14px;
-  background: #fafcff;
+  background: var(--faq-bg-fill);
 }
 
 .trace-row {
   display: flex;
   gap: 14px;
   padding: 4px 0;
-  font-size: 13px;
+  font-size: var(--faq-font-sm);
 }
 
 .trace-row .muted {
