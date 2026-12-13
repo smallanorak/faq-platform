@@ -29,6 +29,7 @@
 
 ### Added
 
+- 门户概览环比：`TenantUsageQuery` 增加昨日基数（请求数、命中率、均耗时）与上月整月计费基数，概览四张卡各带一条「较昨日 / 较上月」副行；请求数与命中率升为好、耗时降为好，计费只给变化不给好坏。对比期为 0 时不编百分比，显示「对比期无数据」；差幅小于 0.1% 显示「与对比期持平」。
 - 管理台账号密码登录：新增 `POST /api/v1/admin/auth/login|logout` 与 `GET /api/v1/admin/auth/me`，校验通过后签发一枚绑定租户的管理端令牌（`admin_token` 表，复用既有轮换、审计与多实例缓存失效机制），页面不再要求手填令牌；同一账号只保留一个会话，重新登录让旧会话失效。配置项 `faq.admin-login.*`（`FAQ_ADMIN_LOGIN_USERNAME/PASSWORD/TENANT_ID/ROLE/PLATFORM_TOKEN`），密码为空时入口自动关闭。可选 `PLATFORM_TOKEN` 用于一并下发平台治理令牌，登录后平台菜单也不用手填。
 - 部署：nginx 旧入口 `/admin/` 改为 301 到 `/faq/admin/`。此前它反代后端并套 `expires 7d`，升级后浏览器还在用旧的 `index.html`，引用的资源已随构建改名而 404，表现为打开空白；`/faq/` 下补 `Cache-Control: no-cache`，HTML 每次回源验证。
 - 门户登录注册：mock 短信通道（`faq.console.sms.mock-enabled=true`）下发码接口直接回显 `devCode` 并带 `mock=true`，前端以弹窗展示验证码，支持有效期倒计时、复制与一键填入表单；真实通道与生产 profile 不回显，避免把验证码暴露给调用方。
@@ -68,6 +69,8 @@
 
 ### Fixed
 
+- 门户本地签发凭据失败：`OpenApiAutoConfiguration` 原先只读 `faq.openapi.secret-key`，绕过了核心模块「未配置时用 `~/.faq-platform/dev-secret.key`」的本地开发主密钥回落，导致本地不配环境变量时新建/轮换凭据直接 400；改为未显式配置时复用 `SecretCipher` Bean，显式配置仍优先。
+- 账单与流水导出补公式注入防护：`ConsoleBillingController` 自带的 `csv()` 只做引号转义，而备注、关联单号由用户填写，导出成 CSV 被 Excel 打开会执行 `=HYPERLINK(...)` 这类内容；改为走 `Csv.guard()`，并补 `ledgerExportGuardsFormulaInjection` 单测。
 - CI 三个 job 恢复全绿：格式化门禁（25 个文件缺尾行换行）、`static/console` 与 `static/admin` 提交的是 Windows 构建产物（与 Linux 构建哈希不同），以及租户表清单漏登记 `tenant_model_probe_log`（V39 新增表带 `tenant_id` 却未进 `REGISTERED_TENANT_TABLES`，集成测试拦下）。
 - `.gitattributes` 补齐前端源码 `eol=lf`，并把构建产物目录标记为 `-text`：Windows 上 CRLF 检出让 vite 产物内容哈希与 CI 不一致，本地重建即出现「产物与仓库不符」的假告警。修复后在 Windows 与 Linux 重建 `web/console`、`web/admin`，产物哈希完全一致。
 - 修复真实环境保存渠道密钥报「未配置主密钥」：计费装配不再等待并不存在的 `SecretCipher` Bean，改为按 `faq.openapi.secret-key` 直接构造，并支持 `secret-key-previous` 灰度解密。
