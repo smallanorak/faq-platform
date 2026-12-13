@@ -75,11 +75,17 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts'
+// 只引需要的图表与组件：整包 echarts 会让这个路由单独背 1MB
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import { ElMessage } from 'element-plus'
 import { tenantApi } from '@/api/tenant'
 import { notifyError, request } from '@/api/http'
 import type { TopReport, TrendPoint } from '@/api/types'
+
+echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const days = ref(7)
 const source = ref('')
@@ -87,7 +93,7 @@ const loading = ref(false)
 const points = ref<TrendPoint[]>([])
 const top = ref<TopReport>({ questions: [], topFaqs: [] })
 const chartRef = ref<HTMLDivElement>()
-let chart: echarts.ECharts | null = null
+let chart: ReturnType<typeof echarts.init> | null = null
 
 const traceId = ref('')
 const traceLoading = ref(false)
