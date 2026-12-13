@@ -15,6 +15,10 @@ interface Overview {
   monthBillable: number
   promptTokens: number
   completionTokens: number
+  yesterdayTotal?: number
+  yesterdayHitRate?: number
+  yesterdayAvgCostMs?: number
+  lastMonthBillable?: number
 }
 
 interface Point {
@@ -47,6 +51,33 @@ let chart: EChartsInstance | null = null
 function percent(used: number, total: number) {
   if (!total) return 0
   return Math.min(100, Math.round((used * 10000) / total) / 100)
+}
+
+type Tone = 'good' | 'bad' | 'flat'
+
+interface DeltaView {
+  text: string
+  tone: Tone
+}
+
+/**
+ * 概览卡片的对比副行：没有基数时不编数字，直接说明对比期无数据。
+ * @param goodWhen 指标方向，用于把「涨」翻译成好或坏；neutral 表示涨跌都只是信息
+ */
+function delta(current: number | undefined, previous: number | undefined, goodWhen: 'up' | 'down' | 'neutral'): DeltaView {
+  if (current === undefined || previous === undefined) return { text: '', tone: 'flat' }
+  if (previous === 0) {
+    return current === 0
+      ? { text: '对比期无数据', tone: 'flat' }
+      : { text: '对比期无数据，暂不比较', tone: 'flat' }
+  }
+  const rate = ((current - previous) / previous) * 100
+  if (Math.abs(rate) < 0.1) return { text: '与对比期持平', tone: 'flat' }
+  const slope = rate > 0 ? '↑' : '↓'
+  let tone: Tone = 'flat'
+  if (goodWhen === 'up') tone = rate > 0 ? 'good' : 'bad'
+  if (goodWhen === 'down') tone = rate < 0 ? 'good' : 'bad'
+  return { text: `${slope} ${Math.abs(rate).toFixed(1)}%`, tone }
 }
 
 /** 三个接口互不依赖，用 allSettled：某一块挂了其余照常出数 */
@@ -134,18 +165,42 @@ onBeforeUnmount(() => {
       <div class="stat-card">
         <div class="label">今日请求</div>
         <div class="value">{{ data?.todayTotal ?? '-' }}</div>
+        <div class="delta-row">
+          <span class="delta-tag">较昨日</span>
+          <span class="delta" :class="delta(data?.todayTotal, data?.yesterdayTotal, 'up').tone">
+            {{ delta(data?.todayTotal, data?.yesterdayTotal, 'up').text || '—' }}
+          </span>
+        </div>
       </div>
       <div class="stat-card">
         <div class="label">FAQ 命中率</div>
         <div class="value">{{ data ? (data.hitRate * 100).toFixed(1) + '%' : '-' }}</div>
+        <div class="delta-row">
+          <span class="delta-tag">较昨日</span>
+          <span class="delta" :class="delta(data?.hitRate, data?.yesterdayHitRate, 'up').tone">
+            {{ delta(data?.hitRate, data?.yesterdayHitRate, 'up').text || '—' }}
+          </span>
+        </div>
       </div>
       <div class="stat-card">
         <div class="label">平均耗时</div>
         <div class="value">{{ data ? data.avgCostMs.toFixed(0) + ' ms' : '-' }}</div>
+        <div class="delta-row">
+          <span class="delta-tag">较昨日</span>
+          <span class="delta" :class="delta(data?.avgCostMs, data?.yesterdayAvgCostMs, 'down').tone">
+            {{ delta(data?.avgCostMs, data?.yesterdayAvgCostMs, 'down').text || '—' }}
+          </span>
+        </div>
       </div>
       <div class="stat-card">
         <div class="label">本月计费调用</div>
         <div class="value">{{ data?.monthBillable ?? '-' }}</div>
+        <div class="delta-row">
+          <span class="delta-tag">较上月</span>
+          <span class="delta" :class="delta(data?.monthBillable, data?.lastMonthBillable, 'neutral').tone">
+            {{ delta(data?.monthBillable, data?.lastMonthBillable, 'neutral').text || '—' }}
+          </span>
+        </div>
       </div>
     </div>
 
@@ -205,6 +260,33 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   margin-bottom: 8px;
   font-size: 14px;
+}
+
+/* 对比副行：只给方向色，数字与箭头同色，避免整卡变色抢主数值 */
+.delta-row {
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-2);
+  margin-top: var(--faq-space-2);
+  font-size: var(--faq-font-xs);
+  line-height: 1.2;
+}
+
+.delta-tag {
+  color: var(--faq-text-tertiary);
+}
+
+.delta {
+  font-variant-numeric: tabular-nums;
+  color: var(--faq-text-tertiary);
+}
+
+.delta.good {
+  color: var(--faq-success);
+}
+
+.delta.bad {
+  color: var(--faq-danger);
 }
 </style>
 

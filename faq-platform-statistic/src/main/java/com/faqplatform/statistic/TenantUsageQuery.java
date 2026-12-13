@@ -2,7 +2,6 @@ package com.faqplatform.statistic;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 
@@ -22,11 +21,23 @@ public class TenantUsageQuery {
             + "COALESCE(SUM(cost_ms), 0) AS cost_ms FROM qa_call_log "
             + "WHERE tenant_id = ? AND created_at >= ?";
 
+    /** 昨日整天，用于概览卡片的环比基数 */
+    private static final String SQL_DAY_RANGE = "SELECT COUNT(1) AS total, "
+            + "COALESCE(SUM(CASE WHEN source = 'FAQ' THEN 1 ELSE 0 END), 0) AS faq_hits, "
+            + "COALESCE(SUM(CASE WHEN source = 'GENERATED' THEN 1 ELSE 0 END), 0) AS generated_count, "
+            + "COALESCE(SUM(CASE WHEN source = 'FALLBACK' THEN 1 ELSE 0 END), 0) AS fallbacks, "
+            + "COALESCE(SUM(CASE WHEN source = 'REJECTED' THEN 1 ELSE 0 END), 0) AS rejected, "
+            + "COALESCE(SUM(cost_ms), 0) AS cost_ms FROM qa_call_log "
+            + "WHERE tenant_id = ? AND created_at >= ? AND created_at < ?";
+
     private static final String SQL_MONTH = "SELECT COALESCE(SUM(total), 0) AS total, "
             + "COALESCE(SUM(billable_calls), 0) AS billable, "
             + "COALESCE(SUM(prompt_tokens), 0) AS prompt_tokens, "
             + "COALESCE(SUM(completion_tokens), 0) AS completion_tokens FROM qa_stat_daily "
-            + "WHERE tenant_id = ? AND stat_date >= ?";
+            + "WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?";
+
+    private static final String SQL_MONTH_RANGE_BILLABLE = "SELECT COALESCE(SUM(billable_calls), 0) AS billable "
+            + "FROM qa_stat_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?";
 
     private static final String SQL_TOP_MISSED = "SELECT question, COUNT(1) AS cnt FROM qa_call_log "
             + "WHERE tenant_id = ? AND source = 'FALLBACK' AND created_at >= ? "
@@ -42,19 +53,15 @@ public class TenantUsageQuery {
     }
 
     public Overview overview(Long tenantId) {
-        Timestamp todayStart =
-                Timestamp.valueOf(LocalDateTime.now().toLocalDate().atStartOfDay());
-        List<TodayRow> today = jdbc.query(
-                SQL_TODAY,
-                (rs, rowNum) -> new TodayRow(
-                        rs.getLong("total"),
-                        rs.getLong("faq_hits"),
-                        rs.getLong("generated_count"),
-                        rs.getLong("fallbacks"),
-                        rs.getLong("rejected"),
-                        rs.getLong("cost_ms")),
-                tenantId,
-                todayStart);
+        LocalDate todayDate = LocalDate.now();
+        Timestamp todayStart = Timestamp.valueOf(todayDate.atStartOfDay());
+        Timestamp yesterdayStart = Timestamp.valueOf(todayDate.minusDays(1).atStartOfDay());
+        LocalDate monthStart = todayDate.withDayOfMonth(1);
+        LocalDate nextMonthStart = monthStart.plusMonths(1);
+        LocalDate prevMonthStart = monthStart.minusMonths(1);
+
+        TodayRow t = queryDay(tenantId, SQL_TODAY, todayStart);
+        TodayRow y = queryDay(tenantId, SQL_DAY_RANGE, yesterdayStart, todayStart);
 
         List<MonthRow> month = jdbc.query(
                 SQL_MONTH,
@@ -64,25 +71,64 @@ public class TenantUsageQuery {
                         rs.getLong("prompt_tokens"),
                         rs.getLong("completion_tokens")),
                 tenantId,
-                java.sql.Date.valueOf(LocalDate.now().withDayOfMonth(1)));
+                java.sql.Date.valueOf(monthStart),
+                java.sql.Date.valueOf(nextMonthStart));
 
-        TodayRow t = today.isEmpty() ? new TodayRow(0, 0, 0, 0, 0, 0) : today.get(0);
         MonthRow m = month.isEmpty() ? new MonthRow(0, 0, 0, 0) : month.get(0);
-        long effective = Math.max(t.total() - t.rejected(), 0);
-        double hitRate = effective == 0 ? 0D : Math.round(t.faqHits() * 10000D / effective) / 10000D;
-        double avgCostMs = t.total() == 0 ? 0D : Math.round(t.costMs() * 10000D / t.total()) / 10000D;
+        Long prevMonthBillable = jdbc.queryForObject(
+                SQL_MONTH_RANGE_BILLABLE,
+                Long.class,
+                tenantId,
+                java.sql.Date.valueOf(prevMonthStart),
+                java.sql.Date.valueOf(monthStart));
+
         return new Overview(
                 t.total(),
                 t.faqHits(),
                 t.generated(),
                 t.fallbacks(),
                 t.rejected(),
-                hitRate,
-                avgCostMs,
+                hitRate(t),
+                avgCostMs(t),
                 m.total(),
                 m.billable(),
                 m.promptTokens(),
-                m.completionTokens());
+                m.completionTokens(),
+                y.total(),
+                hitRate(y),
+                avgCostMs(y),
+                prevMonthBillable == null ? 0L : prevMonthBillable);
+    }
+
+    private TodayRow queryDay(Long tenantId, String sql, Timestamp... range) {
+        List<TodayRow> rows = jdbc.query(
+                sql,
+                (rs, rowNum) -> new TodayRow(
+                        rs.getLong("total"),
+                        rs.getLong("faq_hits"),
+                        rs.getLong("generated_count"),
+                        rs.getLong("fallbacks"),
+                        rs.getLong("rejected"),
+                        rs.getLong("cost_ms")),
+                prepend(tenantId, range));
+        return rows.isEmpty() ? new TodayRow(0, 0, 0, 0, 0, 0) : rows.get(0);
+    }
+
+    private static Object[] prepend(Long tenantId, Object[] rest) {
+        Object[] args = new Object[rest.length + 1];
+        args[0] = tenantId;
+        System.arraycopy(rest, 0, args, 1, rest.length);
+        return args;
+    }
+
+    /** 命中率分母是有效请求（总数减被拒绝），没有有效请求时按 0 处理 */
+    private static double hitRate(TodayRow row) {
+        long effective = Math.max(row.total() - row.rejected(), 0);
+        return effective == 0 ? 0D : Math.round(row.faqHits() * 10000D / effective) / 10000D;
+    }
+
+    private static double avgCostMs(TodayRow row) {
+        return row.total() == 0 ? 0D : Math.round(row.costMs() * 10000D / row.total()) / 10000D;
     }
 
     public List<QaStatTrend.DailyPoint> trend(Long tenantId, int days) {
@@ -111,6 +157,10 @@ public class TenantUsageQuery {
      * @param avgCostMs  平均耗时（毫秒，两位小数）
      * @param monthCalls 本月请求总数
      * @param monthBillable 本月计费调用数（排除 REJECTED）
+     * @param yesterdayTotal 昨日请求总数，概览卡片算环比用
+     * @param yesterdayHitRate 昨日命中率
+     * @param yesterdayAvgCostMs 昨日平均耗时
+     * @param lastMonthBillable 上月整月计费调用数，作为「本月计费调用」卡片的对比基数
      */
     public record Overview(
             long todayTotal,
@@ -123,7 +173,11 @@ public class TenantUsageQuery {
             long monthCalls,
             long monthBillable,
             long promptTokens,
-            long completionTokens) {
+            long completionTokens,
+            long yesterdayTotal,
+            double yesterdayHitRate,
+            double yesterdayAvgCostMs,
+            long lastMonthBillable) {
 
         public long tokens() {
             return promptTokens + completionTokens;
