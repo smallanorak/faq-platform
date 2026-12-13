@@ -1,7 +1,9 @@
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
-/** 表格下方留给分页条、卡片内边距和页面底距的空间 */
-const BOTTOM_GAP = 112
+/** 表格下方留给分页条、卡片内边距和页面底距的空间（分页条量不到时的兜底值） */
+const FALLBACK_BOTTOM_GAP = 112
+/** 卡片内边距 + 页面底部留白 */
+const TAIL_GAP = 60
 /** 窗口极小时保底高度，避免表格被压成一条（约三行 + 表头） */
 const MIN_HEIGHT = 220
 
@@ -12,6 +14,13 @@ function measureRow(el: HTMLElement) {
   const rows = Array.from(el.querySelectorAll<HTMLElement>('.el-table__body tr')).slice(0, 6)
   if (!rows.length) return 0
   return Math.max(...rows.map((row) => row.getBoundingClientRect().height))
+}
+
+/** 分页条在窄屏会折成两行，直接量它的实际高度，别再用常数赌 */
+function measureBottomGap(el: HTMLElement) {
+  const pager = el.parentElement?.querySelector<HTMLElement>('.pager')
+  if (!pager) return FALLBACK_BOTTOM_GAP
+  return pager.offsetHeight + TAIL_GAP
 }
 
 /**
@@ -30,7 +39,7 @@ export function useTableFill(getTable: () => TableInstance) {
     if (!rect.height) return
     // 用文档偏移量，避免页面已滚动时把 top 算成负值
     const top = rect.top + window.scrollY
-    const available = window.innerHeight - top - BOTTOM_GAP
+    const available = window.innerHeight - top - measureBottomGap(el)
 
     // 高度取整到整数行，避免表格底部卡在半行上露出半条数据
     const headHeight = el.querySelector<HTMLElement>('.el-table__header-wrapper')?.offsetHeight ?? 44

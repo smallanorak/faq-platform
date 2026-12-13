@@ -1,6 +1,6 @@
 <template>
   <div class="admin-shell">
-    <aside class="sidebar" :class="{ collapsed }">
+    <aside v-if="!isMobile" class="sidebar" :class="{ collapsed }">
       <div class="sidebar-brand">
         <div class="brand-mark small"><img src="/logo.svg" alt="FAQ Platform" /></div>
         <div v-show="!collapsed" class="brand-text">
@@ -51,6 +51,9 @@
     <div class="main-panel">
       <header class="topbar">
         <div class="topbar-title">
+          <el-button v-if="isMobile" text class="nav-toggle" aria-label="打开导航" @click="drawerOpen = true">
+            <span class="burger" aria-hidden="true"><i /><i /><i /></span>
+          </el-button>
           <span class="crumb">管理台</span>
           <span class="sep">/</span>
           <strong>{{ route.meta.title }}</strong>
@@ -68,11 +71,36 @@
         </router-view>
       </main>
     </div>
+
+    <!-- 手机端：侧栏收起为抽屉，避免 64px 的巷道挤掉表格宽度 -->
+    <el-drawer v-model="drawerOpen" direction="ltr" size="252px" :with-header="false" class="nav-drawer">
+      <div class="drawer-brand">
+        <div class="brand-mark small"><img src="/logo.svg" alt="FAQ Platform" /></div>
+        <div class="brand-text">
+          <strong>FAQ Platform</strong>
+          <span>管理台</span>
+        </div>
+      </div>
+      <nav class="drawer-nav">
+        <template v-for="group in visibleGroups" :key="group.title">
+          <div class="nav-group">{{ group.title }}</div>
+          <router-link
+            v-for="item in group.items"
+            :key="item.path"
+            :to="item.path"
+            class="drawer-link"
+            :class="{ 'is-active': route.path === item.path }"
+          >
+            {{ item.label }}
+          </router-link>
+        </template>
+      </nav>
+    </el-drawer>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessageBox } from 'element-plus'
 import { auth } from '@/stores/auth'
@@ -85,6 +113,27 @@ const router = useRouter()
 const compactQuery = window.matchMedia('(max-width: 1280px)')
 const collapsed = ref(compactQuery.matches)
 let manual = false
+
+// 768 以下连 64px 巷道都嫌挤，侧栏整体换成抽屉
+const mobileQuery = window.matchMedia('(max-width: 768px)')
+const isMobile = ref(mobileQuery.matches)
+const drawerOpen = ref(false)
+
+function onMobileChange() {
+  isMobile.value = mobileQuery.matches
+  if (!isMobile.value) drawerOpen.value = false
+}
+
+mobileQuery.addEventListener('change', onMobileChange)
+onBeforeUnmount(() => mobileQuery.removeEventListener('change', onMobileChange))
+
+// 抽屉里点完跳转就收起，否则会盖住刚打开的页面
+watch(
+  () => route.path,
+  () => {
+    drawerOpen.value = false
+  }
+)
 
 function syncCompact() {
   if (!manual) collapsed.value = compactQuery.matches
