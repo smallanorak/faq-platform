@@ -43,9 +43,7 @@ public class ConsoleSensitiveWordController {
         this.service = service;
     }
 
-    @Operation(
-            summary = "词条分页",
-            description = "scope=mine（默认）只回本租户的词；scope=builtin 看平台内置词，只读；类别可选，关键词模糊匹配")
+    @Operation(summary = "词条分页", description = "scope=mine（默认）只回本租户的词；scope=builtin 看平台内置词，只读；类别可选，关键词模糊匹配")
     @GetMapping
     public ApiResponse<SensitiveWordAdminService.Page> list(
             @RequestParam(defaultValue = "mine") String scope,

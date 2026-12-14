@@ -102,7 +102,8 @@ class AppAdminControllerTest {
     void saveIpPolicyResolvesOwnerTenantAndKeepsRules() {
         TenantContext.set(new TenantInfo(null, "ops-platform", "trace-4", "zh-CN"));
         when(service.tenantIdOf("crm-portal")).thenReturn(9L);
-        when(service.updateIpPolicy(eq(9L), eq("crm-portal"), any(), any(), any())).thenReturn(null);
+        when(service.updateIpPolicy(eq(9L), eq("crm-portal"), any(), any(), any()))
+                .thenReturn(null);
 
         controller.updateIpPolicy(
                 "crm-portal",

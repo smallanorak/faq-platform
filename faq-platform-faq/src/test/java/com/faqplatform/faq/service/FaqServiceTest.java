@@ -242,8 +242,9 @@ class FaqServiceTest {
         assertEquals(1, report.created());
         assertEquals(1, report.errors().size());
         assertEquals(4, report.errors().get(0).line(), "行号按 TXT 原文回推，第 4 行缺答案");
-        assertTrue(faqService.page(1L, null, 1, 20).records().stream()
-                .anyMatch(doc -> "如何退款".equals(doc.question())), "竖线只切第一个，答案里的竖线保留");
+        assertTrue(
+                faqService.page(1L, null, 1, 20).records().stream().anyMatch(doc -> "如何退款".equals(doc.question())),
+                "竖线只切第一个，答案里的竖线保留");
     }
 
     @Test

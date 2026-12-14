@@ -87,9 +87,8 @@ class ConsoleAppControllerTest {
         mockMvc.perform(post("/api/v1/console/apps")
                         .requestAttr(ConsoleAuthFilter.USER_ID_ATTR, 5L)
                         .contentType("application/json")
-                        .content(
-                                "{\"name\":\"门户\",\"ipPolicyMode\":\"ENFORCE\","
-                                        + "\"ipRules\":[{\"cidr\":\"203.0.113.0/24\",\"remark\":\"办公出口\"}]}"))
+                        .content("{\"name\":\"门户\",\"ipPolicyMode\":\"ENFORCE\","
+                                + "\"ipRules\":[{\"cidr\":\"203.0.113.0/24\",\"remark\":\"办公出口\"}]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.secret").value("once-only-secret"))
                 .andExpect(jsonPath("$.data.app.appId").value("faq_new"));

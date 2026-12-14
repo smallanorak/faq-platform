@@ -210,8 +210,7 @@ public class AppCredentialService {
         List<NormalizedRule> initialRules = normalizeRules(ipRules);
         IpPolicy.Mode initialMode = ipPolicyMode == null ? IpPolicy.Mode.ENFORCE : parseMode(ipPolicyMode);
         if (!hasEffectiveRule(initialRules)) {
-            throw new BizException(
-                    ErrorCode.PARAM_INVALID, "申请接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
+            throw new BizException(ErrorCode.PARAM_INVALID, "申请接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
         }
         String appId = generateAppId();
         String secret = generateSecret();
@@ -601,8 +600,7 @@ public class AppCredentialService {
         IpPolicy.Mode initialMode =
                 command.ipPolicyMode() == null ? IpPolicy.Mode.ENFORCE : parseMode(command.ipPolicyMode());
         if (!hasEffectiveRule(initialRules)) {
-            throw new BizException(
-                    ErrorCode.PARAM_INVALID, "创建接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
+            throw new BizException(ErrorCode.PARAM_INVALID, "创建接入凭据必须配置至少一条已启用且未过期的 IP 白名单（CIDR 或单个 IP）");
         }
         int maxQps = command.maxQps() == null ? 0 : Math.max(command.maxQps(), 0);
         jdbc.update(

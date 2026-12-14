@@ -47,7 +47,9 @@ public class AppAdminController {
         return ApiResponse.ok(appCredentialService.list());
     }
 
-    @Operation(summary = "签发接入凭据", description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间；ipRules 必填，至少一条启用且未过期的 CIDR")
+    @Operation(
+            summary = "签发接入凭据",
+            description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间；ipRules 必填，至少一条启用且未过期的 CIDR")
     @PostMapping
     public ApiResponse<AppCredentialService.AppView> create(@Valid @RequestBody CreateRequest request) {
         return ApiResponse.ok(appCredentialService.create(
@@ -86,8 +88,7 @@ public class AppAdminController {
     @Operation(summary = "读取 IP 白名单", description = "平台端替租户看一眼当前生效的 IP 策略与 CIDR 规则；配置文件应用只读")
     @GetMapping("/{appId}/ip-policy")
     public ApiResponse<AppCredentialService.IpPolicyView> getIpPolicy(@PathVariable String appId) {
-        return ApiResponse.ok(
-                appCredentialService.getIpPolicy(appCredentialService.tenantIdOf(appId), appId));
+        return ApiResponse.ok(appCredentialService.getIpPolicy(appCredentialService.tenantIdOf(appId), appId));
     }
 
     @Operation(summary = "保存 IP 白名单", description = "覆盖式保存，与租户控制台同一套校验；OBSERVE 只记录，ENFORCE 拦截")

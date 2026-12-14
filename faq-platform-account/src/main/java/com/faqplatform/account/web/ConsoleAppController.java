@@ -52,7 +52,9 @@ public class ConsoleAppController {
         return ApiResponse.ok(appCredentialService.listForTenant(requireTenantId()));
     }
 
-    @Operation(summary = "申请凭据", description = "appId 与 secret 由服务端生成，明文 secret 只在本次响应出现一次；ipRules 必填，至少一条启用且未过期的 CIDR，创建后仍可修改")
+    @Operation(
+            summary = "申请凭据",
+            description = "appId 与 secret 由服务端生成，明文 secret 只在本次响应出现一次；ipRules 必填，至少一条启用且未过期的 CIDR，创建后仍可修改")
     @PostMapping
     public ApiResponse<AppCredentialService.IssuedApp> create(
             @Valid @RequestBody CreateRequest request, HttpServletRequest http) {

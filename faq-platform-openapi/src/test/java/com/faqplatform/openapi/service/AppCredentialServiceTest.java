@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -152,8 +151,7 @@ class AppCredentialServiceTest {
         BizException ex = assertThrows(
                 BizException.class,
                 () -> service.create(
-                        new AppCredentialService.CreateCommand(
-                                "no-ip-app", 1L, null, "secret-value-123456", true),
+                        new AppCredentialService.CreateCommand("no-ip-app", 1L, null, "secret-value-123456", true),
                         "ops"));
 
         assertEquals(ErrorCode.PARAM_INVALID, ex.errorCode());

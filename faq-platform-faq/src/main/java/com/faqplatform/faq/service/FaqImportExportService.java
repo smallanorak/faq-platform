@@ -103,7 +103,8 @@ public class FaqImportExportService {
             }
             String line = lines[i].trim();
             int separator = line.indexOf('|');
-            String question = separator < 0 ? line : line.substring(0, separator).trim();
+            String question =
+                    separator < 0 ? line : line.substring(0, separator).trim();
             String answer = separator < 0 ? "" : line.substring(separator + 1).trim();
             rows.add(Csv.line(question, answer));
             lineNos.add(i + 1);
@@ -121,8 +122,7 @@ public class FaqImportExportService {
         int skipped = 0;
         List<RowError> errors = new ArrayList<>();
         for (int i = 0; i < rows.size(); i++) {
-            switch (applyRow(
-                    tenantId, known, lineNos.get(i), Csv.parse(rows.get(i)), dryRun, operator, errors)) {
+            switch (applyRow(tenantId, known, lineNos.get(i), Csv.parse(rows.get(i)), dryRun, operator, errors)) {
                 case CREATED -> created++;
                 case UPDATED -> updated++;
                 case SKIPPED -> skipped++;
@@ -268,8 +268,7 @@ public class FaqImportExportService {
             List<String> synonyms = splitMulti(cell(cells, 4));
             int weight = parseWeight(cell(cells, 5));
             boolean publish = parsePublish(cell(cells, 6));
-            FaqCommand command =
-                    new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
+            FaqCommand command = new FaqCommand(question, answer, answerType, null, tags, synonyms, weight, publish);
 
             Long existingId = known.get(question);
             if (existingId != null) {
