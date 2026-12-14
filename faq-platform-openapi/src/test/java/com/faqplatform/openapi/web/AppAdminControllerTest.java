@@ -98,6 +98,37 @@ class AppAdminControllerTest {
         verify(service).delete("crm-portal", "ops-platform");
     }
 
+    @Test
+    void saveIpPolicyResolvesOwnerTenantAndKeepsRules() {
+        TenantContext.set(new TenantInfo(null, "ops-platform", "trace-4", "zh-CN"));
+        when(service.tenantIdOf("crm-portal")).thenReturn(9L);
+        when(service.updateIpPolicy(eq(9L), eq("crm-portal"), any(), any(), any()))
+                .thenReturn(null);
+
+        controller.updateIpPolicy(
+                "crm-portal",
+                new AppAdminController.IpPolicyRequest(
+                        "ENFORCE",
+                        List.of(new AppAdminController.IpRuleRequest("203.0.113.0/24", "办公出口", true, null))));
+
+        ArgumentCaptor<AppCredentialService.IpPolicyCommand> captor =
+                ArgumentCaptor.forClass(AppCredentialService.IpPolicyCommand.class);
+        verify(service).updateIpPolicy(eq(9L), eq("crm-portal"), captor.capture(), any(), eq("ops-platform"));
+        assertEquals("ENFORCE", captor.getValue().mode());
+        assertEquals(1, captor.getValue().rules().size(), "规则要原样带到服务层，不能丢");
+        assertEquals("203.0.113.0/24", captor.getValue().rules().get(0).cidr());
+    }
+
+    @Test
+    void readIpPolicyUsesOwnerTenant() {
+        when(service.tenantIdOf("crm-portal")).thenReturn(9L);
+        when(service.getIpPolicy(9L, "crm-portal")).thenReturn(null);
+
+        controller.getIpPolicy("crm-portal");
+
+        verify(service).getIpPolicy(9L, "crm-portal");
+    }
+
     private AppCredentialService.AppView view() {
         return new AppCredentialService.AppView("crm-portal", 1L, "CRM 门户", "ENABLED", "crm-****2026", "DB", null);
     }

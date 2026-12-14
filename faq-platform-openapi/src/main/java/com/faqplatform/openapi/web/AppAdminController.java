@@ -47,7 +47,9 @@ public class AppAdminController {
         return ApiResponse.ok(appCredentialService.list());
     }
 
-    @Operation(summary = "签发接入凭据", description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间")
+    @Operation(
+            summary = "签发接入凭据",
+            description = "密钥用 AES-256-GCM 加密入库，响应只回显掩码；maxQps 为应用级限流，expiresAt 为凭据到期时间；ipRules 必填，至少一条启用且未过期的 CIDR")
     @PostMapping
     public ApiResponse<AppCredentialService.AppView> create(@Valid @RequestBody CreateRequest request) {
         return ApiResponse.ok(appCredentialService.create(
@@ -58,7 +60,9 @@ public class AppAdminController {
                         request.secret(),
                         request.enabled() == null || request.enabled(),
                         request.maxQps(),
-                        request.expiresAt()),
+                        request.expiresAt(),
+                        request.ipPolicyMode(),
+                        toIpRules(request.ipRules())),
                 operator()));
     }
 
@@ -79,6 +83,35 @@ public class AppAdminController {
                         request.expiresAt(),
                         request.clearExpiresAt()),
                 operator()));
+    }
+
+    @Operation(summary = "读取 IP 白名单", description = "平台端替租户看一眼当前生效的 IP 策略与 CIDR 规则；配置文件应用只读")
+    @GetMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> getIpPolicy(@PathVariable String appId) {
+        return ApiResponse.ok(appCredentialService.getIpPolicy(appCredentialService.tenantIdOf(appId), appId));
+    }
+
+    @Operation(summary = "保存 IP 白名单", description = "覆盖式保存，与租户控制台同一套校验；OBSERVE 只记录，ENFORCE 拦截")
+    @PutMapping("/{appId}/ip-policy")
+    public ApiResponse<AppCredentialService.IpPolicyView> updateIpPolicy(
+            @PathVariable String appId, @RequestBody IpPolicyRequest request) {
+        return ApiResponse.ok(appCredentialService.updateIpPolicy(
+                appCredentialService.tenantIdOf(appId),
+                appId,
+                new AppCredentialService.IpPolicyCommand(request.mode(), toIpRules(request.rules())),
+                null,
+                operator()));
+    }
+
+    /** 请求体里的 IP 规则转成服务层命令；null 与空列表等价，由服务层统一判必填。 */
+    private static List<AppCredentialService.IpRuleCommand> toIpRules(List<IpRuleRequest> rules) {
+        if (rules == null) {
+            return List.of();
+        }
+        return rules.stream()
+                .map(rule -> new AppCredentialService.IpRuleCommand(
+                        rule.cidr(), rule.remark(), rule.enabled(), rule.expiresAt()))
+                .toList();
     }
 
     @Operation(summary = "应急关闭 IP 策略", description = "租户管理员失联时由平台强制改为 OFF；不删除规则，租户恢复后可重新开启")
@@ -116,6 +149,8 @@ public class AppAdminController {
      * @param enabled   是否立即启用，缺省 true
      * @param maxQps    应用级 QPS 上限，0 或不传表示跟随租户配额
      * @param expiresAt 凭据过期时间（ISO-8601），不传表示永不过期
+     * @param ipPolicyMode 初始 IP 策略，不传按 ENFORCE
+     * @param ipRules      初始白名单，必填，至少一条启用且未过期
      */
     public record CreateRequest(
             @NotBlank String appId,
@@ -124,11 +159,13 @@ public class AppAdminController {
             @NotBlank @Size(min = 16) String secret,
             Boolean enabled,
             Integer maxQps,
-            Instant expiresAt) {
+            Instant expiresAt,
+            String ipPolicyMode,
+            List<IpRuleRequest> ipRules) {
 
-        /** 不带配额与过期时间的简写。 */
+        /** 不带配额、过期时间与白名单的简写；白名单缺失会被服务层拒绝。 */
         public CreateRequest(String appId, Long tenantId, String name, String secret, Boolean enabled) {
-            this(appId, tenantId, name, secret, enabled, null, null);
+            this(appId, tenantId, name, secret, enabled, null, null, null, null);
         }
     }
 
@@ -155,4 +192,16 @@ public class AppAdminController {
             this(tenantId, name, enabled, secret, null, null, null);
         }
     }
+
+    /** @param mode OFF / OBSERVE / ENFORCE */
+    public record IpPolicyRequest(String mode, List<IpRuleRequest> rules) {}
+
+    /**
+     * @param cidr      CIDR 或单个 IP
+     * @param remark    备注，便于辨认是哪个出口
+     * @param enabled   是否启用
+     * @param expiresAt 到期时间，null 表示长期有效
+     */
+    public record IpRuleRequest(
+            @Size(max = 64) String cidr, @Size(max = 255) String remark, Boolean enabled, Instant expiresAt) {}
 }

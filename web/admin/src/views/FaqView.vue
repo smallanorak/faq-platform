@@ -7,7 +7,7 @@
       </div>
       <div class="toolbar">
         <el-button @click="load">刷新</el-button>
-        <el-button @click="openImport">导入 CSV</el-button>
+        <el-button @click="openImport">批量导入</el-button>
         <el-button @click="exportCsv">导出 CSV</el-button>
         <el-button type="primary" @click="openEditor()">新建 FAQ</el-button>
       </div>
@@ -247,22 +247,37 @@
       </div>
     </el-drawer>
 
-    <el-dialog v-model="importVisible" title="导入 FAQ（CSV）" width="760px">
+    <el-dialog v-model="importVisible" title="导入 FAQ" width="760px">
       <div class="import-tools">
-        <el-button link type="primary" @click="downloadImportTemplate">下载模板（.csv）</el-button>
-        <el-upload :auto-upload="false" :show-file-list="false" accept=".csv" :on-change="readImportFile">
-          <el-button link type="primary">选择 .csv 文件</el-button>
+        <span class="muted">下载模板：</span>
+        <el-button link type="primary" @click="downloadImportTemplate('csv')">CSV（多列，含标签与状态）</el-button>
+        <el-button link type="primary" @click="downloadImportTemplate('txt')">TXT（每行 问题|答案）</el-button>
+        <el-upload :auto-upload="false" :show-file-list="false" accept=".csv,.txt" :on-change="readImportFile">
+          <el-button link type="primary">选择 .csv / .txt 文件</el-button>
         </el-upload>
       </div>
       <p class="muted import-tip">
-        第一行是表头 <span class="mono">question,answer,answerType,tags,synonyms,weight,status</span>；
-        以 # 开头的行会被忽略。建议先点「校验」确认没有问题，再正式导入。
+        CSV：第一行是表头 <span class="mono">question,answer,answerType,tags,synonyms,weight,status</span>；
+        TXT：每行一条 <span class="mono">问题|答案</span>，只切第一个竖线。
+        两种格式都以 # 开头的行会被忽略。建议先点「校验」确认没有问题，再正式导入。
       </p>
+      <div class="import-format">
+        <span class="muted">解析格式：</span>
+        <el-radio-group v-model="importFormat" size="small">
+          <el-radio-button value="csv">CSV（多列）</el-radio-button>
+          <el-radio-button value="txt">TXT（问题|答案）</el-radio-button>
+        </el-radio-group>
+        <span class="muted">选择文件后按扩展名自动切换</span>
+      </div>
       <el-input
         v-model="importText"
         type="textarea"
         :rows="14"
-        placeholder="question,answer,answerType,tags,synonyms,weight,status"
+        :placeholder="
+          importFormat === 'txt'
+            ? '怎么创建销售订单|在「销售」→「订单」里点新建，选客户和商品后保存。'
+            : 'question,answer,answerType,tags,synonyms,weight,status'
+        "
       />
       <div v-if="importReport" class="import-report">
         <strong>{{ importReport.dryRun ? '校验结果' : '导入结果' }}：</strong>
@@ -349,6 +364,7 @@ const versions = ref<FaqVersion[]>([])
 
 const importVisible = ref(false)
 const importText = ref('')
+const importFormat = ref<'csv' | 'txt'>('csv')
 const importReport = ref<ImportReport | null>(null)
 const importing = ref(false)
 
@@ -662,10 +678,10 @@ function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
 
-async function downloadImportTemplate() {
+async function downloadImportTemplate(format: 'csv' | 'txt') {
   try {
-    const response = await tenantApi.importTemplate()
-    downloadBlob(response.data, 'faq-import-template.csv')
+    const response = await tenantApi.importTemplate(format)
+    downloadBlob(response.data, `faq-import-template.${format}`)
   } catch (error) {
     notifyError(error, '下载模板失败：')
   }
@@ -673,24 +689,26 @@ async function downloadImportTemplate() {
 
 async function readImportFile(file: UploadFile) {
   if (!file.raw) return
+  importFormat.value = (file.name || '').toLowerCase().endsWith('.txt') ? 'txt' : 'csv'
   importText.value = await file.raw.text()
   importReport.value = null
-  ElMessage.success(`已读取 ${file.name}`)
+  ElMessage.success(`已读取 ${file.name}（按 ${importFormat.value.toUpperCase()} 解析）`)
 }
 
 function openImport() {
   importText.value = ''
+  importFormat.value = 'csv'
   importReport.value = null
   importVisible.value = true
 }
 
 async function runImport(dryRun: boolean) {
   if (!importText.value.trim()) {
-    return ElMessage.warning('先选择 .csv 文件或贴入 CSV 内容')
+    return ElMessage.warning('先选择 .csv / .txt 文件或贴入内容')
   }
   importing.value = true
   try {
-    const report = await tenantApi.importCsv(importText.value, dryRun)
+    const report = await tenantApi.importCsv(importText.value, dryRun, importFormat.value)
     importReport.value = report
     if (dryRun) {
       ElMessage.success('校验完成')
@@ -785,6 +803,14 @@ onMounted(async () => {
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: 8px;
+}
+
+.import-format {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 4px 0 10px;
 }
 
 .import-tip {

@@ -43,6 +43,8 @@ class ConsoleCredentialFlowTest {
             + "CONSTRAINT uk_app_cidr UNIQUE (app_id, cidr))";
 
     private final SecretCipher cipher = SecretCipher.fromHex(KEY_HEX).orElseThrow();
+    private static final List<AppCredentialService.IpRuleCommand> INITIAL_RULES =
+            List.of(new AppCredentialService.IpRuleCommand("10.20.0.0/16", "办公出口", true, null));
     private final List<Object> events = new ArrayList<>();
     private JdbcTemplate jdbc;
     private AppCredentialService service;
@@ -73,7 +75,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("申请：服务端生成 appId 与一次性 secret，库里只有密文")
     void createIssuesOneTimeSecret() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "门户", "客服系统", 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "门户", "客服系统", INITIAL_RULES, null, 7L, "user:7");
 
         assertThat(issued.app().appId()).startsWith("faq_").hasSize(20);
         assertThat(issued.app().status()).isEqualTo("ENABLED");
@@ -91,14 +94,52 @@ class ConsoleCredentialFlowTest {
                         Long.class,
                         issued.app().appId()))
                 .isEqualTo(7L);
-        assertThat(events).hasSize(1);
+        // 创建即带白名单：模式落 ENFORCE，规则同事务写入
+        assertThat(issued.app().ipPolicyMode()).isEqualTo("ENFORCE");
+        assertThat(jdbc.queryForList(
+                        "SELECT cidr FROM tenant_app_ip_rule WHERE app_id = ?",
+                        String.class,
+                        issued.app().appId()))
+                .containsExactly("10.20.0.0/16");
+        assertThat(events).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("申请：单个 IP 自动补 /32 前缀")
+    void createAcceptsBareIp() {
+        AppCredentialService.IssuedApp issued = service.createForTenant(
+                1L,
+                "A",
+                null,
+                List.of(new AppCredentialService.IpRuleCommand("198.51.100.9", "固定出口", true, null)),
+                null,
+                7L,
+                "user:7");
+
+        assertThat(jdbc.queryForList(
+                        "SELECT cidr FROM tenant_app_ip_rule WHERE app_id = ?",
+                        String.class,
+                        issued.app().appId()))
+                .containsExactly("198.51.100.9/32");
+    }
+
+    @Test
+    @DisplayName("申请：没带白名单直接拒绝，库里不留凭据")
+    void createRequiresIpRule() {
+        assertThatThrownBy(() -> service.createForTenant(1L, "A", null, List.of(), null, 7L, "user:7"))
+                .isInstanceOfSatisfying(
+                        BizException.class, ex -> assertThat(ex.errorCode()).isEqualTo(ErrorCode.PARAM_INVALID));
+
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM tenant_app", Integer.class))
+                .isZero();
     }
 
     @Test
     @DisplayName("列表：只回本租户，密钥掩码")
     void listIsTenantScoped() {
-        AppCredentialService.IssuedApp first = service.createForTenant(1L, "A", null, 7L, "user:7");
-        service.createForTenant(2L, "B", null, 8L, "user:8");
+        AppCredentialService.IssuedApp first =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
+        service.createForTenant(2L, "B", null, INITIAL_RULES, null, 8L, "user:8");
 
         assertThat(service.listForTenant(1L))
                 .extracting(AppCredentialService.ConsoleAppView::appId)
@@ -110,7 +151,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("轮换：旧密钥立即失效，新密钥可解")
     void rotateReplacesSecret() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
 
         AppCredentialService.IssuedApp rotated =
                 service.rotateForTenant(1L, issued.app().appId(), "user:7");
@@ -126,7 +168,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("跨租户改/删/轮换一律按不存在处理")
     void crossTenantIsNotFound() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         assertThatThrownBy(() -> service.rotateForTenant(2L, appId, "user:8"))
@@ -144,7 +187,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("启停与软删：删除后列表与计数都不再包含")
     void updateAndDelete() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         AppCredentialService.ConsoleAppView disabled = service.updateForTenant(
@@ -159,7 +203,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("IP 策略：覆盖保存、CIDR 归一化、列表带模式")
     void saveIpPolicy() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         AppCredentialService.IpPolicyView saved = service.updateIpPolicy(
@@ -185,7 +230,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("IP 策略：非 OFF 至少一条已启用且未过期规则")
     void ipPolicyRequiresEffectiveRule() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         assertThatThrownBy(() -> service.updateIpPolicy(
@@ -231,7 +277,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("IP 策略：跨租户读取按不存在处理，非法 CIDR 拒绝")
     void ipPolicyValidationAndIsolation() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         assertThatThrownBy(() -> service.getIpPolicy(2L, appId))
@@ -256,7 +303,8 @@ class ConsoleCredentialFlowTest {
     @Test
     @DisplayName("IP 策略：重复 CIDR 与超过 50 条拒绝")
     void ipPolicyRejectsDuplicateAndTooManyRules() {
-        AppCredentialService.IssuedApp issued = service.createForTenant(1L, "A", null, 7L, "user:7");
+        AppCredentialService.IssuedApp issued =
+                service.createForTenant(1L, "A", null, INITIAL_RULES, null, 7L, "user:7");
         String appId = issued.app().appId();
 
         assertThatThrownBy(() -> service.updateIpPolicy(

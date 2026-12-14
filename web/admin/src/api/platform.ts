@@ -34,6 +34,16 @@ export const platformApi = {
     request<void>({ url: `/api/v1/platform/app/${encodeURIComponent(appId)}/invalidate`, method: 'POST', body: {} }),
   forceOffIp: (appId: string) =>
     request<void>({ url: `/api/v1/platform/app/${encodeURIComponent(appId)}/ip-policy/off`, method: 'PUT', body: {} }),
+  getIpPolicy: (appId: string) =>
+    request<{ appId: string; mode: string; source: string; rules: Record<string, unknown>[] }>({
+      url: `/api/v1/platform/app/${encodeURIComponent(appId)}/ip-policy`
+    }),
+  saveIpPolicy: (appId: string, body: Record<string, unknown>) =>
+    request<{ appId: string; mode: string; source: string; rules: Record<string, unknown>[] }>({
+      url: `/api/v1/platform/app/${encodeURIComponent(appId)}/ip-policy`,
+      method: 'PUT',
+      body
+    }),
 
   usage: (days: number) => request<UsageReport>({ url: '/api/v1/platform/usage', params: { days } }),
   audit: (params: Record<string, unknown>) =>

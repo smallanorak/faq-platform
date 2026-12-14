@@ -43,14 +43,19 @@ public class ConsoleSensitiveWordController {
         this.service = service;
     }
 
-    @Operation(summary = "词条分页", description = "只回本租户的词；类别可选，关键词模糊匹配")
+    @Operation(summary = "词条分页", description = "scope=mine（默认）只回本租户的词；scope=builtin 看平台内置词，只读；类别可选，关键词模糊匹配")
     @GetMapping
     public ApiResponse<SensitiveWordAdminService.Page> list(
+            @RequestParam(defaultValue = "mine") String scope,
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String keyword,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(service.list(ConsolePrincipal.tenantId(), category, keyword, page, size));
+        long tenantId = ConsolePrincipal.tenantId();
+        if ("builtin".equalsIgnoreCase(scope)) {
+            return ApiResponse.ok(service.listPlatform(category, keyword, page, size));
+        }
+        return ApiResponse.ok(service.list(tenantId, category, keyword, page, size));
     }
 
     @Operation(summary = "新增词条", description = "同租户重复词直接拒绝；上限 5000 条")

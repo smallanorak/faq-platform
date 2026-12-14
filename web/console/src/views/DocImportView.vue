@@ -37,6 +37,16 @@ const SAMPLE_MD = `## 怎么创建销售订单
 在登录页点「忘记密码」，用绑定手机号接收验证码，验证通过后设置新密码。连续输错 5 次会锁定 15 分钟。
 `
 
+/** 与上传 accept 一致的 .txt 样例：纯文本，段首一行当问题，空行分段。 */
+const SAMPLE_TXT = `怎么创建销售订单
+
+登录后进入「销售」→「订单」，点「新建」，选择客户与商品，确认数量与价格后保存。保存后订单列表里会出现订单号。
+
+忘记密码怎么重置
+
+在登录页点「忘记密码」，用绑定手机号接收验证码，验证通过后设置新密码。连续输错 5 次会锁定 15 分钟。
+`
+
 function fillSample() {
   filename.value = 'faq-doc-import-sample.md'
   content.value = SAMPLE_MD
@@ -44,11 +54,13 @@ function fillSample() {
   ElMessage.success('已填入样例，点「开始拆解」即可看到效果')
 }
 
-function downloadSample() {
-  const url = URL.createObjectURL(new Blob([SAMPLE_MD], { type: 'text/markdown;charset=utf-8' }))
+function downloadSample(format: 'md' | 'txt' = 'md') {
+  const text = format === 'txt' ? SAMPLE_TXT : SAMPLE_MD
+  const type = format === 'txt' ? 'text/plain' : 'text/markdown'
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'faq-doc-import-sample.md'
+  link.download = `faq-doc-import-sample.${format}`
   document.body.appendChild(link)
   link.click()
   document.body.removeChild(link)
@@ -133,7 +145,8 @@ async function removeItem(index: number) {
           <div class="sample-row">
             <span class="muted">没有现成文档？</span>
             <el-button link type="primary" @click="fillSample">填入样例</el-button>
-            <el-button link type="primary" @click="downloadSample">下载样例 .md</el-button>
+            <el-button link type="primary" @click="downloadSample('md')">下载样例 .md</el-button>
+            <el-button link type="primary" @click="downloadSample('txt')">下载样例 .txt</el-button>
           </div>
           <el-input
             v-model="content"

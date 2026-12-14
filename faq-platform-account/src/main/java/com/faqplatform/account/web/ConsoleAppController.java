@@ -52,7 +52,9 @@ public class ConsoleAppController {
         return ApiResponse.ok(appCredentialService.listForTenant(requireTenantId()));
     }
 
-    @Operation(summary = "申请凭据", description = "appId 与 secret 由服务端生成，明文 secret 只在本次响应出现一次")
+    @Operation(
+            summary = "申请凭据",
+            description = "appId 与 secret 由服务端生成，明文 secret 只在本次响应出现一次；ipRules 必填，至少一条启用且未过期的 CIDR，创建后仍可修改")
     @PostMapping
     public ApiResponse<AppCredentialService.IssuedApp> create(
             @Valid @RequestBody CreateRequest request, HttpServletRequest http) {
@@ -61,8 +63,14 @@ public class ConsoleAppController {
         if (appCredentialService.countForTenant(tenantId) >= maxAppsPerTenant) {
             throw new BizException(ErrorCode.PARAM_INVALID, "每个租户最多 " + maxAppsPerTenant + " 个接入凭据，请停用不用的或联系升级");
         }
+        List<AppCredentialService.IpRuleCommand> ipRules = request.ipRules() == null
+                ? List.of()
+                : request.ipRules().stream()
+                        .map(rule -> new AppCredentialService.IpRuleCommand(
+                                rule.cidr(), rule.remark(), rule.enabled(), rule.expiresAt()))
+                        .toList();
         return ApiResponse.ok(appCredentialService.createForTenant(
-                tenantId, request.name(), request.remark(), userId, operator(userId)));
+                tenantId, request.name(), request.remark(), ipRules, request.ipPolicyMode(), userId, operator(userId)));
     }
 
     @Operation(summary = "轮换密钥", description = "旧密钥立即失效；新密钥只在本次响应出现一次")
@@ -148,7 +156,9 @@ public class ConsoleAppController {
      */
     public record CreateRequest(
             @Size(max = 64, message = "应用名称不能超过 64 字") String name,
-            @Size(max = 255, message = "备注不能超过 255 字") String remark) {}
+            @Size(max = 255, message = "备注不能超过 255 字") String remark,
+            String ipPolicyMode,
+            List<IpRuleRequest> ipRules) {}
 
     /**
      * @param name           新名称，null 不改

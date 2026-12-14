@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -75,28 +74,47 @@ class AppCredentialServiceTest {
         when(jdbc.queryForList(anyString())).thenReturn(List.of(viewRow("crm-portal")));
 
         service.create(
-                new AppCredentialService.CreateCommand("crm-portal", 1L, "CRM 门户", "crm-portal-secret-2026", true),
+                new AppCredentialService.CreateCommand(
+                        "crm-portal",
+                        1L,
+                        "CRM 门户",
+                        "crm-portal-secret-2026",
+                        true,
+                        null,
+                        null,
+                        List.of(new AppCredentialService.IpRuleCommand("10.0.0.0/8", "办公出口", true, null))),
                 "ops");
 
-        verify(jdbc)
-                .update(
-                        anyString(),
-                        eq(1L),
-                        eq("crm-portal"),
-                        org.mockito.ArgumentMatchers.<String>argThat(stored -> {
-                            assertTrue(stored.startsWith(SecretCipher.PREFIX), "入库必须是密文");
-                            assertEquals("crm-portal-secret-2026", cipher.decrypt(stored), "密文必须能解回原文");
-                            return true;
-                        }),
-                        any(),
-                        eq("ENABLED"),
-                        eq(0),
-                        isNull());
-        verify(store).invalidate("crm-portal");
-        FaqAuditEvent audit = (FaqAuditEvent) events.get(0);
-        assertEquals("APP_CREATE", audit.action());
-        assertEquals("app:crm-portal", audit.target());
-        assertEquals("ops", audit.operator());
+        // 创建会同时写 tenant_app 和初始白名单，按参数筛出写凭据的那次
+        org.mockito.ArgumentCaptor<Object[]> argsCaptor = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, atLeastOnce()).update(anyString(), argsCaptor.capture());
+        Object[] credentialInsert = argsCaptor.getAllValues().stream()
+                .filter(args -> args.length == 7
+                        && "crm-portal".equals(args[1])
+                        && args[2] instanceof String stored
+                        && stored.startsWith(SecretCipher.PREFIX))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("没有写入加密后的签名密钥"));
+        assertEquals("crm-portal-secret-2026", cipher.decrypt((String) credentialInsert[2]), "密文必须能解回原文");
+        assertEquals(1L, credentialInsert[0]);
+        assertEquals("ENABLED", credentialInsert[4]);
+        assertEquals(0, credentialInsert[5]);
+        assertEquals(null, credentialInsert[6]);
+        verify(store, atLeastOnce()).invalidate("crm-portal");
+        FaqAuditEvent audit = events.stream()
+                .map(FaqAuditEvent.class::cast)
+                .filter(event -> "APP_IP_POLICY_UPDATE".equals(event.action()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("APP_IP_POLICY_UPDATE", audit.action());
+        assertTrue(audit.detail().contains("mode=ENFORCE"), "创建时的白名单也要记审计");
+        FaqAuditEvent created = events.stream()
+                .map(FaqAuditEvent.class::cast)
+                .filter(event -> "APP_CREATE".equals(event.action()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("app:crm-portal", created.target());
+        assertEquals("ops", created.operator());
     }
 
     @Test
@@ -106,7 +124,14 @@ class AppCredentialServiceTest {
 
         service.create(
                 new AppCredentialService.CreateCommand(
-                        "crm-portal", 1L, "CRM 门户", "crm-portal-secret-2026", true, 30, expiresAt),
+                        "crm-portal",
+                        1L,
+                        "CRM 门户",
+                        "crm-portal-secret-2026",
+                        true,
+                        30,
+                        expiresAt,
+                        List.of(new AppCredentialService.IpRuleCommand("10.0.0.0/8", null, true, null))),
                 "ops");
 
         verify(jdbc)
@@ -119,6 +144,38 @@ class AppCredentialServiceTest {
                         eq("ENABLED"),
                         eq(30),
                         eq(Timestamp.from(expiresAt)));
+    }
+
+    @Test
+    void createRejectsWhenNoIpRuleProvided() {
+        BizException ex = assertThrows(
+                BizException.class,
+                () -> service.create(
+                        new AppCredentialService.CreateCommand("no-ip-app", 1L, null, "secret-value-123456", true),
+                        "ops"));
+
+        assertEquals(ErrorCode.PARAM_INVALID, ex.errorCode());
+        assertTrue(ex.getMessage().contains("IP 白名单"), "必须提示白名单必填");
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void createRejectsWhenOnlyDisabledIpRule() {
+        BizException ex = assertThrows(
+                BizException.class,
+                () -> service.create(
+                        new AppCredentialService.CreateCommand(
+                                "disabled-ip-app",
+                                1L,
+                                null,
+                                "secret-value-123456",
+                                true,
+                                null,
+                                null,
+                                List.of(new AppCredentialService.IpRuleCommand("10.0.0.0/8", null, false, null))),
+                        "ops"));
+
+        assertEquals(ErrorCode.PARAM_INVALID, ex.errorCode());
     }
 
     @Test

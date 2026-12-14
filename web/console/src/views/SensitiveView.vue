@@ -53,9 +53,13 @@ interface CheckResult {
 const rows = ref<Word[]>([])
 const total = ref(0)
 const loading = ref(false)
+/** 和管理台一致：同一张表切「平台内置 / 本租户自建」，平台词只读、可直接加白名单。 */
+const scope = ref<'builtin' | 'mine'>('builtin')
+const masked = ref(false)
 const query = reactive({ page: 1, size: 20, category: '', keyword: '' })
 
 const template = ref<TemplateView | null>(null)
+const mineTotal = ref(0)
 
 const categories = [
   { value: 'ILLEGAL', label: '违法违规' },
@@ -117,7 +121,7 @@ const templateVersions = computed(() => template.value?.versions ?? [])
 const listedCategories = computed(() =>
   categories.filter((c) => (template.value?.counts?.[c.value] ?? 0) > 0)
 )
-const ownTotal = computed(() => total.value)
+const ownTotal = computed(() => mineTotal.value)
 
 const decisionType = computed(() => {
   const decision = checkResult.value?.decision
@@ -138,9 +142,14 @@ const decisionText = computed(() => {
 async function load() {
   loading.value = true
   try {
-    const data = await request<Page>({ url: '/sensitive-words', method: 'get', params: query })
+    const data = await request<Page>({
+      url: '/sensitive-words',
+      method: 'get',
+      params: { ...query, scope: scope.value }
+    })
     rows.value = data.items
     total.value = data.total
+    if (scope.value === 'mine') mineTotal.value = data.total
   } finally {
     loading.value = false
   }
@@ -150,6 +159,43 @@ async function loadTemplate() {
   template.value = await request<TemplateView>({ url: '/sensitive-words/template', method: 'get' })
 }
 
+/** 本租户词条数单独取一次，平台内置页也要能提示「自定义 N 条」。 */
+async function loadMineTotal() {
+  const data = await request<Page>({ url: '/sensitive-words', method: 'get', params: { page: 1, size: 1 } })
+  mineTotal.value = data.total
+}
+
+function switchScope(value: 'builtin' | 'mine') {
+  scope.value = value
+  query.page = 1
+  load()
+}
+
+function showBuiltin() {
+  switchScope('builtin')
+  document.querySelector('.word-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+
+function mask(word: string) {
+  if (!word) return ''
+  return word.length <= 1 ? '*' : `${word[0]}***`
+}
+
+/** 平台词只读：命中平台词时给本租户加一条同名白名单即可豁免。 */
+function openCreate() {
+  createForm.word = ''
+  createForm.category = 'AD'
+  createForm.action = 'BLOCK'
+  createVisible.value = true
+}
+
+function whitelistFromBuiltin(row: Word) {
+  createForm.word = row.word
+  createForm.category = row.category
+  createForm.action = 'ALLOW'
+  createVisible.value = true
+}
+
 async function create() {
   const valid = await createFormRef.value?.validate().catch(() => false)
   if (!valid) return
@@ -157,7 +203,7 @@ async function create() {
   ElMessage.success('已添加')
   createVisible.value = false
   createForm.word = ''
-  await load()
+  await Promise.all([load(), loadMineTotal()])
 }
 
 function openEdit(row: Word) {
@@ -189,7 +235,7 @@ async function remove(row: Word) {
   await ElMessageBox.confirm(`删除「${row.word}」？`, '删除词条', { type: 'warning' })
   await request({ url: `/sensitive-words/${row.id}`, method: 'delete' })
   ElMessage.success('已删除')
-  await load()
+  await Promise.all([load(), loadMineTotal()])
 }
 
 async function downloadTemplate(format: 'csv' | 'txt') {
@@ -256,7 +302,7 @@ async function runCheck() {
 }
 
 onMounted(async () => {
-  await Promise.all([load(), loadTemplate()])
+  await Promise.all([load(), loadTemplate(), loadMineTotal()])
 })
 </script>
 
@@ -276,6 +322,7 @@ onMounted(async () => {
           <span v-for="v in templateVersions" :key="`${v.code}-${v.version}`" class="muted">
             {{ v.name }} {{ v.version }}（{{ v.wordCount }} 条，{{ v.status === 'ACTIVE' ? '启用' : '归档' }}）
           </span>
+          <el-button v-if="templateTotal" size="small" @click="showBuiltin">查看全部词条</el-button>
         </div>
       </template>
       <div v-if="templateTotal" class="cat-grid">
@@ -286,24 +333,52 @@ onMounted(async () => {
       </div>
       <el-empty v-else description="未加载平台词库，请联系平台运营导入模板" :image-size="60" />
       <p class="muted hint">
-        平台词只展示类别与条数，不列具体词条；涉政类由部署方按合规要求自行导入。本租户当前自定义词 {{ ownTotal }} 条。
+        平台词库对所有租户始终生效，下方「平台内置」可直接浏览词条；需要豁免时，点「加白名单」用同名词建一条放行规则。本租户当前自定义词 {{ ownTotal }} 条。
       </p>
     </el-card>
 
-    <el-card style="margin-top: 16px">
+    <el-card class="word-card" style="margin-top: 16px">
       <div class="toolbar">
-        <el-input v-model="query.keyword" placeholder="搜索词条" clearable style="width: 220px" @keyup.enter="load" />
+        <el-radio-group v-model="scope" @change="switchScope">
+          <el-radio-button value="builtin">平台内置（{{ templateTotal }}）</el-radio-button>
+          <el-radio-button value="mine">本租户自建（{{ ownTotal }}）</el-radio-button>
+        </el-radio-group>
+        <el-input v-model="query.keyword" placeholder="搜索词条" clearable style="width: 200px" @keyup.enter="load" />
         <el-select v-model="query.category" placeholder="全部类别" clearable style="width: 140px" @change="load">
           <el-option v-for="c in categories" :key="c.value" :label="c.label" :value="c.value" />
         </el-select>
         <el-button @click="load">查询</el-button>
+        <el-switch v-if="scope === 'builtin'" v-model="masked" active-text="脱敏显示" />
         <div class="spacer"></div>
-        <el-button @click="importVisible = true">批量导入</el-button>
-        <el-button type="primary" @click="createVisible = true">新增词条</el-button>
+        <template v-if="scope === 'mine'">
+          <el-button @click="importVisible = true">批量导入</el-button>
+          <el-button type="primary" @click="openCreate">新增词条</el-button>
+        </template>
       </div>
 
-      <el-table v-if="!isMobile" v-loading="loading" :data="rows" empty-text="本租户还没有自定义词条，平台词库已在生效">
-        <el-table-column prop="word" label="词条" min-width="180" />
+      <el-alert
+        v-if="scope === 'builtin'"
+        type="info"
+        :closable="false"
+        show-icon
+        style="margin-bottom: 12px"
+        title="平台内置词对所有租户始终生效且只读；需要豁免时点「加白名单」，用同名词建一条白名单放行规则。"
+      />
+
+      <el-table
+        v-if="!isMobile"
+        v-loading="loading"
+        :data="rows"
+        :empty-text="scope === 'builtin' ? '没有匹配的平台词条' : '本租户还没有自定义词条，平台词库已在生效'"
+      >
+        <el-table-column label="词条" min-width="200">
+          <template #default="{ row }">
+            <span class="mono">{{ scope === 'builtin' && masked ? mask(row.word) : row.word }}</span>
+            <el-tag v-if="scope === 'builtin'" size="small" type="info" effect="plain" style="margin-left: 6px">
+              平台内置
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="类别" width="110">
           <template #default="{ row }">{{ categoryLabel(row.category) }}</template>
         </el-table-column>
@@ -314,7 +389,7 @@ onMounted(async () => {
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="来源" width="90">
+        <el-table-column v-if="scope === 'mine'" label="来源" width="90">
           <template #default="{ row }">{{ row.source === 'IMPORT' ? '导入' : '手填' }}</template>
         </el-table-column>
         <el-table-column label="状态" width="90">
@@ -322,11 +397,16 @@ onMounted(async () => {
             <el-tag :type="row.enabled ? 'success' : 'info'" size="small">{{ row.enabled ? '启用' : '停用' }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="180">
+        <el-table-column label="操作" :width="scope === 'builtin' ? 120 : 180">
           <template #default="{ row }">
-            <el-button link @click="openEdit(row)">编辑</el-button>
-            <el-button link @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <el-button v-if="scope === 'builtin'" link type="primary" @click="whitelistFromBuiltin(row)">
+              加白名单
+            </el-button>
+            <template v-else>
+              <el-button link @click="openEdit(row)">编辑</el-button>
+              <el-button link @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+              <el-button link type="danger" @click="remove(row)">删除</el-button>
+            </template>
           </template>
         </el-table-column>
       </el-table>
@@ -334,22 +414,33 @@ onMounted(async () => {
       <div v-if="isMobile" v-loading="loading" class="mobile-cards">
         <div v-for="row in rows" :key="row.id" class="mobile-card">
           <div class="mobile-card-top">
-            <span class="mono">{{ row.word }}</span>
+            <span class="mono">{{ scope === 'builtin' && masked ? mask(row.word) : row.word }}</span>
             <el-tag :type="row.action === 'BLOCK' ? 'danger' : row.action === 'ALLOW' ? 'success' : 'warning'" size="small">
               {{ actionLabel(row.action) }}
             </el-tag>
           </div>
           <div class="mobile-card-meta">
-            {{ categoryLabel(row.category) }} · {{ row.source === 'IMPORT' ? '导入' : '手填' }} ·
+            <template v-if="scope === 'builtin'">平台内置 · </template>
+            {{ categoryLabel(row.category) }} ·
+            <template v-if="scope === 'mine'">{{ row.source === 'IMPORT' ? '导入' : '手填' }} · </template>
             {{ row.enabled ? '启用' : '停用' }}
           </div>
           <div class="mobile-card-actions">
-            <el-button link @click="openEdit(row)">编辑</el-button>
-            <el-button link @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
-            <el-button link type="danger" @click="remove(row)">删除</el-button>
+            <el-button v-if="scope === 'builtin'" link type="primary" @click="whitelistFromBuiltin(row)">
+              加白名单
+            </el-button>
+            <template v-else>
+              <el-button link @click="openEdit(row)">编辑</el-button>
+              <el-button link @click="toggle(row)">{{ row.enabled ? '停用' : '启用' }}</el-button>
+              <el-button link type="danger" @click="remove(row)">删除</el-button>
+            </template>
           </div>
         </div>
-        <el-empty v-if="!rows.length" description="本租户还没有自定义词条，平台词库已在生效" :image-size="60" />
+        <el-empty
+          v-if="!rows.length"
+          :description="scope === 'builtin' ? '没有匹配的平台词条' : '本租户还没有自定义词条，平台词库已在生效'"
+          :image-size="60"
+        />
       </div>
       <el-pagination
         v-model:current-page="query.page"
@@ -391,7 +482,7 @@ onMounted(async () => {
       </div>
     </el-card>
 
-    <el-dialog v-model="createVisible" title="新增敏感词" width="420px">
+    <el-dialog v-model="createVisible" :title="createForm.action === 'ALLOW' ? '添加白名单' : '新增敏感词'" width="420px">
       <el-form ref="createFormRef" :model="createForm" :rules="createRules" label-position="top">
         <el-form-item label="词条" prop="word"><el-input v-model="createForm.word" maxlength="64" /></el-form-item>
         <el-form-item label="类别">
@@ -512,6 +603,14 @@ onMounted(async () => {
   margin-top: 10px;
   font-size: 13px;
   color: var(--faq-text);
+}
+.word-card {
+  scroll-margin-top: 12px;
+}
+@media (max-width: 768px) {
+  .word-card :deep(.toolbar) {
+    flex-wrap: wrap;
+  }
 }
 </style>
 
