@@ -33,7 +33,7 @@
     把结果写到文件（JSON），不传只打印
 
 .EXAMPLE
-    pwsh scripts/onboard-erp.ps1 -BaseUrl http://127.0.0.1:8080 -Phone 13800000009 -Password 'Erp@2026pass' -TenantName 'LiteERP 企业版'
+    pwsh scripts/onboard-erp.ps1 -BaseUrl http://127.0.0.1:8080 -Phone 13800000009 -Password '<本地强口令>' -TenantName 'LiteERP 企业版'
 #>
 param(
     [string]$BaseUrl = 'http://127.0.0.1:8080',
