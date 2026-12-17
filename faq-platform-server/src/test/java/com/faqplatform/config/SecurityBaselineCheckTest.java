@@ -83,8 +83,10 @@ class SecurityBaselineCheckTest {
                 Duration.ofMinutes(15),
                 "p".repeat(32),
                 "a".repeat(64),
-                14,
-                "TRIAL",
+                0,
+                "FREE",
+                "FREE",
+                2,
                 false,
                 true);
         SmsProperties sms = new SmsProperties(

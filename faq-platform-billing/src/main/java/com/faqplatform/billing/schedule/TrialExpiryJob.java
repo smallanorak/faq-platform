@@ -12,7 +12,11 @@ import org.springframework.scheduling.annotation.Scheduled;
  *
  * <p>每天凌晨跑一次，单租户失败只跳过该租户，不影响整批。降档不删任何数据，
  * 只改套餐、QPS、FAQ 上限并清空到期时间。</p>
+ *
+ * @deprecated 试用档已下线，注册即 FREE 且无到期时间；仅在兼容历史数据时由
+ *     {@code faq.billing.trial-expiry-enabled=true} 显式开启，后续版本删除。
  */
+@Deprecated
 public class TrialExpiryJob {
 
     private static final Logger log = LoggerFactory.getLogger(TrialExpiryJob.class);

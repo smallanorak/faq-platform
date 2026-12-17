@@ -166,7 +166,7 @@ class ConsoleBillingControllerTest {
 
     private static BillingService.PlanView plan() {
         return new BillingService.PlanView(
-                "BASIC", "基础版", "TIME", 9900, "MONTH", 20000, 2000000, 150, 200, 30, 5000, false, 0);
+                "BASIC", "基础版", "TIME", 9900, "MONTH", 20000, 2000000, 150, 400, 30, 5000, true, 0, true, 200);
     }
 
     private static PaymentService.OrderView order(String no, String status) {

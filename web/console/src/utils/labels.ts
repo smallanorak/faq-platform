@@ -4,9 +4,7 @@
  */
 
 const PLAN: Record<string, string> = {
-  TRIAL: '试用版',
   FREE: '免费版',
-  PAYG: '按量付费',
   BASIC: '基础版',
   PRO: '专业版'
 }

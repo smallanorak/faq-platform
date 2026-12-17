@@ -35,15 +35,22 @@
         <el-table-column label="包含 token" width="105" align="right">
           <template #default="{ row }">{{ row.includedTokens > 0 ? row.includedTokens.toLocaleString() : '不限' }}</template>
         </el-table-column>
-        <el-table-column label="超额单价" width="150">
+        <el-table-column label="超额单价" width="170">
           <template #default="{ row }">
             <div v-if="row.overageCallsCent">{{ yuan(row.overageCallsCent) }}/千次</div>
-            <div v-if="row.overageTokensCent">{{ yuan(row.overageTokensCent) }}/千 token</div>
+            <div v-if="row.overageTokensCent">{{ yuan(row.overageTokensCent) }}/百万 token</div>
             <div v-if="!row.overageCallsCent && !row.overageTokensCent">—</div>
           </template>
         </el-table-column>
         <el-table-column label="QPS/FAQ" width="120">
           <template #default="{ row }">{{ row.maxQps }} / {{ row.maxFaq }}</template>
+        </el-table-column>
+        <el-table-column label="模型档位" width="150">
+          <template #default="{ row }">
+            <div v-if="row.allowStableModel">稳定档 ×{{ (row.stableTokenMultiplier || 200) / 100 }}</div>
+            <div v-else class="muted">仅保底档</div>
+            <div>{{ row.allowCustomModel ? '自有模型' : '不含自有模型' }}</div>
+          </template>
         </el-table-column>
         <el-table-column label="试用" width="70">
           <template #default="{ row }">{{ row.trialDays > 0 ? `${row.trialDays} 天` : '—' }}</template>
@@ -112,12 +119,12 @@
               controls-position="right"
             />
           </el-form-item>
-          <el-form-item label="超额 token 单价（元/千 token）">
+          <el-form-item label="超额 token 单价（元/百万 token）">
             <el-input-number
               v-model="yuanForm.overageTokens"
               :min="0"
               :precision="2"
-              :step="0.1"
+              :step="1"
               controls-position="right"
             />
           </el-form-item>
@@ -129,6 +136,18 @@
           </el-form-item>
           <el-form-item label="自有模型">
             <el-switch v-model="form.allowCustomModel" />
+          </el-form-item>
+          <el-form-item label="平台稳定档">
+            <el-switch v-model="form.allowStableModel" />
+          </el-form-item>
+          <el-form-item label="稳定档 token 倍率（200 = ×2）">
+            <el-input-number
+              v-model="form.stableTokenMultiplier"
+              :min="100"
+              :max="1000"
+              :step="10"
+              controls-position="right"
+            />
           </el-form-item>
           <el-form-item label="状态">
             <el-select v-model="form.status">
@@ -179,6 +198,8 @@ const blank = (): Plan => ({
   maxQps: 20,
   maxFaq: 5000,
   allowCustomModel: false,
+  allowStableModel: false,
+  stableTokenMultiplier: 200,
   trialDays: 0,
   status: 'ENABLED',
   sortNo: 0
@@ -274,3 +295,9 @@ async function toggle(row: Plan) {
 
 onMounted(load)
 </script>
+
+<style scoped>
+.muted {
+  color: var(--faq-text-tertiary);
+}
+</style>
