@@ -192,9 +192,13 @@ public class BillingAutoConfiguration {
         return new BillGenerationJob(billingService);
     }
 
+    /**
+     * 试用降档默认不装配：试用档已下线，注册即 FREE 且无到期时间。
+     * 需要兼容历史数据时可显式打开 {@code faq.billing.trial-expiry-enabled=true}。
+     */
     @Bean
     @ConditionalOnMissingBean
-    @ConditionalOnProperty(prefix = "faq.billing", name = "trial-expiry-enabled", matchIfMissing = true)
+    @ConditionalOnProperty(prefix = "faq.billing", name = "trial-expiry-enabled", havingValue = "true")
     public TrialExpiryJob trialExpiryJob(
             JdbcTemplate jdbcTemplate,
             BillingService billingService,

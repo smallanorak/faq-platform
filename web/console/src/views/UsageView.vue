@@ -33,6 +33,18 @@ interface Missed {
   count: number
 }
 
+/** 计费口径的 token 分桶：自有模型只统计不计费，稳定档按倍率折算后才进额度 */
+interface BillingUsage {
+  usedCalls: number
+  usedTokens: number
+  platformTokens: number
+  stableTokens: number
+  customTokens: number
+  modelTier: string
+}
+
+const billing = ref<BillingUsage | null>(null)
+
 const overview = ref<Overview | null>(null)
 const trend = ref<Point[]>([])
 const missed = ref<Missed[]>([])
@@ -53,9 +65,25 @@ async function load() {
   if (o.status === 'fulfilled') overview.value = o.value
   if (t.status === 'fulfilled') trend.value = t.value
   if (m.status === 'fulfilled') missed.value = m.value
+  await loadBilling()
   failed.value = [o, t, m].some((item) => item.status === 'rejected')
   loading.value = false
   render()
+}
+
+/** 计费桶单独取一次：统计模块只关心问答量，不承担计费口径 */
+async function loadBilling() {
+  try {
+    const data = await request<{ usage?: BillingUsage }>({ url: '/billing/overview', method: 'get' })
+    billing.value = data.usage ?? null
+  } catch {
+    billing.value = null
+  }
+}
+
+function wan(tokens?: number) {
+  if (!tokens) return '0'
+  return `${(tokens / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万`
 }
 
 function render() {
@@ -163,6 +191,21 @@ onBeforeUnmount(() => {
       <div ref="chartEl" v-loading="loading" class="chart-box"></div>
     </el-card>
 
+    <el-card v-if="billing" style="margin-bottom: 18px">
+      <template #header>
+        <div class="chart-head">
+          <b>本周期 token 用量（计费口径）</b>
+          <span class="bucket-tip">稳定档 token 按 {{ billing.modelTier === 'STABLE' ? '2 倍' : '套餐倍率' }} 计入额度；自有模型只统计不计费</span>
+        </div>
+      </template>
+      <div class="stat-grid">
+        <div class="stat-card"><div class="label">平台保底 token</div><div class="value">{{ wan(billing.platformTokens) }}</div></div>
+        <div class="stat-card"><div class="label">平台稳定 token</div><div class="value">{{ wan(billing.stableTokens) }}</div></div>
+        <div class="stat-card"><div class="label">自有模型 token（不计费）</div><div class="value">{{ wan(billing.customTokens) }}</div></div>
+        <div class="stat-card"><div class="label">计费口径合计</div><div class="value">{{ wan(billing.usedTokens) }}</div></div>
+      </div>
+    </el-card>
+
     <el-card>
       <template #header><b>未命中问题 Top 10</b></template>
       <el-table v-if="!isMobile" :data="missed" empty-text="窗口内没有兜底问题">
@@ -194,6 +237,18 @@ onBeforeUnmount(() => {
   gap: 12px;
   align-items: center;
   margin-bottom: 18px;
+}
+
+.chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bucket-tip {
+  color: var(--faq-text-tertiary);
+  font-size: 12px;
 }
 </style>
 

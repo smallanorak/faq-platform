@@ -28,6 +28,9 @@ public class BillingService {
 
     private static final Logger log = LoggerFactory.getLogger(BillingService.class);
 
+    /** token 计价单位：单价一律按「分 / 百万 token」配置，不足一个单位按一个单位向上取整。 */
+    private static final long TOKENS_PER_UNIT = 1_000_000L;
+
     private static final RowMapper<PlanView> PLAN_MAPPER = (rs, i) -> new PlanView(
             rs.getString("code"),
             rs.getString("name"),
@@ -41,7 +44,9 @@ public class BillingService {
             rs.getInt("max_qps"),
             rs.getInt("max_faq"),
             rs.getBoolean("allow_custom_model"),
-            rs.getInt("trial_days"));
+            rs.getInt("trial_days"),
+            rs.getBoolean("allow_stable_model"),
+            rs.getInt("stable_token_multiplier"));
 
     private static final RowMapper<SubscriptionView> SUB_MAPPER = (rs, i) -> new SubscriptionView(
             rs.getString("plan_code"),
@@ -132,19 +137,63 @@ public class BillingService {
             start = LocalDate.now().withDayOfMonth(1).atStartOfDay();
             end = start.plusMonths(1);
         }
-        long[] used = usageTotals(tenantId, start.toLocalDate(), end.toLocalDate());
+        UsageTotals used = usageTotals(tenantId, start.toLocalDate(), end.toLocalDate());
+        String tier = modelTier(tenantId);
         return new CycleUsage(
                 plan,
-                used[0],
-                used[1],
+                used.calls(),
+                billableTokens(used, plan),
+                used.platformTokens(),
+                used.stableTokens(),
+                used.customTokens(),
+                tier,
                 start.toInstant(java.time.ZoneOffset.UTC),
                 end.toInstant(java.time.ZoneOffset.UTC));
     }
 
     /**
-     * 读计费日汇总；旧库没有 meter 表时回落 qa_stat_daily，保证升级期与单测可运行。
+     * 计费口径 token：平台保底按 1 份算，稳定档按套餐倍率折算，自有模型不计费。
+     *
+     * <p>倍率只折算额度消耗，不改变单价——单价本身已经是「分 / 百万 token」的统一口径，
+     * 稳定档的溢价通过多消耗额度体现，避免出现两套单价再相乘的歧义。</p>
      */
-    private long[] usageTotals(long tenantId, LocalDate start, LocalDate end) {
+    private static long billableTokens(UsageTotals used, PlanView plan) {
+        int multiplier = plan == null ? 100 : Math.max(plan.stableTokenMultiplier(), 100);
+        return used.platformTokens() + ceilDiv(used.stableTokens() * multiplier, 100);
+    }
+
+    /** 租户当前模型档位：BASIC/STABLE/CUSTOM；旧库无该列时按 BASIC 处理。 */
+    public String modelTier(long tenantId) {
+        try {
+            List<String> rows =
+                    jdbc.query("SELECT model_tier FROM tenant WHERE id = ?", (rs, i) -> rs.getString(1), tenantId);
+            String tier = rows.isEmpty() ? null : rows.get(0);
+            return tier == null || tier.isBlank() ? "BASIC" : tier;
+        } catch (DataAccessException missingColumn) {
+            return "BASIC";
+        }
+    }
+
+    /**
+     * 读计费日汇总；计量表缺失来源列时退化为「全部计费 token」，旧库再回落 qa_stat_daily。
+     */
+    private UsageTotals usageTotals(long tenantId, LocalDate start, LocalDate end) {
+        try {
+            List<UsageTotals> rows = jdbc.query(
+                    "SELECT COALESCE(SUM(calls),0), COALESCE(SUM(platform_tokens),0), "
+                            + "COALESCE(SUM(stable_tokens),0), COALESCE(SUM(custom_tokens),0) "
+                            + "FROM billing_meter_daily WHERE tenant_id = ? AND stat_date >= ? AND stat_date < ?",
+                    (rs, i) -> new UsageTotals(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getLong(4)),
+                    tenantId,
+                    Date.valueOf(start),
+                    Date.valueOf(end));
+            return rows.isEmpty() ? UsageTotals.EMPTY : rows.get(0);
+        } catch (DataAccessException missingColumns) {
+            return legacyUsageTotals(tenantId, start, end);
+        }
+    }
+
+    private UsageTotals legacyUsageTotals(long tenantId, LocalDate start, LocalDate end) {
         try {
             List<long[]> rows = jdbc.query(
                     "SELECT COALESCE(SUM(calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
@@ -153,7 +202,7 @@ public class BillingService {
                     tenantId,
                     Date.valueOf(start),
                     Date.valueOf(end));
-            return rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
+            return rows.isEmpty() ? UsageTotals.EMPTY : UsageTotals.allBillable(rows.get(0)[0], rows.get(0)[1]);
         } catch (DataAccessException missingMeter) {
             List<long[]> rows = jdbc.query(
                     "SELECT COALESCE(SUM(billable_calls),0), COALESCE(SUM(prompt_tokens + completion_tokens),0) "
@@ -162,7 +211,7 @@ public class BillingService {
                     tenantId,
                     Date.valueOf(start),
                     Date.valueOf(end));
-            return rows.isEmpty() ? new long[] {0, 0} : rows.get(0);
+            return rows.isEmpty() ? UsageTotals.EMPTY : UsageTotals.allBillable(rows.get(0)[0], rows.get(0)[1]);
         }
     }
 
@@ -214,10 +263,10 @@ public class BillingService {
             long overCalls = Math.max(usage.usedCalls() - plan.includedCalls(), 0);
             long overTokens = Math.max(usage.usedTokens() - plan.includedTokens(), 0);
             return ceilDiv(overCalls, 1000) * plan.overageCallsCent()
-                    + ceilDiv(overTokens, 1000) * plan.overageTokensCent();
+                    + ceilDiv(overTokens, TOKENS_PER_UNIT) * plan.overageTokensCent();
         }
         return ceilDiv(usage.usedCalls(), 1000) * plan.overageCallsCent()
-                + ceilDiv(usage.usedTokens(), 1000) * plan.overageTokensCent();
+                + ceilDiv(usage.usedTokens(), TOKENS_PER_UNIT) * plan.overageTokensCent();
     }
 
     /**
@@ -1009,10 +1058,10 @@ public class BillingService {
             if (plan == null || "FREE".equals(plan.code())) {
                 continue;
             }
-            long[] used =
+            UsageTotals totals =
                     usageTotals(tenantId, period.atDay(1), period.plusMonths(1).atDay(1));
-            long calls = used[0];
-            long tokens = used[1];
+            long calls = totals.calls();
+            long tokens = billableTokens(totals, plan);
             List<BillItemView> items = new ArrayList<>();
             long amount = 0;
             if ("TIME".equals(plan.billingMode())) {
@@ -1025,13 +1074,13 @@ public class BillingService {
                     amount += cent;
                 }
                 if (overTokens > 0) {
-                    long cent = ceilDiv(overTokens, 1000) * plan.overageTokensCent();
+                    long cent = ceilDiv(overTokens, TOKENS_PER_UNIT) * plan.overageTokensCent();
                     items.add(new BillItemView("OVERAGE_TOKENS", overTokens, plan.overageTokensCent(), cent));
                     amount += cent;
                 }
             } else {
                 long callCent = ceilDiv(calls, 1000) * plan.overageCallsCent();
-                long tokenCent = ceilDiv(tokens, 1000) * plan.overageTokensCent();
+                long tokenCent = ceilDiv(tokens, TOKENS_PER_UNIT) * plan.overageTokensCent();
                 items.add(new BillItemView("CALLS", calls, plan.overageCallsCent(), callCent));
                 items.add(new BillItemView("TOKENS", tokens, plan.overageTokensCent(), tokenCent));
                 amount = callCent + tokenCent;
@@ -1080,10 +1129,24 @@ public class BillingService {
     }
 
     /**
-     * @param plan  当前套餐，可能为空（未开通）
-     * @param quotaExceeded 是否已达套餐包含额度（仅 TIME 有意义）
+     * @param plan           当前套餐，可能为空（未开通）
+     * @param usedCalls      本周期的调用次数
+     * @param usedTokens     计费口径 token：平台保底 1 份、稳定档按倍率折算，自有模型不计入
+     * @param platformTokens 平台保底档原始 token，仅用于展示
+     * @param stableTokens   平台稳定档原始 token，仅用于展示
+     * @param customTokens   自有模型原始 token，只统计不计费
+     * @param modelTier      租户当前模型档位
      */
-    public record CycleUsage(PlanView plan, long usedCalls, long usedTokens, Instant startAt, Instant endAt) {
+    public record CycleUsage(
+            PlanView plan,
+            long usedCalls,
+            long usedTokens,
+            long platformTokens,
+            long stableTokens,
+            long customTokens,
+            String modelTier,
+            Instant startAt,
+            Instant endAt) {
 
         public boolean callsExceeded() {
             return plan != null && plan.includedCalls() > 0 && usedCalls >= plan.includedCalls();
@@ -1091,6 +1154,17 @@ public class BillingService {
 
         public boolean tokensExceeded() {
             return plan != null && plan.includedTokens() > 0 && usedTokens >= plan.includedTokens();
+        }
+    }
+
+    /** 计量口径的原始分桶；{@code billableTokens} 由套餐倍率决定，不在这里算。 */
+    private record UsageTotals(long calls, long platformTokens, long stableTokens, long customTokens) {
+
+        private static final UsageTotals EMPTY = new UsageTotals(0, 0, 0, 0);
+
+        /** 旧口径只有一桶 token，按平台保底计。 */
+        private static UsageTotals allBillable(long calls, long tokens) {
+            return new UsageTotals(calls, tokens, 0, 0);
         }
     }
 
@@ -1107,7 +1181,9 @@ public class BillingService {
             int maxQps,
             int maxFaq,
             boolean allowCustomModel,
-            int trialDays) {}
+            int trialDays,
+            boolean allowStableModel,
+            int stableTokenMultiplier) {}
 
     public record AccountView(
             long tenantId,

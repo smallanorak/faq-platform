@@ -25,8 +25,11 @@ public class SessionService {
             + "(user_id, tenant_id, token_hash, ip, user_agent, expires_at, last_seen_at, revoked) "
             + "VALUES (?, ?, ?, ?, ?, ?, ?, 0)";
 
-    private static final String SQL_FIND = "SELECT id, user_id, tenant_id, expires_at, last_seen_at, token_hash "
-            + "FROM user_session WHERE token_hash = ? AND revoked = 0 AND expires_at > ?";
+    // 演示标记不落会话表，读取时 JOIN 账号：运营取消演示身份后，已登录的会话立刻不再只读。
+    private static final String SQL_FIND = "SELECT s.id, s.user_id, s.tenant_id, s.expires_at, s.last_seen_at, "
+            + "s.token_hash, COALESCE(u.demo, 0) AS demo FROM user_session s "
+            + "LEFT JOIN user_account u ON u.id = s.user_id "
+            + "WHERE s.token_hash = ? AND s.revoked = 0 AND s.expires_at > ?";
 
     private final JdbcTemplate jdbcTemplate;
     private final ConsoleProperties properties;
@@ -72,7 +75,8 @@ public class SessionService {
                         rs.getTimestamp("last_seen_at") == null
                                 ? null
                                 : rs.getTimestamp("last_seen_at").toInstant(),
-                        rs.getString("token_hash")),
+                        rs.getString("token_hash"),
+                        rs.getBoolean("demo")),
                 sha256(token),
                 Timestamp.from(clock.instant()));
         return rows.stream().findFirst();
@@ -127,7 +131,14 @@ public class SessionService {
      * @param expiresAt  过期时间
      * @param lastSeenAt 上次续期时间
      * @param tokenHash  令牌摘要
+     * @param demo       是否演示账号，演示账号只读
      */
     public record SessionRow(
-            long id, long userId, long tenantId, Instant expiresAt, Instant lastSeenAt, String tokenHash) {}
+            long id,
+            long userId,
+            long tenantId,
+            Instant expiresAt,
+            Instant lastSeenAt,
+            String tokenHash,
+            boolean demo) {}
 }

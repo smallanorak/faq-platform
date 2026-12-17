@@ -31,11 +31,14 @@ public class UserAccountService {
     private static final Logger log = LoggerFactory.getLogger(UserAccountService.class);
 
     private static final String SQL_FIND_BY_PHONE = "SELECT id, phone_masked, password_hash, nickname, status, "
-            + "failed_count, locked_until FROM user_account WHERE phone_hash = ? AND deleted = 0";
+            + "failed_count, locked_until, demo FROM user_account WHERE phone_hash = ? AND deleted = 0";
 
     private static final String SQL_INSERT_USER = "INSERT INTO user_account "
-            + "(id, phone_hash, phone_enc, phone_masked, password_hash, nickname, status, register_src) "
-            + "VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)";
+            + "(id, phone_hash, phone_enc, phone_masked, password_hash, nickname, status, register_src, register_ip) "
+            + "VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?)";
+
+    private static final String SQL_FIND_BY_LOGIN_NAME = "SELECT id, phone_masked, password_hash, nickname, status, "
+            + "failed_count, locked_until, demo FROM user_account WHERE login_name = ? AND deleted = 0";
 
     private static final String SQL_INSERT_USER_TENANT =
             "INSERT INTO user_tenant (user_id, tenant_id, role) VALUES (?, ?, 'OWNER')";
@@ -106,7 +109,9 @@ public class UserAccountService {
         if (findByPhoneHash(phoneHash).isPresent()) {
             throw new BizException(ErrorCode.USR_PHONE_REGISTERED);
         }
+        // 真实接入口令：没有可用的短信通道就不放行，避免"看起来注册成功、号码其实没验过"
         smsCodeService.verify(phoneHash, "REGISTER", command.smsCode());
+        assertRegisterQuota(ip);
 
         String passwordHash = command.password() == null || command.password().isBlank()
                 ? null
@@ -115,6 +120,7 @@ public class UserAccountService {
                 ? "我的知识库"
                 : command.tenantName().trim();
         long userId = SnowflakeIds.next();
+        String planCode = properties.freePlan();
 
         Runnable work = () -> {
             try {
@@ -126,20 +132,15 @@ public class UserAccountService {
                         phoneCodec.mask(phone),
                         passwordHash,
                         null,
-                        passwordHash == null ? "SMS" : "PASSWORD");
+                        passwordHash == null ? "SMS" : "PASSWORD",
+                        truncate(ip, 64));
             } catch (DuplicateKeyException ex) {
                 throw new BizException(ErrorCode.USR_PHONE_REGISTERED);
             }
-            PlanLimits limits = planLimits(properties.trialPlan());
+            PlanLimits limits = planLimits(planCode);
+            // 注册即免费版，不设到期时间：没有试用期，也就没有"到期降档"这回事
             long tenantId = tenantAdminService.createSelfService(
-                    "u" + userId,
-                    tenantName,
-                    "FAQ",
-                    properties.trialPlan(),
-                    userId,
-                    clock.instant().plus(java.time.Duration.ofDays(properties.trialDays())),
-                    limits.maxFaq(),
-                    limits.maxQps());
+                    "u" + userId, tenantName, "FAQ", planCode, userId, null, limits.maxFaq(), limits.maxQps());
             jdbcTemplate.update(SQL_INSERT_USER_TENANT, userId, tenantId);
         };
         if (transactionTemplate != null) {
@@ -150,12 +151,46 @@ public class UserAccountService {
 
         Long tenantId = firstTenant(userId);
         String token = sessionService.create(userId, tenantId, ip, userAgent);
-        log.info("[user={}][tenant={}] 自助注册开通完成", userId, tenantId);
+        log.info("[user={}][tenant={}][plan={}] 自助注册开通完成", userId, tenantId, planCode);
         return new AuthResult(userId, tenantId, "u" + userId, tenantName, phoneCodec.mask(phone), token);
     }
 
+    /**
+     * 同 IP 每日注册上限。列不存在或查询失败时放行——这是防刷手段，不能变成注册入口的单点故障。
+     */
+    private void assertRegisterQuota(String ip) {
+        int limit = properties.registerPerIpPerDay();
+        if (limit <= 0 || ip == null || ip.isBlank()) {
+            return;
+        }
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(1) FROM user_account WHERE register_ip = ? AND created_at >= ?",
+                    Integer.class,
+                    ip,
+                    Timestamp.valueOf(java.time.LocalDate.now().atStartOfDay()));
+            if (count != null && count >= limit) {
+                throw new BizException(ErrorCode.USR_REGISTER_LIMITED);
+            }
+        } catch (org.springframework.dao.DataAccessException missingColumn) {
+            log.debug("注册限流列缺失，跳过同 IP 计数：{}", missingColumn.getMessage());
+        }
+    }
+
+    /**
+     * 登录：手机号 + 口令/验证码，或登录名 + 口令（演示账号）。
+     *
+     * <p>演示账号走登录名，不参与手机号唯一索引，也不可能收到验证码，因此只校验口令。</p>
+     */
     public AuthResult login(LoginCommand command, String ip, String userAgent) {
-        String phone = PhoneCodec.normalize(command.phone());
+        String identifier = command.phone() == null ? "" : command.phone().trim();
+        if (identifier.isEmpty()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "手机号格式不正确");
+        }
+        if (!looksLikePhone(identifier)) {
+            return loginByName(identifier, command, ip, userAgent);
+        }
+        String phone = PhoneCodec.normalize(identifier);
         assertPhone(phone);
         String phoneHash = phoneCodec.hash(phone);
         AccountRow account = findByPhoneHash(phoneHash).orElse(null);
@@ -210,10 +245,41 @@ public class UserAccountService {
         return new AuthResult(account.id(), tenantId, "u" + account.id(), tenantName, account.maskedPhone(), token);
     }
 
+    /** 登录名登录：当前只有演示账号使用，只允许口令，不允许短信。 */
+    private AuthResult loginByName(String loginName, LoginCommand command, String ip, String userAgent) {
+        AccountRow account =
+                jdbcTemplate.query(SQL_FIND_BY_LOGIN_NAME, (rs, rowNum) -> mapAccount(rs), loginName).stream()
+                        .findFirst()
+                        .orElse(null);
+        if (account == null) {
+            writeLoginLog(null, loginName, ip, userAgent, "BAD_CREDENTIALS");
+            throw new BizException(ErrorCode.USR_BAD_CREDENTIALS);
+        }
+        if ("DISABLED".equals(account.status())) {
+            throw new BizException(ErrorCode.USR_DISABLED);
+        }
+        if (!passwordHasher.matches(command.password(), account.passwordHash())) {
+            writeLoginLog(account.id(), account.maskedPhone(), ip, userAgent, "BAD_CREDENTIALS");
+            throw new BizException(ErrorCode.USR_BAD_CREDENTIALS);
+        }
+        Long tenantId = firstTenant(account.id());
+        String token = sessionService.create(account.id(), tenantId, ip, userAgent);
+        writeLoginLog(account.id(), account.maskedPhone(), ip, userAgent, "SUCCESS");
+        String tenantName = tenantAdminService
+                .findByOwner(account.id())
+                .map(TenantAdminService.SelfServiceTenant::name)
+                .orElse("演示账套");
+        return new AuthResult(account.id(), tenantId, "demo", tenantName, account.maskedPhone(), token);
+    }
+
+    private static boolean looksLikePhone(String value) {
+        return value.matches("1[3-9]\\d{9}");
+    }
+
     public MeResult me(long userId) {
         AccountRow account = jdbcTemplate
                 .query(
-                        "SELECT id, phone_masked, password_hash, nickname, status, failed_count, locked_until "
+                        "SELECT id, phone_masked, password_hash, nickname, status, failed_count, locked_until, demo "
                                 + "FROM user_account WHERE id = ? AND deleted = 0",
                         (rs, rowNum) -> mapAccount(rs),
                         userId)
@@ -234,11 +300,15 @@ public class UserAccountService {
                 tenant.mode(),
                 tenant.planCode(),
                 tenant.trialEndsAt(),
-                tenant.onboarded());
+                tenant.onboarded(),
+                account.demo());
     }
 
     /** 改密：校验旧口令后重算，并踢掉所有端；调用方需要重新登录。 */
     public void changePassword(long userId, String oldPassword, String newPassword) {
+        if (isDemo(userId)) {
+            throw new BizException(ErrorCode.USR_DEMO_READONLY, "演示账号不支持修改口令");
+        }
         if (newPassword == null || newPassword.length() < 8) {
             throw new BizException(ErrorCode.PARAM_INVALID, "新口令至少 8 位");
         }
@@ -288,6 +358,19 @@ public class UserAccountService {
         sessionService.revoke(token);
     }
 
+    /** 账号是否为演示账号：只读，不允许改密、改租户、升级。 */
+    public boolean isDemo(long userId) {
+        try {
+            Boolean demo = jdbcTemplate.query(
+                    "SELECT demo FROM user_account WHERE id = ? AND deleted = 0",
+                    rs -> rs.next() ? rs.getBoolean(1) : Boolean.FALSE,
+                    userId);
+            return Boolean.TRUE.equals(demo);
+        } catch (org.springframework.dao.DataAccessException missingColumn) {
+            return false;
+        }
+    }
+
     /**
      * 试用套餐的配额。套餐表缺失或编码不存在时回落到保守默认值，
      * 保证"只跑了 V19 的精简库"也能注册成功，而不是抛 500。
@@ -329,7 +412,8 @@ public class UserAccountService {
                 rs.getString("nickname"),
                 rs.getString("status"),
                 rs.getInt("failed_count"),
-                lockedUntil == null ? null : lockedUntil.toInstant());
+                lockedUntil == null ? null : lockedUntil.toInstant(),
+                rs.getBoolean("demo"));
     }
 
     private void writeLoginLog(Long userId, String maskedPhone, String ip, String userAgent, String result) {
@@ -394,8 +478,9 @@ public class UserAccountService {
      * @param tenantName  租户名称
      * @param mode        接入模式
      * @param planCode    套餐编码
-     * @param trialEndsAt 试用到期时间；非试用/无到期时间为空
+     * @param trialEndsAt 试用到期时间；已下线试用档，恒为空，字段保留给历史前端
      * @param onboarded   引导是否完成
+     * @param demo        是否演示账号（只读）
      */
     public record MeResult(
             long userId,
@@ -407,7 +492,8 @@ public class UserAccountService {
             String mode,
             String planCode,
             Instant trialEndsAt,
-            boolean onboarded) {}
+            boolean onboarded,
+            boolean demo) {}
 
     private record AccountRow(
             long id,
@@ -416,7 +502,8 @@ public class UserAccountService {
             String nickname,
             String status,
             int failedCount,
-            Instant lockedUntil) {}
+            Instant lockedUntil,
+            boolean demo) {}
 
     private record PlanLimits(int maxFaq, int maxQps) {}
 }

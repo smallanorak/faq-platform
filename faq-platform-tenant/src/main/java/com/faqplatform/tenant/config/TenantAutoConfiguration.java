@@ -108,7 +108,17 @@ public class TenantAutoConfiguration {
             @Value("${faq.plugin.llm.openai.base-url:https://api.openai.com/v1}") String platformLlmBaseUrl,
             @Value("${faq.plugin.llm.openai.api-key:}") String platformLlmApiKey,
             @Value("${faq.plugin.llm.openai.model:gpt-4o-mini}") String platformLlmModel,
-            @Value("${faq.pipeline.steps.generate:false}") boolean platformGenerateStep) {
+            @Value("${faq.pipeline.steps.generate:false}") boolean platformGenerateStep,
+            @Value("${faq.platform-model.stable.base-url:}") String stableBaseUrl,
+            @Value("${faq.platform-model.stable.api-key:}") String stableApiKey,
+            @Value("${faq.platform-model.stable.model:}") String stableModel,
+            @Value("${faq.platform-model.stable.enabled:false}") boolean stableEnabled) {
+        // 稳定档没单独配置时沿用保底档的地址与密钥，只换模型名；完全没配则不开放该档
+        String stableResolvedBaseUrl =
+                stableBaseUrl == null || stableBaseUrl.isBlank() ? platformLlmBaseUrl : stableBaseUrl;
+        String stableResolvedApiKey = stableApiKey == null || stableApiKey.isBlank() ? platformLlmApiKey : stableApiKey;
+        String stableResolvedModel = stableModel == null || stableModel.isBlank() ? platformLlmModel : stableModel;
+        boolean stableResolvedEnabled = stableEnabled || platformLlmEnabled;
         return new TenantModelConfigService(
                 new JdbcTemplate(dataSource),
                 cipher.getIfAvailable(),
@@ -120,6 +130,12 @@ public class TenantAutoConfiguration {
                         platformLlmModel,
                         platformLlmApiKey,
                         platformLlmEnabled,
+                        platformGenerateStep),
+                new TenantModelConfigService.PlatformModel(
+                        stableResolvedBaseUrl,
+                        stableResolvedModel,
+                        stableResolvedApiKey,
+                        stableResolvedEnabled,
                         platformGenerateStep));
     }
 

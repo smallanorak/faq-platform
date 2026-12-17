@@ -1,5 +1,5 @@
 import { request } from './http'
-import type { AdminToken, AppCredential, AuditRow, IssuedToken, Plan, Tenant, UsageReport } from './types'
+import type { AdminToken, AppCredential, AuditRow, IssuedToken, Plan, SmsChannel, Tenant, UsageReport } from './types'
 
 export const platformApi = {
   tenants: () => request<Tenant[]>({ url: '/api/v1/platform/tenant' }),
@@ -46,6 +46,15 @@ export const platformApi = {
     }),
 
   usage: (days: number) => request<UsageReport>({ url: '/api/v1/platform/usage', params: { days } }),
+
+  smsChannels: () => request<SmsChannel[]>({ url: '/api/v1/platform/sms/channels' }),
+  createSmsChannel: (body: Record<string, unknown>) =>
+    request<SmsChannel>({ url: '/api/v1/platform/sms/channels', method: 'POST', body }),
+  updateSmsChannel: (id: number, body: Record<string, unknown>) =>
+    request<SmsChannel>({ url: `/api/v1/platform/sms/channels/${id}`, method: 'PUT', body }),
+  deleteSmsChannel: (id: number) =>
+    request<void>({ url: `/api/v1/platform/sms/channels/${id}`, method: 'DELETE' }),
+
   audit: (params: Record<string, unknown>) =>
     request<{ total: number; records: AuditRow[] }>({ url: '/api/v1/platform/audit', params })
 }

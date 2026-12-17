@@ -187,6 +187,23 @@ async function submitLogin() {
   }
 }
 
+const DEMO = { phone: 'demo', password: 'Demo@2026' }
+
+/** 演示账号是只读的，用来先看功能；真实使用必须短信验证码注册 */
+async function enterDemo() {
+  loading.value = true
+  try {
+    login.phone = DEMO.phone
+    login.password = DEMO.password
+    loginMode.value = 'password'
+    await store.login({ phone: DEMO.phone, password: DEMO.password })
+    ElMessage.success('已进入演示账套（只读）')
+    await router.push('/dashboard')
+  } finally {
+    loading.value = false
+  }
+}
+
 async function submitRegister() {
   loading.value = true
   try {
@@ -198,7 +215,7 @@ async function submitRegister() {
       ...(password ? { password } : {}),
       ...(tenantName ? { tenantName } : {})
     })
-    ElMessage.success('注册成功，已开通 14 天试用')
+    ElMessage.success('注册成功，已开通免费档')
     await router.push('/onboarding')
   } finally {
     loading.value = false
@@ -220,7 +237,7 @@ async function submitRegister() {
         <ul class="hero-points">
           <li>文档导入自动切分，命中即答</li>
           <li>敏感词、话术统一管控，风险可控</li>
-          <li>按量计费，注册即开通 14 天试用</li>
+          <li>注册即用免费档：每月 1,000 次 / 50 万 token</li>
         </ul>
       </div>
       <div class="hero-foot">
@@ -236,7 +253,7 @@ async function submitRegister() {
           <div class="logo"><img src="/logo.svg" alt="FAQ Platform" /></div>
           <div>
             <h1>FAQ Platform</h1>
-            <p>注册即开通 · 14 天免费试用</p>
+            <p>注册即用免费档 · 短信验证码开通真实账套</p>
           </div>
         </div>
 
@@ -266,9 +283,24 @@ async function submitRegister() {
                 <el-link type="primary" :underline="false" @click="openReset">忘记口令？用短信重置</el-link>
               </div>
             </el-form>
+
+            <div class="demo-card">
+              <div class="demo-text">
+                <b>先看演示账套</b>
+                <span>demo / Demo@2026 · 只读，可浏览 FAQ、用量与账单，不能改数据</span>
+              </div>
+              <el-button :loading="loading" @click="enterDemo">一键进入</el-button>
+            </div>
           </el-tab-pane>
 
           <el-tab-pane label="注册" name="register">
+            <el-alert
+              type="info"
+              :closable="false"
+              show-icon
+              style="margin-bottom: 12px"
+              title="真实账套必须短信验证码注册；短信通道未配置时会提示不可用，可先用演示账号浏览。"
+            />
             <el-form label-position="top" @submit.prevent="submitRegister">
               <el-form-item label="手机号">
                 <el-input v-model="register.phone" maxlength="11" placeholder="11 位手机号" />
@@ -512,6 +544,36 @@ h1 {
 .login-hint {
   margin-top: var(--faq-space-2);
   text-align: right;
+}
+
+/* 演示入口做成带边框的小卡，和表单按钮区分开，避免误当成登录主路径 */
+.demo-card {
+  margin-top: var(--faq-space-5);
+  padding: var(--faq-space-3);
+  border: 1px dashed var(--faq-border-strong, var(--faq-border));
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-bg-fill);
+  display: flex;
+  align-items: center;
+  gap: var(--faq-space-3);
+}
+
+.demo-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.demo-text b {
+  font-size: var(--faq-font-sm);
+  color: var(--faq-text);
+}
+
+.demo-text span {
+  font-size: var(--faq-font-xs);
+  color: var(--faq-text-tertiary);
+  line-height: 1.5;
 }
 
 .code-tip {

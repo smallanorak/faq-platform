@@ -19,6 +19,8 @@ interface Plan {
   maxFaq: number
   allowCustomModel: boolean
   trialDays: number
+  allowStableModel: boolean
+  stableTokenMultiplier: number
 }
 interface Subscription {
   planCode: string
@@ -33,6 +35,10 @@ interface CycleUsage {
   plan: Plan
   usedCalls: number
   usedTokens: number
+  platformTokens: number
+  stableTokens: number
+  customTokens: number
+  modelTier: string
   startAt: string
   endAt: string
 }
@@ -127,7 +133,18 @@ function yuan(cent: number) {
   return '¥' + (cent / 100).toFixed(2)
 }
 
-/** 千次/千 token 单价也按元展示，避免“分”这种内部记账单位出现在门户 */
+/** 超大额度按「万」展示，避免 500000 这种数字占满一行 */
+function wan(tokens: number) {
+  if (!tokens) return '0'
+  return `${(tokens / 10000).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 万`
+}
+
+/** token 单价按「元 / 百万 token」展示：库里存的是分，乘 100 万后才好和售价对齐 */
+function perMillion(cent: number) {
+  return '¥' + (cent / 100).toFixed(2)
+}
+
+/** 调用次数单价按「元 / 千次」展示 */
 function perThousand(cent: number) {
   return '¥' + (cent / 100).toFixed(2)
 }
@@ -338,13 +355,12 @@ onMounted(async () => {
           <div class="label">当前套餐</div>
           <div class="value">{{ overview?.usage?.plan?.name || '未开通' }}</div>
           <div v-if="overview?.subscription?.endAt" class="sub">到期 {{ overview.subscription.endAt.slice(0, 10) }}</div>
-          <div v-else-if="overview?.usage?.plan?.code === 'TRIAL'" class="sub">到期后自动降为免费版</div>
-          <div v-else-if="overview?.usage?.plan?.code === 'FREE'" class="sub">免费额度按月重置</div>
+          <div v-else-if="overview?.usage?.plan?.code === 'FREE'" class="sub">免费档 · 额度按月重置，不可续订</div>
         </div>
         <div>
           <div class="label">本周期已用</div>
           <div class="value">{{ overview?.usage?.usedCalls ?? 0 }} 次</div>
-          <div class="sub">{{ ((overview?.usage?.usedTokens ?? 0) / 1000).toFixed(1) }}k token</div>
+          <div class="sub">{{ wan(overview?.usage?.usedTokens ?? 0) }} token（计费口径）</div>
         </div>
         <div>
           <div class="label">账户余额</div>
@@ -377,6 +393,13 @@ onMounted(async () => {
 
     <el-tabs v-model="tab">
       <el-tab-pane label="套餐" name="plans">
+        <el-alert
+          type="info"
+          :closable="false"
+          show-icon
+          style="margin-bottom: 14px"
+          title="模型通道三选一：平台保底（额度内不额外收费）/ 平台稳定（token 按 2 倍计入额度，稳定性优先）/ 自有模型（Key 自备，token 只统计不计费）。"
+        />
         <div class="plan-grid">
           <el-card v-for="plan in plans" :key="plan.code" class="plan" :class="{ active: overview?.usage?.plan?.code === plan.code }">
             <div class="plan-name">{{ plan.name }}</div>
@@ -386,18 +409,19 @@ onMounted(async () => {
             </div>
             <ul class="plan-list">
               <li v-if="plan.includedCalls">含 {{ plan.includedCalls.toLocaleString() }} 次请求</li>
-              <li v-if="plan.includedTokens">含 {{ (plan.includedTokens / 1000).toLocaleString() }}k token</li>
+              <li v-if="plan.includedTokens">含 {{ wan(plan.includedTokens) }} token</li>
               <li v-if="plan.overageCallsCent">
                 {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ perThousand(plan.overageCallsCent) }}/千次
               </li>
               <li v-if="plan.overageTokensCent">
-                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ perThousand(plan.overageTokensCent) }}/千 token
+                {{ plan.billingMode === 'TRAFFIC' ? '单价' : '超出' }} {{ perMillion(plan.overageTokensCent) }}/百万 token
               </li>
               <li>QPS {{ plan.maxQps }} · FAQ 上限 {{ plan.maxFaq }}</li>
-              <li>{{ plan.allowCustomModel ? '支持自有模型' : '仅平台模型' }}</li>
+              <li>{{ plan.allowStableModel ? '平台稳定档可用（token ×2）' : '平台保底档' }}</li>
+              <li>{{ plan.allowCustomModel ? '支持自有模型（token 不计费）' : '不支持自有模型' }}</li>
             </ul>
             <el-button v-if="plan.billingMode !== 'TRAFFIC' && plan.priceCent === 0" disabled style="width: 100%">
-              {{ plan.code === 'FREE' ? '免费档 · 试用到期自动降档' : '试用档 · 到期自动降档' }}
+              免费档 · 注册即用，超额需升级
             </el-button>
             <el-button v-else :type="plan.billingMode === 'TRAFFIC' ? 'default' : 'primary'" style="width: 100%" @click="openSubscribe(plan)">
               {{ plan.billingMode === 'TRAFFIC' ? '按量使用' : '订阅' }}

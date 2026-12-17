@@ -22,18 +22,24 @@ public final class ErrorCodeStatus {
             case TENANT_DISABLED,
                     ACCESS_DENIED,
                     USR_DISABLED,
+                    USR_DEMO_READONLY,
                     BIL_PLAN_UNSUPPORTED,
+                    BIL_MODEL_TIER_NOT_ALLOWED,
                     AUTH_IP_DENIED,
                     TENANT_MODE_DENIED -> HttpStatus.FORBIDDEN;
-            case TENANT_QUOTA_EXCEEDED, RATE_LIMITED, USR_LOCKED, USR_SMS_TOO_FREQUENT, BIL_QUOTA_EXCEEDED -> HttpStatus
-                    .TOO_MANY_REQUESTS;
+            case TENANT_QUOTA_EXCEEDED,
+                    RATE_LIMITED,
+                    USR_LOCKED,
+                    USR_SMS_TOO_FREQUENT,
+                    USR_REGISTER_LIMITED,
+                    BIL_QUOTA_EXCEEDED -> HttpStatus.TOO_MANY_REQUESTS;
             case AUTH_SIGN_INVALID,
                     AUTH_TIMESTAMP_EXPIRED,
                     AUTH_NONCE_REPLAY,
                     USR_BAD_CREDENTIALS,
                     USR_LOGIN_REQUIRED -> HttpStatus.UNAUTHORIZED;
             case BIL_BALANCE_INSUFFICIENT -> HttpStatus.PAYMENT_REQUIRED;
-            case BIL_METER_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case BIL_METER_UNAVAILABLE, USR_SMS_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case FAQ_CONFLICT,
                     FAQ_STATUS_INVALID,
                     IDEMPOTENT_IN_PROGRESS,

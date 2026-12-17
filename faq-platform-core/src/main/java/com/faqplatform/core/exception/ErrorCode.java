@@ -37,6 +37,9 @@ public enum ErrorCode {
     USR_SMS_TOO_FREQUENT("USR1005", "验证码发送过于频繁，请稍后再试"),
     USR_DISABLED("USR1006", "账号已被禁用"),
     USR_LOGIN_REQUIRED("USR1007", "请先登录"),
+    USR_SMS_UNAVAILABLE("USR1008", "短信通道暂不可用，请稍后重试或联系客服"),
+    USR_REGISTER_LIMITED("USR1009", "当前网络注册账号过多，请明日再试"),
+    USR_DEMO_READONLY("USR1010", "演示账号为只读，注册后可使用完整功能"),
 
     BIL_QUOTA_EXCEEDED("BIL2001", "套餐额度已用尽"),
     BIL_PLAN_UNSUPPORTED("BIL2002", "当前套餐不支持该能力"),
@@ -45,6 +48,7 @@ public enum ErrorCode {
     BIL_REFUND_CONFLICT("BIL_REFUND_CONFLICT", "可退金额或订单状态已变化，请刷新后重试"),
     BIL_REFUND_IDEMPOTENCY_CONFLICT("BIL_REFUND_IDEMPOTENCY_CONFLICT", "Idempotency-Key 已用于其他退款请求"),
     BIL_REFUND_CHANNEL_FAILED("BIL_REFUND_CHANNEL_FAILED", "渠道退款失败"),
+    BIL_MODEL_TIER_NOT_ALLOWED("BIL2005", "当前套餐不支持该模型档位，请升级后使用"),
 
     PLUGIN_UNAVAILABLE("PLUGIN503", "插件不可用"),
     IMPORT_FAILED("IMPORT400", "导入失败"),

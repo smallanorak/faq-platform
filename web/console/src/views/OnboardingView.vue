@@ -52,7 +52,7 @@ onMounted(load)
 <template>
   <div>
     <h2 class="page-title">开通引导</h2>
-    <p class="page-sub">试用期 {{ progress?.trialDays || 14 }} 天，完成下面几步就可以接第一个问答请求。</p>
+    <p class="page-sub">当前是免费档（每月 1,000 次 / 50 万 token），完成下面几步就可以接第一个问答请求。</p>
 
     <el-card style="margin-bottom: 18px">
       <el-steps :active="steps.filter((s) => s.done).length" align-center>

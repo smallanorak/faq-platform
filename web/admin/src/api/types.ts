@@ -91,9 +91,31 @@ export interface Plan {
   maxQps: number
   maxFaq: number
   allowCustomModel: boolean
+  allowStableModel: boolean
+  stableTokenMultiplier: number
   trialDays: number
   status: 'ENABLED' | 'DISABLED'
   sortNo: number
+}
+
+/** 短信通道：密钥只写不读，列表只回 secretConfigured */
+export interface SmsChannel {
+  id: number
+  name: string
+  provider: 'GENERIC_HTTP' | 'ALIYUN' | 'TENCENT'
+  endpoint: string | null
+  appKey: string | null
+  secretConfigured: boolean
+  signName: string | null
+  templateCode: string | null
+  templateBody: string | null
+  priority: number
+  enabled: boolean
+  dailyQuota: number
+  usedToday: number
+  failCount: number
+  lastError: string | null
+  remark: string | null
 }
 
 export interface AppCredential {

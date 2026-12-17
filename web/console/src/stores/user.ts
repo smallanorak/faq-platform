@@ -12,12 +12,14 @@ export interface Me {
   planCode: string
   trialEndsAt: string | null
   onboarded: boolean
+  demo?: boolean
 }
 
 export const useUserStore = defineStore('user', {
   state: () => ({ me: null as Me | null, loaded: false }),
   getters: {
     isLoggedIn: (state) => state.me !== null,
+    isDemo: (state) => state.me?.demo === true,
     tenantName: (state) => state.me?.tenantName || '未登录'
   },
   actions: {

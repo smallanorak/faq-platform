@@ -98,6 +98,11 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
             if (tenantGuard != null) {
                 tenantGuard.requireActive(row.tenantId());
             }
+            if (row.demo() && !isReadOnly(request.getMethod()) && !isLogout(request)) {
+                // 演示账号在过滤器这一层统一拦，避免每个写接口各写一遍权限判断而漏掉一个
+                writeError(response, ErrorCode.USR_DEMO_READONLY, "演示账号为只读，注册后可使用完整功能");
+                return;
+            }
             if (!checkCsrf(request, response)) {
                 writeError(response, ErrorCode.ACCESS_DENIED, "CSRF 校验失败，请刷新页面重试");
                 return;
@@ -118,12 +123,22 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
     }
 
     /**
+     * @return true 表示只读方法。演示账号除查询外一律拒绝，包括退出登录之外的写操作。
+     */
+    private static boolean isReadOnly(String method) {
+        return "GET".equalsIgnoreCase(method) || "HEAD".equalsIgnoreCase(method) || "OPTIONS".equalsIgnoreCase(method);
+    }
+
+    /** 退出登录本身是写方法，但演示账号必须能退。 */
+    private static boolean isLogout(HttpServletRequest request) {
+        return request.getRequestURI().endsWith("/auth/logout");
+    }
+
+    /**
      * @return true 表示通过。只对写方法校验；Cookie 或 Header 缺失一律拒绝，避免浏览器端 CSRF 双提交失效时静默放行。
      */
     private boolean checkCsrf(HttpServletRequest request, HttpServletResponse response) {
-        if ("GET".equalsIgnoreCase(request.getMethod())
-                || "HEAD".equalsIgnoreCase(request.getMethod())
-                || "OPTIONS".equalsIgnoreCase(request.getMethod())) {
+        if (isReadOnly(request.getMethod())) {
             return true;
         }
         String cookieToken = readCookie(request, properties.csrfCookieName());

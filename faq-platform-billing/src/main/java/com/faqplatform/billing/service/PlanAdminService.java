@@ -34,7 +34,9 @@ public class PlanAdminService {
             rs.getInt("sort_no"),
             rs.getTimestamp("created_at") == null
                     ? null
-                    : rs.getTimestamp("created_at").toInstant());
+                    : rs.getTimestamp("created_at").toInstant(),
+            rs.getBoolean("allow_stable_model"),
+            rs.getInt("stable_token_multiplier"));
 
     private final JdbcTemplate jdbc;
 
@@ -56,7 +58,8 @@ public class PlanAdminService {
         jdbc.update(
                 "INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
                         + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, "
-                        + "status, sort_no) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "status, sort_no, allow_stable_model, stable_token_multiplier) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 v.code(),
                 v.name(),
                 v.billingMode(),
@@ -71,7 +74,9 @@ public class PlanAdminService {
                 v.allowCustomModel(),
                 v.trialDays(),
                 v.status(),
-                v.sortNo());
+                v.sortNo(),
+                v.allowStableModel(),
+                v.stableTokenMultiplier());
         return find(v.code());
     }
 
@@ -93,12 +98,15 @@ public class PlanAdminService {
                 request.allowCustomModel(),
                 request.trialDays(),
                 request.status(),
-                request.sortNo());
+                request.sortNo(),
+                request.allowStableModel(),
+                request.stableTokenMultiplier());
         Validated v = validate(normalized);
         jdbc.update(
                 "UPDATE plan SET name = ?, billing_mode = ?, price_cent = ?, period = ?, included_calls = ?, "
                         + "included_tokens = ?, overage_calls_cent = ?, overage_tokens_cent = ?, max_qps = ?, max_faq = ?, "
-                        + "allow_custom_model = ?, trial_days = ?, status = ?, sort_no = ? WHERE code = ? AND deleted = 0",
+                        + "allow_custom_model = ?, trial_days = ?, status = ?, sort_no = ?, allow_stable_model = ?, "
+                        + "stable_token_multiplier = ? WHERE code = ? AND deleted = 0",
                 v.name(),
                 v.billingMode(),
                 v.priceCent(),
@@ -113,6 +121,8 @@ public class PlanAdminService {
                 v.trialDays(),
                 v.status(),
                 v.sortNo(),
+                v.allowStableModel(),
+                v.stableTokenMultiplier(),
                 v.code());
         // 存量租户的 QPS/FAQ 上限跟套餐走，最多 60 秒缓存后生效
         jdbc.update(
@@ -172,6 +182,10 @@ public class PlanAdminService {
         int maxFaq = positive(r.maxFaq(), "FAQ 上限");
         int trialDays = (int) Math.min(nonNegative(r.trialDays(), "试用天数"), 365);
         int sortNo = r.sortNo();
+        int multiplier = (int) Math.min(nonNegative(r.stableTokenMultiplier(), "稳定档倍率"), 1000);
+        if (multiplier < 100) {
+            multiplier = 100;
+        }
         return new Validated(
                 code,
                 name,
@@ -187,7 +201,9 @@ public class PlanAdminService {
                 r.allowCustomModel(),
                 trialDays,
                 status,
-                sortNo);
+                sortNo,
+                r.allowStableModel(),
+                multiplier);
     }
 
     private static long nonNegative(long value, String label) {
@@ -212,13 +228,15 @@ public class PlanAdminService {
      * @param includedCalls    周期内包含调用数，0 表示不限
      * @param includedTokens   周期内包含 token 数，0 表示不限
      * @param overageCallsCent 每 1000 次超额单价（分）
-     * @param overageTokensCent 每 1000 token 超额单价（分）
+     * @param overageTokensCent 每 100 万 token 超额单价（分）
      * @param maxQps           QPS 上限
      * @param maxFaq           FAQ 条数上限
      * @param allowCustomModel 是否允许自有模型
      * @param trialDays        试用天数，0 表示不试用
      * @param status           ENABLED/DISABLED
      * @param sortNo           展示排序
+     * @param allowStableModel 是否开放平台稳定档模型
+     * @param stableTokenMultiplier 稳定档 token 计价倍率（百分数，200 = 2 倍）
      */
     public record PlanRequest(
             String code,
@@ -235,7 +253,9 @@ public class PlanAdminService {
             boolean allowCustomModel,
             int trialDays,
             String status,
-            int sortNo) {}
+            int sortNo,
+            boolean allowStableModel,
+            int stableTokenMultiplier) {}
 
     public record PlanAdminView(
             String code,
@@ -253,7 +273,9 @@ public class PlanAdminService {
             int trialDays,
             String status,
             int sortNo,
-            Instant createdAt) {}
+            Instant createdAt,
+            boolean allowStableModel,
+            int stableTokenMultiplier) {}
 
     private record Validated(
             String code,
@@ -270,5 +292,7 @@ public class PlanAdminService {
             boolean allowCustomModel,
             int trialDays,
             String status,
-            int sortNo) {}
+            int sortNo,
+            boolean allowStableModel,
+            int stableTokenMultiplier) {}
 }

@@ -72,21 +72,18 @@ const tenantName = computed(() => {
   if (name === store.me?.maskedPhone) return ''
   return name
 })
-const trialTip = computed(() => (store.me?.planCode === 'TRIAL' ? '试用中' : store.me?.planCode || ''))
-const trialDaysLeft = computed(() => {
-  const endsAt = store.me?.trialEndsAt
-  if (!endsAt) return null
-  return Math.ceil((new Date(endsAt).getTime() - Date.now()) / 86_400_000)
+/** 套餐标签：免费档不再有到期概念，付费档只看套餐名 */
+const planLabel = computed(() => {
+  const code = store.me?.planCode
+  if (!code) return ''
+  if (code === 'FREE') return '免费档'
+  if (code === 'BASIC') return '基础版'
+  if (code === 'PRO') return '专业版'
+  return code
 })
-const showTrialNotice = computed(
-  () => store.me?.planCode === 'TRIAL' && trialDaysLeft.value !== null && trialDaysLeft.value <= 7
-)
-const trialNotice = computed(() => {
-  const days = trialDaysLeft.value
-  if (days === null) return ''
-  if (days <= 0) return '试用已到期，系统将在下一次任务执行后降为免费版。'
-  return `试用还剩 ${days} 天，到期后自动降为免费版（每月 100 次 / 20 万 token）。`
-})
+
+/** 演示账号是只读的：顶部常驻提示，避免用户以为功能坏了 */
+const isDemo = computed(() => store.me?.demo === true)
 
 async function logout() {
   await store.logout()
@@ -114,10 +111,8 @@ async function logout() {
         </div>
       </el-menu>
       <div class="aside-foot">
-        <span class="plan-name">{{ trialTip || '当前套餐' }}</span>
-        <el-button v-if="store.me?.planCode === 'TRIAL'" link type="primary" @click="router.push('/billing')">
-          升级
-        </el-button>
+        <span class="plan-name">{{ isDemo ? '演示账套 · 只读' : planLabel }}</span>
+        <el-button v-if="!isDemo" link type="primary" @click="router.push('/billing')">升级</el-button>
       </div>
     </aside>
 
@@ -132,7 +127,8 @@ async function logout() {
           <strong>{{ title }}</strong>
         </div>
         <div class="topbar-right">
-          <el-tag v-if="trialTip" size="small" type="warning" effect="plain">{{ trialTip }}</el-tag>
+          <el-tag v-if="isDemo" size="small" type="info" effect="dark">演示 · 只读</el-tag>
+          <el-tag v-else-if="planLabel" size="small" type="warning" effect="plain">{{ planLabel }}</el-tag>
           <span v-if="tenantName && !isMobile" class="tenant">{{ tenantName }}</span>
           <el-dropdown @command="logout">
             <span class="user">{{ store.me?.maskedPhone }}</span>
@@ -146,9 +142,9 @@ async function logout() {
       </header>
 
       <main class="content">
-        <div v-if="showTrialNotice" class="trial-notice">
-          <span>{{ trialNotice }}</span>
-          <el-button link type="primary" @click="router.push('/billing')">查看套餐并升级</el-button>
+        <div v-if="isDemo" class="demo-notice">
+          <span>当前是演示账套，所有写操作都会被拒绝；注册自己的账号后可使用完整功能。</span>
+          <el-button link type="primary" @click="logout">退出演示并注册</el-button>
         </div>
         <router-view />
       </main>
@@ -399,6 +395,21 @@ async function logout() {
   border-radius: var(--faq-radius-md);
   background: var(--faq-warning-bg);
   color: var(--faq-warning);
+  font-size: var(--faq-font-sm);
+}
+
+/* 演示态用中性蓝而不是警示黄：不是故障，只是权限受限 */
+.demo-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--faq-space-3);
+  margin-bottom: var(--faq-space-4);
+  padding: var(--faq-space-2) var(--faq-space-3);
+  border: 1px solid var(--faq-primary-border, var(--faq-border));
+  border-radius: var(--faq-radius-md);
+  background: var(--faq-primary-soft, var(--faq-bg-fill));
+  color: var(--faq-text-secondary);
   font-size: var(--faq-font-sm);
 }
 
