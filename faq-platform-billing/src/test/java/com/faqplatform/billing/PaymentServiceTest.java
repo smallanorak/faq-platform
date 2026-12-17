@@ -854,7 +854,8 @@ class PaymentServiceTest {
                 "CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32) UNIQUE, name VARCHAR(64), "
                         + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(8), included_calls BIGINT, "
                         + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
-                        + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
+                        + "max_faq INT, allow_custom_model BOOLEAN, allow_stable_model BOOLEAN DEFAULT FALSE, "
+                        + "stable_token_multiplier INT DEFAULT 200, trial_days INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
         jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
                 + "plan_code VARCHAR(32), status VARCHAR(16), active_flag TINYINT NULL, start_at TIMESTAMP, end_at TIMESTAMP NULL, "
                 + "auto_renew BOOLEAN DEFAULT FALSE, cancel_at_period_end BOOLEAN DEFAULT FALSE, canceled_at TIMESTAMP NULL, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "

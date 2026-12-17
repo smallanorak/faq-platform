@@ -23,15 +23,19 @@ public class BillingMeterService implements UsageMeterPort {
     private static final Logger log = LoggerFactory.getLogger(BillingMeterService.class);
 
     private static final String SQL_EVENT = "INSERT INTO billing_meter_event "
-            + "(tenant_id, trace_id, calls, prompt_tokens, completion_tokens, source, stat_date) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?)";
+            + "(tenant_id, trace_id, calls, model_tier, prompt_tokens, completion_tokens, source, stat_date) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
     private static final String SQL_DAILY = "INSERT INTO billing_meter_daily "
-            + "(tenant_id, stat_date, calls, prompt_tokens, completion_tokens, amount_cent) "
-            + "VALUES (?, ?, ?, ?, ?, 0) "
+            + "(tenant_id, stat_date, calls, prompt_tokens, completion_tokens, "
+            + "platform_tokens, stable_tokens, custom_tokens, amount_cent) "
+            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0) "
             + "ON DUPLICATE KEY UPDATE calls = calls + VALUES(calls), "
             + "prompt_tokens = prompt_tokens + VALUES(prompt_tokens), "
             + "completion_tokens = completion_tokens + VALUES(completion_tokens), "
+            + "platform_tokens = platform_tokens + VALUES(platform_tokens), "
+            + "stable_tokens = stable_tokens + VALUES(stable_tokens), "
+            + "custom_tokens = custom_tokens + VALUES(custom_tokens), "
             + "updated_at = CURRENT_TIMESTAMP(3)";
 
     private final JdbcTemplate jdbc;
@@ -118,14 +122,20 @@ public class BillingMeterService implements UsageMeterPort {
         String traceId = event.traceId() == null || event.traceId().isBlank()
                 ? "meter-" + java.util.UUID.randomUUID()
                 : event.traceId();
+        // 档位在写入时定死：租户中途切档，历史数据仍按当时口径留在对应桶里，不回算
+        String tier = normalizeTier(billing.modelTier(event.tenantId()));
+        long prompt = Math.max(event.promptTokens(), 0);
+        long completion = Math.max(event.completionTokens(), 0);
+        long tokens = prompt + completion;
         try {
             jdbc.update(
                     SQL_EVENT,
                     event.tenantId(),
                     traceId,
                     Math.max(event.calls(), 0),
-                    Math.max(event.promptTokens(), 0),
-                    Math.max(event.completionTokens(), 0),
+                    tier,
+                    prompt,
+                    completion,
                     event.source() == null ? "UNKNOWN" : event.source(),
                     Date.valueOf(statDate));
         } catch (DuplicateKeyException duplicate) {
@@ -137,12 +147,24 @@ public class BillingMeterService implements UsageMeterPort {
                 event.tenantId(),
                 Date.valueOf(statDate),
                 Math.max(event.calls(), 0),
-                Math.max(event.promptTokens(), 0),
-                Math.max(event.completionTokens(), 0));
+                prompt,
+                completion,
+                "BASIC".equals(tier) ? tokens : 0,
+                "STABLE".equals(tier) ? tokens : 0,
+                "CUSTOM".equals(tier) ? tokens : 0);
         jdbc.update(
                 "UPDATE billing_reservation SET status = 'SETTLED', updated_at = CURRENT_TIMESTAMP(3) "
                         + "WHERE tenant_id = ? AND trace_id = ? AND status = 'RESERVED'",
                 event.tenantId(),
                 traceId);
+    }
+
+    /** 只认三种档位，未知值按保底档计，避免脏数据把 token 计成免费或双倍。 */
+    private static String normalizeTier(String tier) {
+        if (tier == null) {
+            return "BASIC";
+        }
+        String upper = tier.trim().toUpperCase();
+        return "STABLE".equals(upper) || "CUSTOM".equals(upper) ? upper : "BASIC";
     }
 }

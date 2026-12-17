@@ -118,7 +118,8 @@ class BillingQuotaGateTest {
     }
 
     private static BillingService.CycleUsage usage(BillingService.PlanView plan, long usedCalls, long usedTokens) {
-        return new BillingService.CycleUsage(plan, usedCalls, usedTokens, Instant.now(), Instant.now());
+        return new BillingService.CycleUsage(
+                plan, usedCalls, usedTokens, usedTokens, 0L, 0L, "BASIC", Instant.now(), Instant.now());
     }
 
     private static BillingService.PlanView plan(String code, String mode, long includedCalls) {
@@ -127,6 +128,6 @@ class BillingQuotaGateTest {
 
     private static BillingService.PlanView plan(String code, String mode, long includedCalls, long includedTokens) {
         return new BillingService.PlanView(
-                code, code, mode, 0L, "MONTH", includedCalls, includedTokens, 0L, 0L, 10, 500, false, 0);
+                code, code, mode, 0L, "MONTH", includedCalls, includedTokens, 0L, 0L, 10, 500, false, 0, false, 200);
     }
 }

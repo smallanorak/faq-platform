@@ -34,11 +34,14 @@ class BillingMeterBackfillServiceTest {
                         + "trace_id VARCHAR(64), question VARCHAR(255), source VARCHAR(32), top_score DOUBLE, hit_faq_id BIGINT, "
                         + "cost_ms BIGINT, prompt_tokens BIGINT, completion_tokens BIGINT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)");
         jdbc.execute("CREATE TABLE billing_meter_event (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
-                + "trace_id VARCHAR(64), calls BIGINT, prompt_tokens BIGINT, completion_tokens BIGINT, "
+                + "trace_id VARCHAR(64), calls BIGINT, model_tier VARCHAR(16) DEFAULT 'BASIC', "
+                + "prompt_tokens BIGINT, completion_tokens BIGINT, "
                 + "source VARCHAR(16), stat_date DATE, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "UNIQUE (tenant_id, trace_id))");
         jdbc.execute("CREATE TABLE billing_meter_daily (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
-                + "stat_date DATE, calls BIGINT, prompt_tokens BIGINT, completion_tokens BIGINT, amount_cent BIGINT, "
+                + "stat_date DATE, calls BIGINT, prompt_tokens BIGINT, completion_tokens BIGINT, "
+                + "platform_tokens BIGINT DEFAULT 0, stable_tokens BIGINT DEFAULT 0, custom_tokens BIGINT DEFAULT 0, "
+                + "amount_cent BIGINT, "
                 + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, "
                 + "UNIQUE (tenant_id, stat_date))");
         jdbc.execute("CREATE TABLE billing_account (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT UNIQUE, "
