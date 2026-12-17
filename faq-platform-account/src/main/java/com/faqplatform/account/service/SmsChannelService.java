@@ -3,14 +3,11 @@ package com.faqplatform.account.service;
 import com.faqplatform.core.crypto.SecretCipher;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
-import java.nio.charset.StandardCharsets;
 import java.sql.Date;
-import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
@@ -58,23 +55,26 @@ public class SmsChannelService {
 
     /** 运营列表：不回传密钥明文，只告诉前端"已配置"。 */
     public List<ChannelView> list() {
-        return jdbc.query(SQL_LIST, (rs, i) -> new ChannelView(
-                rs.getLong("id"),
-                rs.getString("name"),
-                rs.getString("provider"),
-                rs.getString("endpoint"),
-                rs.getString("app_key"),
-                rs.getString("app_secret_enc") != null && !rs.getString("app_secret_enc").isBlank(),
-                rs.getString("sign_name"),
-                rs.getString("template_code"),
-                rs.getString("template_body"),
-                rs.getInt("priority"),
-                rs.getBoolean("enabled"),
-                rs.getInt("daily_quota"),
-                rs.getInt("used_today"),
-                rs.getInt("fail_count"),
-                rs.getString("last_error"),
-                rs.getString("remark")));
+        return jdbc.query(
+                SQL_LIST,
+                (rs, i) -> new ChannelView(
+                        rs.getLong("id"),
+                        rs.getString("name"),
+                        rs.getString("provider"),
+                        rs.getString("endpoint"),
+                        rs.getString("app_key"),
+                        rs.getString("app_secret_enc") != null
+                                && !rs.getString("app_secret_enc").isBlank(),
+                        rs.getString("sign_name"),
+                        rs.getString("template_code"),
+                        rs.getString("template_body"),
+                        rs.getInt("priority"),
+                        rs.getBoolean("enabled"),
+                        rs.getInt("daily_quota"),
+                        rs.getInt("used_today"),
+                        rs.getInt("fail_count"),
+                        rs.getString("last_error"),
+                        rs.getString("remark")));
     }
 
     public ChannelView create(SaveCommand command, Long operatorId) {
@@ -144,33 +144,36 @@ public class SmsChannelService {
     }
 
     public void delete(long id, Long operatorId) {
-        jdbc.update(
-                "UPDATE sms_channel SET deleted = 1, updated_by = ? WHERE id = ? AND deleted = 0", operatorId, id);
+        jdbc.update("UPDATE sms_channel SET deleted = 1, updated_by = ? WHERE id = ? AND deleted = 0", operatorId, id);
     }
 
     /** 按优先级挑出本次要尝试的通道；额度打满、熔断中、未启用的都跳过。 */
     public List<Channel> pickable() {
         List<Channel> all;
         try {
-            all = jdbc.query(SQL_LIST, (rs, i) -> new Channel(
-                    rs.getLong("id"),
-                    rs.getString("name"),
-                    rs.getString("provider"),
-                    rs.getString("endpoint"),
-                    rs.getString("app_key"),
-                    rs.getString("app_secret_enc"),
-                    rs.getString("sign_name"),
-                    rs.getString("template_code"),
-                    rs.getString("template_body"),
-                    rs.getString("ext_json"),
-                    rs.getBoolean("enabled"),
-                    rs.getInt("daily_quota"),
-                    rs.getInt("used_today"),
-                    rs.getObject("used_date") == null ? null : rs.getDate("used_date").toLocalDate(),
-                    rs.getInt("fail_count"),
-                    rs.getTimestamp("last_error_at") == null
-                            ? null
-                            : rs.getTimestamp("last_error_at").toInstant()));
+            all = jdbc.query(
+                    SQL_LIST,
+                    (rs, i) -> new Channel(
+                            rs.getLong("id"),
+                            rs.getString("name"),
+                            rs.getString("provider"),
+                            rs.getString("endpoint"),
+                            rs.getString("app_key"),
+                            rs.getString("app_secret_enc"),
+                            rs.getString("sign_name"),
+                            rs.getString("template_code"),
+                            rs.getString("template_body"),
+                            rs.getString("ext_json"),
+                            rs.getBoolean("enabled"),
+                            rs.getInt("daily_quota"),
+                            rs.getInt("used_today"),
+                            rs.getObject("used_date") == null
+                                    ? null
+                                    : rs.getDate("used_date").toLocalDate(),
+                            rs.getInt("fail_count"),
+                            rs.getTimestamp("last_error_at") == null
+                                    ? null
+                                    : rs.getTimestamp("last_error_at").toInstant()));
         } catch (DataAccessException missingTable) {
             return List.of();
         }

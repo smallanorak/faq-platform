@@ -97,10 +97,7 @@ public class AccountAutoConfiguration {
     }
 
     private SmsSender wireSmsSender(
-            SmsProperties sms,
-            boolean prod,
-            ObjectProvider<SmsChannelService> channelService,
-            PhoneCodec phoneCodec) {
+            SmsProperties sms, boolean prod, ObjectProvider<SmsChannelService> channelService, PhoneCodec phoneCodec) {
         if (sms.mockEnabled()) {
             if (prod) {
                 throw new IllegalStateException("生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
@@ -112,8 +109,7 @@ public class AccountAutoConfiguration {
         SmsChannelService channels = channelService == null ? null : channelService.getIfAvailable();
         if (channels == null || phoneCodec == null) {
             if (legacy == null) {
-                throw new IllegalStateException(
-                        "真实短信模式但没有可用通道：请在管理台配置短信通道，或设置 faq.console.sms.url 兼容单网关");
+                throw new IllegalStateException("真实短信模式但没有可用通道：请在管理台配置短信通道，或设置 faq.console.sms.url 兼容单网关");
             }
             return legacy;
         }

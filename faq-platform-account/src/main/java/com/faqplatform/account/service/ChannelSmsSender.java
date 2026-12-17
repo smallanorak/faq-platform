@@ -1,9 +1,9 @@
 package com.faqplatform.account.service;
 
+import com.faqplatform.account.crypto.PhoneCodec;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.spi.SmsSender;
-import com.faqplatform.account.crypto.PhoneCodec;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URI;
@@ -59,8 +59,7 @@ public class ChannelSmsSender implements SmsSender {
         this(channels, phoneCodec, timeout, null);
     }
 
-    public ChannelSmsSender(
-            SmsChannelService channels, PhoneCodec phoneCodec, Duration timeout, SmsSender fallback) {
+    public ChannelSmsSender(SmsChannelService channels, PhoneCodec phoneCodec, Duration timeout, SmsSender fallback) {
         this.channels = channels;
         this.phoneCodec = phoneCodec;
         this.timeout = timeout == null ? Duration.ofSeconds(3) : timeout;
@@ -187,10 +186,14 @@ public class ChannelSmsSender implements SmsSender {
                 .build();
         HttpResponse<String> response = execute(request);
         JsonNode root = readJson(response.body());
-        if (root != null && root.hasNonNull("Code") && !"OK".equals(root.get("Code").asText())) {
+        if (root != null
+                && root.hasNonNull("Code")
+                && !"OK".equals(root.get("Code").asText())) {
             throw new IllegalStateException("阿里云短信失败 Code=" + root.get("Code").asText() + "：" + response.body());
         }
-        return root == null ? String.valueOf(response.statusCode()) : root.path("Code").asText("OK");
+        return root == null
+                ? String.valueOf(response.statusCode())
+                : root.path("Code").asText("OK");
     }
 
     private HttpResponse<String> execute(HttpRequest request) {

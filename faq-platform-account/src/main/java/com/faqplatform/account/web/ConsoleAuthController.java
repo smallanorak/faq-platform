@@ -68,9 +68,7 @@ public class ConsoleAuthController {
         this.clientIpResolver = clientIpResolver;
     }
 
-    @Operation(
-            summary = "发送短信验证码",
-            description = "同号 60 秒一次、同 IP 每小时有上限；注册场景在 mock 通道下直接拒绝，只允许登录场景联调")
+    @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；注册场景在 mock 通道下直接拒绝，只允许登录场景联调")
     @PostMapping("/sms/send")
     public ApiResponse<SendSmsResult> send(@Valid @RequestBody SendSmsRequest request, HttpServletRequest http) {
         String scene = request.scene().trim().toUpperCase();
@@ -82,8 +80,7 @@ public class ConsoleAuthController {
         if (mock && "REGISTER".equals(scene)) {
             // mock 发不出真短信，注册又是唯一的真实准入入口：宁可不放行，也不做"假验证"
             throw new com.faqplatform.core.exception.BizException(
-                    com.faqplatform.core.exception.ErrorCode.USR_SMS_UNAVAILABLE,
-                    "短信通道未配置，暂时无法注册；可先使用演示账号体验");
+                    com.faqplatform.core.exception.ErrorCode.USR_SMS_UNAVAILABLE, "短信通道未配置，暂时无法注册；可先使用演示账号体验");
         }
         String code = smsCodeService.send(request.phone(), scene, clientIpResolver.resolve(http));
         String devCode = (mock || properties.logSmsCode()) ? code : null;

@@ -540,7 +540,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         return new LlmOverride(baseUrl, model, stableModel.apiKey().trim());
     }
 
-    private Optional<String> storedKey(long tenantId) {        List<Map<String, Object>> rows = jdbc.queryForList(
+    private Optional<String> storedKey(long tenantId) {
+        List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT api_key_enc FROM tenant_model_config WHERE tenant_id = ? AND deleted = 0 "
                         + "ORDER BY id DESC LIMIT 1",
                 tenantId);

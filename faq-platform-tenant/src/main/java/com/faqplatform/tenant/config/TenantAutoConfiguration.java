@@ -114,7 +114,8 @@ public class TenantAutoConfiguration {
             @Value("${faq.platform-model.stable.model:}") String stableModel,
             @Value("${faq.platform-model.stable.enabled:false}") boolean stableEnabled) {
         // 稳定档没单独配置时沿用保底档的地址与密钥，只换模型名；完全没配则不开放该档
-        String stableResolvedBaseUrl = stableBaseUrl == null || stableBaseUrl.isBlank() ? platformLlmBaseUrl : stableBaseUrl;
+        String stableResolvedBaseUrl =
+                stableBaseUrl == null || stableBaseUrl.isBlank() ? platformLlmBaseUrl : stableBaseUrl;
         String stableResolvedApiKey = stableApiKey == null || stableApiKey.isBlank() ? platformLlmApiKey : stableApiKey;
         String stableResolvedModel = stableModel == null || stableModel.isBlank() ? platformLlmModel : stableModel;
         boolean stableResolvedEnabled = stableEnabled || platformLlmEnabled;

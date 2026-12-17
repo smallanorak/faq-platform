@@ -165,8 +165,8 @@ public class BillingService {
     /** 租户当前模型档位：BASIC/STABLE/CUSTOM；旧库无该列时按 BASIC 处理。 */
     public String modelTier(long tenantId) {
         try {
-            List<String> rows = jdbc.query(
-                    "SELECT model_tier FROM tenant WHERE id = ?", (rs, i) -> rs.getString(1), tenantId);
+            List<String> rows =
+                    jdbc.query("SELECT model_tier FROM tenant WHERE id = ?", (rs, i) -> rs.getString(1), tenantId);
             String tier = rows.isEmpty() ? null : rows.get(0);
             return tier == null || tier.isBlank() ? "BASIC" : tier;
         } catch (DataAccessException missingColumn) {
@@ -1058,7 +1058,8 @@ public class BillingService {
             if (plan == null || "FREE".equals(plan.code())) {
                 continue;
             }
-            UsageTotals totals = usageTotals(tenantId, period.atDay(1), period.plusMonths(1).atDay(1));
+            UsageTotals totals =
+                    usageTotals(tenantId, period.atDay(1), period.plusMonths(1).atDay(1));
             long calls = totals.calls();
             long tokens = billableTokens(totals, plan);
             List<BillItemView> items = new ArrayList<>();

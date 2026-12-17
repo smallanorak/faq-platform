@@ -247,11 +247,10 @@ public class UserAccountService {
 
     /** 登录名登录：当前只有演示账号使用，只允许口令，不允许短信。 */
     private AuthResult loginByName(String loginName, LoginCommand command, String ip, String userAgent) {
-        AccountRow account = jdbcTemplate
-                .query(SQL_FIND_BY_LOGIN_NAME, (rs, rowNum) -> mapAccount(rs), loginName)
-                .stream()
-                .findFirst()
-                .orElse(null);
+        AccountRow account =
+                jdbcTemplate.query(SQL_FIND_BY_LOGIN_NAME, (rs, rowNum) -> mapAccount(rs), loginName).stream()
+                        .findFirst()
+                        .orElse(null);
         if (account == null) {
             writeLoginLog(null, loginName, ip, userAgent, "BAD_CREDENTIALS");
             throw new BizException(ErrorCode.USR_BAD_CREDENTIALS);
