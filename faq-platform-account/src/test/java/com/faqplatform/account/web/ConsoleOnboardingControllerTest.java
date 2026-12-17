@@ -49,6 +49,8 @@ class ConsoleOnboardingControllerTest {
             "",
             14,
             "TRIAL",
+            "FREE",
+            2,
             false,
             false);
 

@@ -68,7 +68,9 @@ public class ConsoleAuthController {
         this.clientIpResolver = clientIpResolver;
     }
 
-    @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；mock 通道或开启 log-sms-code 时回显 devCode")
+    @Operation(
+            summary = "发送短信验证码",
+            description = "同号 60 秒一次、同 IP 每小时有上限；注册场景在 mock 通道下直接拒绝，只允许登录场景联调")
     @PostMapping("/sms/send")
     public ApiResponse<SendSmsResult> send(@Valid @RequestBody SendSmsRequest request, HttpServletRequest http) {
         String scene = request.scene().trim().toUpperCase();
@@ -76,14 +78,19 @@ public class ConsoleAuthController {
             throw new com.faqplatform.core.exception.BizException(
                     com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
         }
-        String code = smsCodeService.send(request.phone(), scene, clientIpResolver.resolve(http));
-        // mock 通道发不出真短信，不回显用户永远拿不到码；生产 profile 下 mock 已被装配层拒绝，不会走到这里
         boolean mock = smsProperties.mockEnabled();
+        if (mock && "REGISTER".equals(scene)) {
+            // mock 发不出真短信，注册又是唯一的真实准入入口：宁可不放行，也不做"假验证"
+            throw new com.faqplatform.core.exception.BizException(
+                    com.faqplatform.core.exception.ErrorCode.USR_SMS_UNAVAILABLE,
+                    "短信通道未配置，暂时无法注册；可先使用演示账号体验");
+        }
+        String code = smsCodeService.send(request.phone(), scene, clientIpResolver.resolve(http));
         String devCode = (mock || properties.logSmsCode()) ? code : null;
         return ApiResponse.ok(new SendSmsResult((int) properties.smsTtl().toSeconds(), devCode, mock));
     }
 
-    @Operation(summary = "注册并开通试用租户", description = "短信验证码必填；password 可空，空表示纯验证码账号")
+    @Operation(summary = "注册并开通免费租户", description = "验证码必填；password 可空，空表示纯验证码账号")
     @PostMapping("/register")
     public ApiResponse<AuthView> register(
             @Valid @RequestBody RegisterRequest request, HttpServletRequest http, HttpServletResponse response) {
@@ -143,7 +150,8 @@ public class ConsoleAuthController {
                 result.mode(),
                 result.planCode(),
                 result.trialEndsAt(),
-                result.onboarded()));
+                result.onboarded(),
+                result.demo()));
     }
 
     @Operation(summary = "修改口令", description = "校验旧口令；成功后吊销全部会话，需重新登录")
@@ -218,12 +226,13 @@ public class ConsoleAuthController {
             @Size(max = 64, message = "租户名称不能超过 64 字") String tenantName) {}
 
     /**
-     * @param phone    手机号
+     * @param phone    手机号，或演示账号的登录名（如 demo）
      * @param password 口令
      * @param smsCode  短信验证码
      */
     public record LoginRequest(
-            @NotBlank(message = "手机号不能为空") @Pattern(regexp = "1[3-9]\\d{9}", message = "手机号格式不正确") String phone,
+            @NotBlank(message = "账号不能为空") @Pattern(regexp = "^[0-9a-zA-Z_]{3,32}$", message = "请输入手机号或登录名")
+                    String phone,
             String password,
             String smsCode) {}
 
@@ -269,8 +278,9 @@ public class ConsoleAuthController {
      * @param tenantName  租户名称
      * @param mode        接入模式
      * @param planCode    套餐编码
-     * @param trialEndsAt 试用到期时间；非试用为空
+     * @param trialEndsAt 试用到期时间；试用档已下线，恒为空
      * @param onboarded   引导是否完成
+     * @param demo        是否演示账号（只读）
      */
     public record MeView(
             @JsonSerialize(using = ToStringSerializer.class) Long userId,
@@ -282,5 +292,6 @@ public class ConsoleAuthController {
             String mode,
             String planCode,
             Instant trialEndsAt,
-            boolean onboarded) {}
+            boolean onboarded,
+            boolean demo) {}
 }

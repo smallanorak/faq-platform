@@ -221,14 +221,20 @@ faq:
     # 两者都留空时哈希退化为开发默认值并打 WARN，密文不落库（只存掩码）
     phone-pepper: ${FAQ_CONSOLE_PHONE_PEPPER:}
     secret-key: ${FAQ_CONSOLE_SECRET_KEY:}
-    trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:14}
-    # 与 faq.billing.trial-plan 共用同一个环境变量，避免注册开试用与到期降档扫的套餐不一致
+    # 注册进哪个套餐：注册即用免费档，不再送试用期
+    free-plan: ${FAQ_CONSOLE_FREE_PLAN:FREE}
+    # 同一 IP 每天可注册的账号数，挡批量小号
+    register-per-ip-per-day: ${FAQ_CONSOLE_REGISTER_PER_IP_PER_DAY:2}
+    # 已下线：保留字段仅为兼容旧配置，试用改由「注册即免费档」替代（V30 起 TRIAL 套餐停售）
+    trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:0}
+    # 已下线：与 faq.billing.trial-plan 共用同一个环境变量，仅存量迁移脚本读取
     trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
     # 发码接口是否回显 devCode（仅联调用）；mock 通道默认就会回显，见 sms.mock-enabled
     log-sms-code: ${FAQ_CONSOLE_LOG_SMS_CODE:false}
     # https 部署必须打开
     cookie-secure: ${FAQ_CONSOLE_COOKIE_SECURE:false}
-    # 短信通道：mock 只打日志不外发，验证码随响应回显给门户弹窗；接真实网关时把 mock-enabled 设 false 并配 url
+    # 短信通道：mock 只打日志不外发（注册场景直接拒绝）；真实发送优先用管理台的 sms_channel 表，
+    # 按 priority 逐条 failover，连续失败 5 次熔断 5 分钟；url 等旧字段仅作单网关兼容兜底
     sms:
       mock-enabled: ${FAQ_CONSOLE_SMS_MOCK_ENABLED:true}
       url: ${FAQ_CONSOLE_SMS_URL:}
@@ -266,10 +272,10 @@ faq:
     # 催缴通知：默认每天 04:20 生成到期/逾期/支付失败站内信
     dunning-enabled: ${FAQ_BILLING_DUNNING_ENABLED:true}
     dunning-cron: "${FAQ_BILLING_DUNNING_CRON:0 20 4 * * ?}"
-    # 试用到期降档：默认每天 01:30 把过期 TRIAL 租户降到 FREE
-    trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:true}
+    # 试用到期降档：TRIAL 已停售，任务默认不装配；仅存量环境需要时显式打开
+    trial-expiry-enabled: ${FAQ_BILLING_TRIAL_EXPIRY_ENABLED:false}
     trial-expiry-cron: "${FAQ_BILLING_TRIAL_EXPIRY_CRON:0 30 1 * * ?}"
-    # 试用套餐编码：注册开通与到期降档共用，改这里会同步影响 faq.console.trial-plan
+    # 已下线套餐编码：仅迁移脚本与到期任务读取，门户不再售卖
     trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
     # 付费套餐到期宽限：宽限期内仍可用，超过后由任务降 FREE
     grace-days: ${FAQ_BILLING_GRACE_DAYS:3}
@@ -319,6 +325,19 @@ faq:
         tenant-id: 1
         # 内置演示凭据只用于文档示例，限 5 QPS；生产对外前应把密钥换成独立值或直接下掉本条
         max-qps: ${FAQ_DEMO_APP_MAX_QPS:5}
+  # 平台模型通道：保底档所有租户共享；稳定档单独一套上游，token 按套餐倍率（默认 2 倍）计入额度
+  # 自有模型（BYOK）由租户在门户自填 Base URL / Key，token 只统计不计费，不读这里
+  platform-model:
+    base-url: ${FAQ_PLATFORM_MODEL_BASE_URL:}
+    api-key: ${FAQ_PLATFORM_MODEL_API_KEY:}
+    model: ${FAQ_PLATFORM_MODEL_NAME:}
+    enabled: ${FAQ_PLATFORM_MODEL_ENABLED:false}
+    # 稳定档缺省沿用保底档配置，单独起一套上游时再覆盖这四项
+    stable:
+      base-url: ${FAQ_PLATFORM_MODEL_STABLE_BASE_URL:${FAQ_PLATFORM_MODEL_BASE_URL:}}
+      api-key: ${FAQ_PLATFORM_MODEL_STABLE_API_KEY:${FAQ_PLATFORM_MODEL_API_KEY:}}
+      model: ${FAQ_PLATFORM_MODEL_STABLE_NAME:${FAQ_PLATFORM_MODEL_NAME:}}
+      enabled: ${FAQ_PLATFORM_MODEL_STABLE_ENABLED:false}
   # OpenAI 兼容层：让 Dify / Coze / LangChain / OpenAI SDK 改 base_url 直接接
   # 鉴权用 Authorization: Bearer sk-faq-<appId>.<secret>，凭据复用 faq.openapi 的 appId/secret
   openai-compat:

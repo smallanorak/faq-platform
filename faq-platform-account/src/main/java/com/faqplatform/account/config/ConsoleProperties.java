@@ -25,8 +25,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param loginLockDuration  触达上限后的锁定时长
  * @param phonePepper        手机号哈希 pepper；为空时回落 secretKey，两者都空则用开发默认值并告警
  * @param secretKey          手机号密文主密钥（64 位十六进制）
- * @param trialDays          自助注册赠送的试用天数
- * @param trialPlan          试用套餐编码
+ * @param trialDays          已废弃：试用档下线后不再赠送试用期，保留字段仅兼容存量 yml
+ * @param trialPlan          已废弃：自助注册直接进 freePlan
+ * @param freePlan           自助注册默认套餐编码
+ * @param registerPerIpPerDay 同一 IP 每日最多注册账号数，防刷免费额度
  * @param logSmsCode         发码接口是否回显 devCode（仅本机联调开，生产必须关）
  * @param cookieSecure       会话 Cookie 是否加 Secure
  */
@@ -45,7 +47,9 @@ public record ConsoleProperties(
         @DefaultValue("15m") Duration loginLockDuration,
         @DefaultValue("") String phonePepper,
         @DefaultValue("") String secretKey,
-        @DefaultValue("14") int trialDays,
-        @DefaultValue("TRIAL") String trialPlan,
+        @Deprecated @DefaultValue("0") int trialDays,
+        @Deprecated @DefaultValue("TRIAL") String trialPlan,
+        @DefaultValue("FREE") String freePlan,
+        @DefaultValue("2") int registerPerIpPerDay,
         @DefaultValue("false") boolean logSmsCode,
         @DefaultValue("false") boolean cookieSecure) {}

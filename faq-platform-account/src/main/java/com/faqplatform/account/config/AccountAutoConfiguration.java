@@ -2,10 +2,12 @@ package com.faqplatform.account.config;
 
 import com.faqplatform.account.crypto.PasswordHasher;
 import com.faqplatform.account.crypto.PhoneCodec;
+import com.faqplatform.account.service.ChannelSmsSender;
 import com.faqplatform.account.service.LoginRateLimitStore;
 import com.faqplatform.account.service.LoginRateLimiter;
 import com.faqplatform.account.service.RedisLoginRateLimiter;
 import com.faqplatform.account.service.SessionService;
+import com.faqplatform.account.service.SmsChannelService;
 import com.faqplatform.account.service.SmsCodeService;
 import com.faqplatform.account.service.UserAccountService;
 import com.faqplatform.account.web.ConsoleAuthFilter;
@@ -71,23 +73,34 @@ public class AccountAutoConfiguration {
     }
 
     /**
-     * 短信通道按开关装配：mock 只打日志，真实模式走配置的 HTTP 网关。
+     * 短信通道按开关装配：mock 只打日志，真实模式优先走后台配置的多通道池。
      *
      * <p>mock 不打外部请求，手机号掩码，验证码默认写日志便于联调取码；生产 profile 下直接拒绝 mock，
      * 避免漏配后把验证码写进日志或让用户收不到短信。</p>
+     *
+     * <p>真实模式先读 {@code sms_channel} 表（按优先级 failover、按免费额度自动切换）；
+     * 通道表为空时回落到单个 {@code faq.console.sms.url} 网关，老配置不需要改。</p>
      */
     @Bean
     @ConditionalOnMissingBean(SmsSender.class)
-    public SmsSender smsSender(SmsProperties sms, Environment environment) {
-        return wireSmsSender(sms, environment.acceptsProfiles(Profiles.of("prod")));
+    public SmsSender smsSender(
+            SmsProperties sms,
+            Environment environment,
+            ObjectProvider<SmsChannelService> channelService,
+            PhoneCodec phoneCodec) {
+        return wireSmsSender(sms, environment.acceptsProfiles(Profiles.of("prod")), channelService, phoneCodec);
     }
 
     /** 测试入口：显式指定是否按生产 profile 处理。 */
     SmsSender smsSender(SmsProperties sms, boolean prod) {
-        return wireSmsSender(sms, prod);
+        return wireSmsSender(sms, prod, null, null);
     }
 
-    private SmsSender wireSmsSender(SmsProperties sms, boolean prod) {
+    private SmsSender wireSmsSender(
+            SmsProperties sms,
+            boolean prod,
+            ObjectProvider<SmsChannelService> channelService,
+            PhoneCodec phoneCodec) {
         if (sms.mockEnabled()) {
             if (prod) {
                 throw new IllegalStateException("生产环境禁止开启 faq.console.sms.mock-enabled；请配置真实网关并设为 false");
@@ -95,8 +108,22 @@ public class AccountAutoConfiguration {
             log.warn("短信处于 mock 模式：手机号掩码、验证码默认写入日志；生产必须设置 " + "faq.console.sms.mock-enabled=false");
             return new LoggingSmsSender(sms.logCode());
         }
+        SmsSender legacy = legacySender(sms);
+        SmsChannelService channels = channelService == null ? null : channelService.getIfAvailable();
+        if (channels == null || phoneCodec == null) {
+            if (legacy == null) {
+                throw new IllegalStateException(
+                        "真实短信模式但没有可用通道：请在管理台配置短信通道，或设置 faq.console.sms.url 兼容单网关");
+            }
+            return legacy;
+        }
+        return new ChannelSmsSender(channels, phoneCodec, sms.timeout(), legacy);
+    }
+
+    /** 单网关兼容通道；未配置 url 时返回 null，由多通道池独占发送。 */
+    private SmsSender legacySender(SmsProperties sms) {
         if (sms.url() == null || sms.url().isBlank()) {
-            throw new IllegalStateException("faq.console.sms.mock-enabled=false 时必须配置 faq.console.sms.url");
+            return null;
         }
         URI uri;
         try {
@@ -109,6 +136,16 @@ public class AccountAutoConfiguration {
             throw new IllegalStateException("faq.console.sms.url 必须是 http/https 绝对地址：" + sms.url());
         }
         return new HttpSmsSender(sms);
+    }
+
+    /** 通道池：密钥与接入凭据共用主密钥 {@code faq.openapi.secret-key}；未配置时只能读列表、不能保存密钥。 */
+    @Bean
+    @ConditionalOnBean(DataSource.class)
+    @ConditionalOnMissingBean
+    public SmsChannelService smsChannelService(
+            DataSource dataSource, @Value("${faq.openapi.secret-key:}") String secretKey) {
+        SecretCipher cipher = SecretCipher.fromHex(secretKey).orElse(null);
+        return new SmsChannelService(new JdbcTemplate(dataSource), cipher);
     }
 
     @Bean

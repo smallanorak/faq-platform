@@ -74,7 +74,9 @@ class ConsoleModelControllerTest {
                         true,
                         "连接正常",
                         true,
-                        true));
+                        true,
+                        "CUSTOM",
+                        false));
 
         mockMvc.perform(put("/api/v1/console/model")
                         .requestAttr(ConsoleAuthFilter.USER_ID_ATTR, 5L)
