@@ -77,8 +77,9 @@ public class ConsoleAuthController {
                     com.faqplatform.core.exception.ErrorCode.PARAM_INVALID, "scene 只能是 REGISTER/LOGIN/RESET/BIND");
         }
         boolean mock = smsProperties.mockEnabled();
-        if (mock && "REGISTER".equals(scene)) {
-            // mock 发不出真短信，注册又是唯一的真实准入入口：宁可不放行，也不做"假验证"
+        if (mock && "REGISTER".equals(scene) && !properties.logSmsCode()) {
+            // mock 发不出真短信，注册又是唯一的真实准入入口：宁可不放行，也不做"假验证"。
+            // 打开了 log-sms-code 说明是本机联调或自动化测试（验证码本来就回显），此时放行注册。
             throw new com.faqplatform.core.exception.BizException(
                     com.faqplatform.core.exception.ErrorCode.USR_SMS_UNAVAILABLE, "短信通道未配置，暂时无法注册；可先使用演示账号体验");
         }
