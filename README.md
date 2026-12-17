@@ -8,7 +8,8 @@
 
 ## 在线体验
 
-**注册就能用**：[自助门户](http://www.nohub.site/console/)　手机号 + 短信验证码注册，立刻开通 14 天试用租户。登录后自己申请接入凭据、导入 FAQ、配模型、看用量和账单，不用装环境，也不用找运营开账号。
+**先看效果**：[演示账号](http://www.nohub.site/console/) `demo` / `Demo@2026`，只读进入演示租户，不用注册就能提问。
+**注册就能用**：手机号 + 短信验证码注册，立刻开通免费档（1,000 次调用 / 50 万 token / 500 条 FAQ / 5 QPS，无试用期）。登录后自己申请接入凭据、导入 FAQ、配模型、看用量和账单，不用装环境，也不用找运营开账号。
 
 - [管理台](http://www.nohub.site/faq/admin/)：平台运营视角，FAQ 治理、租户管理、接入凭据与用量
 - [零安装静态演示](https://smallanorak.github.io/faq-platform/)：500 条演示 FAQ 跑在浏览器里，只看召回结果和未命中提示
@@ -29,7 +30,9 @@
 
 ## 线上入口与本地演示
 
-演示环境的短信是 mock 通道：点「获取验证码」后验证码直接回显在页面上，同时写入服务端日志 `【开发短信】… code=xxxxxx`；同一手机号 60 秒内只能取一次。新用户按「开通引导」四步（选择接入模式 → 创建接入凭据 → 准备 FAQ 内容 → 标记开通完成）走完，就能发出第一个签名请求。
+体验用固定演示账号：`demo` / `Demo@2026`，登录后直接进入演示租户，**只读**（不能改密、不能升级、不能删租户）。演示租户预置了定价与准入相关的问答，可以直接提问验证召回效果。
+
+真实注册必须短信验证码，且不再有试用期——注册即免费档。默认配置走 mock 短信通道（只写日志、不发请求），此时**注册场景会被直接拒绝**并提示「短信通道未配置」；只有当 `FAQ_CONSOLE_SMS_MOCK_ENABLED=false` 且后台配好至少一条短信通道后，注册才真正开放。本机联调若要跑通注册链路，可临时开 `faq.console.log-sms-code=true`（mock 且回显验证码时允许注册，验证码仍会校验）。新用户按「开通引导」四步（选择接入模式 → 创建接入凭据 → 准备 FAQ 内容 → 标记开通完成）走完，就能发出第一个签名请求。
 
 线上环境的四套入口：
 
@@ -264,7 +267,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 | 分组 | 路径前缀 | 鉴权 | 说明 |
 |---|---|---|---|
 | `admin-租户管理`（12 个标签） | `/api/v1/tenant/**` | `X-Admin-Token` | FAQ、分类、统计、反馈、审计、能力、常用语、WebHook、排障，48 条 |
-| `platform-平台治理`（10 个标签） | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、令牌管理、套餐规则、跨租户审计/用量/排障/内容查看，21 条 |
+| `platform-平台治理` | `/api/v1/platform/**` | `X-Platform-Token` | 租户治理、接入凭据签发、令牌管理、套餐规则、短信通道、跨租户审计/用量/排障/内容查看 |
 | `openapi-外部接入`（1 个标签） | `/openapi/**` | 四个签名头 | 给第三方系统的问答与反馈，3 条 |
 
 用法：点右上角 **Authorize**，按分组填对应令牌（本地默认 `local-admin-token` / `local-platform-token`），之后该组所有接口自动带上请求头；页面刷新不丢。每个请求会显示服务端耗时。
@@ -380,14 +383,14 @@ http://localhost:8080/admin/
 
 ## 自助门户（Vue3）
 
-管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 TRIAL 租户，登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。线上地址 `http://www.nohub.site/console/`，本地跑起来后是 `http://localhost:8080/console`。
+管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 FREE 租户（无试用期），登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。线上地址 `http://www.nohub.site/console/`，本地跑起来后是 `http://localhost:8080/console`。
 
 ### 新用户注册与开通
 
-注册不需要邀请码，也不需要运营介入，四个字段即可：手机号、短信验证码、口令（可空，空则只能用验证码登录）、租户名称（可空，默认取手机号后四位）。
+注册不需要邀请码，也不需要运营介入，四个字段即可：手机号、短信验证码、口令（可空，空则只能用验证码登录）、租户名称（可空，默认取手机号后四位）。同一 IP 每天最多注册 2 个账号，挡批量小号刷免费额度。
 
-1. 门户「注册」页填手机号，点「获取验证码」。mock 模式下验证码直接回显在页面，同时写入服务端日志；真实网关需配 `faq.console.sms.url`。
-2. 「注册并开通」后立即得到一个 14 天 TRIAL 租户，自动登录并跳「开通引导」。
+1. 门户「注册」页填手机号，点「获取验证码」。验证码走后台配置的短信通道，多条通道按优先级 failover；通道全部不可用时接口返回 `USR1008`，页面提示「短信通道不可用」而不是无限等待。
+2. 「注册并开通」后立即得到一个 FREE 租户（1,000 次调用 / 50 万 token / 500 条 FAQ / 5 QPS），自动登录并跳「开通引导」。
 3. 开通引导四步：选择接入模式（FAQ 优先 / 生成优先 / 两者都开）→ 创建接入凭据 → 准备 FAQ 内容（手写或 txt/md 导入）→ 标记开通完成。四步不强制顺序，标记完成后「概览」页才可进入。
 
 ![注册](docs/assets/console-register.png)
@@ -414,7 +417,7 @@ http://localhost:8080/admin/
 
 ![一次性密钥](docs/assets/console-access-secret.png)
 
-**模型设置**：默认走平台共享模型通道；自有模型需要套餐支持，Key AES-GCM 加密入库、查询只回掩码，可一键「测试连接」并把最近 10 次探测结果（时间、来源、结果、耗时、失败原因）列出来。
+**模型设置**：三档可选——平台「保底」通道（默认，最便宜）、平台「稳定」通道（同一模型，token 单价 ×2，只计 token 不计调用次数）、自有模型（全档开放，FREE 最多 1 个 Key，token 只统计不计费）。Key AES-GCM 加密入库、查询只回掩码，可一键「测试连接」并把最近 10 次探测结果（时间、来源、结果、耗时、失败原因）列出来。
 
 ![模型设置](docs/assets/console-model.png)
 
@@ -445,8 +448,8 @@ http://localhost:8080/admin/
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/v1/console/auth/sms/send` | 发验证码，body `{"phone":"13800000000","scene":"REGISTER"}`；`scene` 取 `REGISTER`/`LOGIN`/`RESET`/`BIND`。mock 模式响应带 `mock=true` 与 `devCode`，门户用弹窗展示验证码（可复制、可填入表单）便于无网关自测；同号 60 秒冷却（`USR1005`），同 IP 每小时有上限 |
-| POST | `/api/v1/console/auth/register` | 注册并开通，body `{"phone","smsCode","password?","tenantName?"}`；成功即建 TRIAL 租户并写会话 Cookie |
+| POST | `/api/v1/console/auth/sms/send` | 发验证码，body `{"phone":"13800000000","scene":"REGISTER"}`；`scene` 取 `REGISTER`/`LOGIN`/`RESET`/`BIND`。真实通道发送，多条按优先级 failover，全部不可用返回 `USR1008`（503）。mock 通道下 `REGISTER` 默认直接拒绝，只有同时开 `faq.console.log-sms-code=true` 才放行并回显 `devCode`；同号 60 秒冷却（`USR1005`），同 IP 每小时有上限 |
+| POST | `/api/v1/console/auth/register` | 注册并开通，body `{"phone","smsCode","password?","tenantName?"}`；成功即建 FREE 租户并写会话 Cookie；同 IP 每天最多 2 个 |
 | POST | `/api/v1/console/auth/login` | 登录，body `{"phone","password"}` 或 `{"phone","smsCode"}` 二选一 |
 | POST | `/api/v1/console/auth/reset-password` | 忘记口令：`RESET` 验证码校验后设新口令，同时解除失败锁定、吊销全部会话 |
 | GET | `/api/v1/console/auth/me` | 当前登录态与租户信息，门户路由守卫用它决定是否跳登录/开通引导 |
@@ -472,9 +475,10 @@ http://localhost:8080/admin/
 - 平台默认模型是共享通道：高峰期受供应商并发限制可能出现排队等待、延迟升高或 `429`；对并发敏感的场景建议使用专业版自有模型，走独立配额。测试记录会把 `429` 标成「限流/可能排队」，响应超时标成「可能排队或负载过高」。
 - 支付通道：默认只开 `MOCK`（沙箱收银台）与 `MANUAL`（线下对公转账 + 运营核销）。微信/支付宝需要运营先调 `PUT /api/v1/platform/payment-channel` 写好商户号、APIv3 密钥、商户私钥路径、平台证书路径并启用，未配置的通道不会出现在门户可选列表里。密钥只存 AES-GCM 密文，列表只回 `******`；证书只存路径，文件由部署卷挂载。
 - 额度闸门：TRAFFIC 余额为 0、TIME 超额且余额为 0、或存在未结清账单时，生成降级为兜底回答，FAQ 召回不受影响；挂起单主动查单与每日对账由 `PaymentMaintenanceJob` 兜底。账单可用余额支付，支持部分支付，未付清前持续拦截，支付后自动恢复。
-- 套餐运营：平台管理台「套餐规则」页可调整计费模式、额度、单价、QPS/FAQ 上限、试用天数与启停；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。已出账单固化生成时的计费模式与金额，不回溯重算；未出账周期按下次月结时的套餐规则计算。
-- 短信通道：默认 `faq.console.sms.mock-enabled=true`，只写日志且手机号掩码，验证码默认不落日志（需显式开 `faq.console.sms.log-code`），不发外部请求；接真实网关时设为 false 并配 `faq.console.sms.url`，服务端按 JSON（`phone/scene/code/signName/templateCode`）POST，可选 Bearer token。网关非 2xx，或 HTTP 200 但 `code` 不等于配置的成功码，都会作废本次验证码并报错，不会让用户卡在冷却里。`prod` profile 下 mock 直接启动失败。
-- 试用与免费档：注册默认 TRIAL 14 天；每天 01:30 把到期租户降到 FREE（每月 100 次生成 / 20 万 token / 3 QPS / 200 条 FAQ），不删数据与余额。付费套餐到期后先给 3 天宽限，超过后每天 01:45 降 FREE；开启自动续订的订阅在到期前 3 天按余额扣月费。FREE 的调用次数或 token 任一套餐额度用完即拒绝生成，即使账上有余额也不放行，升级付费套餐即恢复；试用到期前 7 天起门户顶部展示剩余天数与升级入口。
+- 套餐运营：平台管理台「套餐规则」页可调整计费模式、额度、单价（元 / 百万 token）、QPS/FAQ 上限、稳定档开关与倍率；接口为 `GET/POST /api/v1/platform/plan`、`PUT /api/v1/platform/plan/{code}`，编码创建后不可改。已出账单固化生成时的计费模式与金额，不回溯重算；未出账周期按下次月结时的套餐规则计算。当前四档：FREE（0 元）、BASIC（99 元）、PRO（399 元），TRIAL 与 PAYG 已下线。
+- 短信通道：`faq.console.sms.mock-enabled=true` 时只写日志、不发请求；生产必须设为 false，并在管理台「短信通道」配至少一条（`GENERIC_HTTP` 或 `ALIYUN`），多条按 priority 排队、一条失败自动切下一条，连续失败 5 次熔断 5 分钟，全部不可用返回 `USR1008`。mock 通道下注册场景默认拒绝，只有同时开 `faq.console.log-sms-code=true`（联调/测试）才放行。`prod` profile 下 mock 直接启动失败。
+- 免费与付费档：注册直接进 FREE（1,000 次调用 / 50 万 token / 500 条 FAQ / 5 QPS），无到期时间；超额后拒绝生成，FAQ 召回不受影响。付费套餐到期后先给 3 天宽限，超过后每天 01:45 降 FREE；开启自动续订的订阅在到期前 3 天按余额扣月费。原 PAYG 存量租户当期结束后降 FREE。
+- 模型三档：平台保底（默认）、平台稳定（token 单价 ×2）、自有模型（全档开放，FREE 限 1 个 Key，token 只统计不计费）。
 - 计费闭环细节（日聚合补算、账单状态机、余额扣款、自动续订、套餐规则接口与配置）见 [`docs/计费闭环-实现说明.md`](docs/计费闭环-实现说明.md)。
 
 ## 调用示例
@@ -1299,10 +1303,13 @@ faq:
 | 鉴权 | `FAQ_ADMIN_TOKEN` / `FAQ_PLATFORM_TOKEN` / `FAQ_DEMO_APP_SECRET` | 均为开发默认值 | **prod profile 下仍是默认值或过短则拒绝启动**（`SecurityBaselineCheck`） |
 | 接入凭据 | `FAQ_APP_SECRET_KEY` / `FAQ_APP_SECRET_KEY_PREVIOUS` / `FAQ_APP_CREDENTIAL_CACHE_TTL` | 空 / 空 / 60s | 64 位 hex（`openssl rand -hex 32`）；**接入凭据与 WebHook 订阅密钥共用这一对**；不配主密钥则平台端不能签发凭据、库里密文凭据不可用、WebHook 密钥退回明文存；`PREVIOUS` 只在轮换灰度期填，填错格式启动即失败 |
 | 管理台页面 | `FAQ_ADMIN_UI_ENABLED` | true | false 时 `/admin/*` 与兼容入口 `/admin.html` 返回 404；构建产物仍在 jar 内，其它静态资源与接口不受影响 |
-| 门户短信 | `FAQ_CONSOLE_SMS_MOCK_ENABLED` / `FAQ_CONSOLE_SMS_URL` / `FAQ_CONSOLE_SMS_TOKEN` / `FAQ_CONSOLE_SMS_SIGN_NAME` / `FAQ_CONSOLE_SMS_TEMPLATE_CODE` / `FAQ_CONSOLE_SMS_TIMEOUT` / `FAQ_CONSOLE_SMS_LOG_CODE` / `FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD` / `FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE` | true / 空 / 空 / 空 / 空 / 5s / false / code / 0 | mock 只打日志且手机号掩码，验证码默认不落日志；生产必须关 mock 并配 http/https 网关，未配 url 启动失败；`prod` profile 下 mock 会拒绝启动 |
+| 门户短信 | `FAQ_CONSOLE_SMS_MOCK_ENABLED` / `FAQ_CONSOLE_SMS_URL` / `FAQ_CONSOLE_SMS_TOKEN` / `FAQ_CONSOLE_SMS_SIGN_NAME` / `FAQ_CONSOLE_SMS_TEMPLATE_CODE` / `FAQ_CONSOLE_SMS_TIMEOUT` / `FAQ_CONSOLE_SMS_LOG_CODE` / `FAQ_CONSOLE_SMS_RESPONSE_CODE_FIELD` / `FAQ_CONSOLE_SMS_RESPONSE_SUCCESS_CODE` | true / 空 / 空 / 空 / 空 / 5s / false / code / 0 | `URL` 是单网关兼容通道：通道表为空时才用它。生产推荐关掉 mock，在管理台「短信通道」配多条（支持 `GENERIC_HTTP` / `ALIYUN`）；mock 下注册场景默认拒绝，开 `LOG_CODE` 当且仅当联调；`prod` profile 下 mock 会拒绝启动 |
+| 短信通道池 | 无独立环境变量 | 表驱动 | 通道存在 `sms_channel` 表，含优先级、日配额、熔断计数与失败摘要；连续失败 5 次熔断 5 分钟；密钥用 `FAQ_CONSOLE_SECRET_KEY` 加密入库 |
+| 门户注册 | `FAQ_CONSOLE_FREE_PLAN` / `FAQ_CONSOLE_REGISTER_PER_IP_PER_DAY` | FREE / 2 | 注册直接进免费档，无试用期；同 IP 每日注册数上限，挡批量小号刷额度 |
 | 月结账单 | `FAQ_BILLING_BILL_JOB_ENABLED` | true | 每月 1 日 02:00 生成上月账单并尝试余额扣款；cron 可用 `faq.billing.bill-cron` 覆盖；账单按 `(tenant_id, period)` 唯一，重复执行不重复出账 |
 | 额度闸门 | `FAQ_BILLING_QUOTA_GATE_ENABLED` | true | 生成前的套餐/余额/未付账单检查；关闭后只保留召回与原有生成逻辑 |
-| 试用降档 | `FAQ_BILLING_TRIAL_EXPIRY_ENABLED` / `FAQ_BILLING_TRIAL_EXPIRY_CRON` / `FAQ_BILLING_TRIAL_PLAN` | true / `0 30 1 * * ?` / TRIAL | 每天 01:30 把过期试用租户降到 FREE；试用套餐编码与注册开通共用同一个变量；多实例会重复执行，但更新幂等 |
+| 试用降档 | `FAQ_BILLING_TRIAL_EXPIRY_ENABLED` / `FAQ_BILLING_TRIAL_EXPIRY_CRON` / `FAQ_BILLING_TRIAL_PLAN` | false / `0 30 1 * * ?` / TRIAL | 试用档已下线，任务默认不装配；只有显式开启才会把存量 TRIAL 租户降到 FREE（V45 迁移已做一次性清理） |
+| 平台模型 | `FAQ_PLATFORM_MODEL_BASE_URL` / `_API_KEY` / `_NAME` / `_ENABLED` / `FAQ_PLATFORM_MODEL_STABLE_*` | 空 / 空 / 空 / false | 保底档全租户共享；稳定档 `STABLE_*` 缺省沿用保底配置，独立上游时再覆盖；token 按套餐倍率（默认 2 倍）计额度 |
 | 付费到期 | `FAQ_BILLING_GRACE_DAYS` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_ENABLED` / `FAQ_BILLING_SUBSCRIPTION_EXPIRY_CRON` | 3 / true / `0 45 1 * * ?` | 付费套餐到期后宽限 3 天，超过后每天 01:45 降到 FREE；只改套餐与配额，不删数据 |
 | 自动续订 | `FAQ_BILLING_AUTO_RENEW_ENABLED` / `FAQ_BILLING_AUTO_RENEW_DAYS` / `FAQ_BILLING_AUTO_RENEW_CRON` | true / 3 / `0 15 2 * * ?` | 每天 02:15 扫到期前 N 天的订阅，按余额扣月费并延长；余额不足只告警，不自动关开关 |
 | 开放接口 | `FAQ_OPENAPI_STORE` / `FAQ_CLUSTER_ENABLED` / `FAQ_TENANT_CACHE_TTL` | memory / false / 60s | 多实例三项见下节 |

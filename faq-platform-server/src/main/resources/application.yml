@@ -225,7 +225,7 @@ faq:
     free-plan: ${FAQ_CONSOLE_FREE_PLAN:FREE}
     # 同一 IP 每天可注册的账号数，挡批量小号
     register-per-ip-per-day: ${FAQ_CONSOLE_REGISTER_PER_IP_PER_DAY:2}
-    # 已下线：保留字段仅为兼容旧配置，试用改由「注册即免费档」替代（V30 起 TRIAL 套餐停售）
+    # 已下线：保留字段仅为兼容旧配置，试用改由「注册即免费档」替代（V45 起 TRIAL 套餐停售）
     trial-days: ${FAQ_CONSOLE_TRIAL_DAYS:0}
     # 已下线：与 faq.billing.trial-plan 共用同一个环境变量，仅存量迁移脚本读取
     trial-plan: ${FAQ_BILLING_TRIAL_PLAN:TRIAL}
