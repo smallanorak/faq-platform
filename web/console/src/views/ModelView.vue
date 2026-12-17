@@ -3,9 +3,11 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { request } from '@/utils/request'
 
+type Source = 'PLATFORM' | 'STABLE' | 'CUSTOM'
+
 interface ModelView {
   id?: number
-  source: 'PLATFORM' | 'CUSTOM'
+  source: Source
   provider?: string
   baseUrl?: string
   model?: string
@@ -16,6 +18,8 @@ interface ModelView {
   lastCheckMsg?: string
   generateEnabled?: boolean
   customModelAllowed?: boolean
+  modelTier?: 'BASIC' | 'STABLE' | 'CUSTOM'
+  stableModelAllowed?: boolean
 }
 
 interface ProbeResult {
@@ -27,7 +31,7 @@ interface ProbeResult {
 
 interface ProbeLog {
   id: number
-  source: 'PLATFORM' | 'CUSTOM'
+  source: Source
   baseUrl?: string
   model?: string
   ok: boolean
@@ -42,16 +46,29 @@ const loading = ref(false)
 const probing = ref(false)
 const probeResult = ref<ProbeResult | null>(null)
 const probeLogs = ref<ProbeLog[]>([])
-const form = reactive({ source: 'PLATFORM', provider: 'OPENAI_COMPAT', baseUrl: '', model: '', apiKey: '' })
+const form = reactive({ source: 'PLATFORM' as Source, provider: 'OPENAI_COMPAT', baseUrl: '', model: '', apiKey: '' })
 
-/** 套餐未开放自有模型时，切换来源即拦截，不让用户填完再在保存/探测处吃报错 */
+/** 套餐是否开放稳定档 / 自有模型；未开放时在切换处就拦回，不让人填完再吃报错 */
+const stableAllowed = computed(() => current.value?.stableModelAllowed !== false)
 const customAllowed = computed(() => current.value?.customModelAllowed !== false)
 
+function sourceAllowed(source: Source) {
+  if (source === 'STABLE') return stableAllowed.value
+  if (source === 'CUSTOM') return customAllowed.value
+  return true
+}
+
 function onSourceChange(value: string | number | boolean | undefined) {
-  if (value === 'CUSTOM' && !customAllowed.value) {
-    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
-    form.source = 'PLATFORM'
-  }
+  const next = value as Source
+  if (sourceAllowed(next)) return
+  ElMessage.warning(next === 'STABLE' ? '当前套餐未开放平台稳定档，请升级套餐' : '当前套餐未开放自有模型，请升级套餐')
+  form.source = 'PLATFORM'
+}
+
+const sourceLabel = (source?: Source) => {
+  if (source === 'STABLE') return '平台稳定'
+  if (source === 'CUSTOM') return '自有模型'
+  return '平台保底'
 }
 
 async function loadProbes() {
@@ -76,8 +93,8 @@ async function load() {
 }
 
 async function save() {
-  if (form.source === 'CUSTOM' && !customAllowed.value) {
-    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
+  if (!sourceAllowed(form.source)) {
+    ElMessage.warning('当前套餐未开放该档位，请升级套餐')
     return
   }
   await request({
@@ -104,8 +121,8 @@ function probeError(error: unknown) {
 }
 
 async function probe() {
-  if (form.source === 'CUSTOM' && !customAllowed.value) {
-    ElMessage.warning('当前套餐不支持自有模型，请升级到专业版')
+  if (!sourceAllowed(form.source)) {
+    ElMessage.warning('当前套餐未开放该档位，请升级套餐')
     return
   }
   if (form.source === 'CUSTOM' && (!form.baseUrl.trim() || !form.model.trim())) {
@@ -159,39 +176,68 @@ const probeAlert = computed(() => {
   }
 })
 
+/** 三档的计费差异写在一处，避免用户切档后才发现额度扣得更快 */
+const tierCards = [
+  {
+    key: 'PLATFORM',
+    title: '平台保底',
+    tag: '默认',
+    desc: '共享通道，按套餐额度 1:1 计 token；高峰期可能排队。'
+  },
+  {
+    key: 'STABLE',
+    title: '平台稳定',
+    tag: 'token ×2',
+    desc: '独立通道优先调度，token 按 2 倍计入套餐额度，单价不变。'
+  },
+  {
+    key: 'CUSTOM',
+    title: '自有模型',
+    tag: 'token 不计费',
+    desc: '填自己的 Base URL 与 Key，token 只统计不扣额度，调用次数照常计。'
+  }
+] as const
+
 onMounted(load)
 </script>
 
 <template>
   <div>
     <h2 class="page-title">模型设置</h2>
-    <p class="page-sub">平台默认模型由平台统一配置；自有模型需套餐支持，Key 加密保存，查询时只显示掩码。</p>
+    <p class="page-sub">三选一：平台保底 / 平台稳定 / 自有模型。自有模型的 Key 加密保存，查询只回掩码。</p>
 
     <el-row :gutter="18">
       <el-col :xs="24" :sm="14">
         <el-card v-loading="loading">
-          <template #header><b>模型来源</b></template>
+          <template #header><b>模型通道</b></template>
           <el-radio-group v-model="form.source" @change="onSourceChange">
-            <el-radio-button value="PLATFORM">平台默认</el-radio-button>
-            <el-radio-button value="CUSTOM">自有模型</el-radio-button>
+            <el-radio-button value="PLATFORM">平台保底</el-radio-button>
+            <el-radio-button value="STABLE" :disabled="!stableAllowed">平台稳定</el-radio-button>
+            <el-radio-button value="CUSTOM" :disabled="!customAllowed">自有模型</el-radio-button>
           </el-radio-group>
 
+          <div class="tier-grid">
+            <div
+              v-for="card in tierCards"
+              :key="card.key"
+              class="tier"
+              :class="{ active: form.source === card.key, disabled: !sourceAllowed(card.key) }"
+            >
+              <div class="tier-head">
+                <b>{{ card.title }}</b>
+                <el-tag size="small" effect="plain">{{ card.tag }}</el-tag>
+              </div>
+              <p>{{ card.desc }}</p>
+            </div>
+          </div>
+
           <el-alert
-            v-if="!customAllowed"
+            v-if="!stableAllowed || !customAllowed"
             type="warning"
             :closable="false"
             show-icon
-            style="margin-top: 12px"
-            title="当前套餐未开放自有模型，切到自有模型会被拦回平台默认；升级到专业版后可用。"
-          />
-
-          <el-alert
-            v-if="form.source === 'PLATFORM'"
-            type="info"
-            :closable="false"
-            show-icon
-            style="margin-top: 12px"
-            title="平台默认模型是所有租户共享的通道：高峰期供应商并发受限时可能排队等待、延迟升高或返回 429；自有模型（专业版）使用独立配额。"
+            style="margin-top: 4px"
+            :title="`当前套餐未开放：${!stableAllowed ? '平台稳定档' : ''}${!stableAllowed && !customAllowed ? '、' : ''}${!customAllowed ? '自有模型' : ''}，升级后可切换。`"
           />
 
           <el-form v-if="form.source === 'CUSTOM'" label-position="top" style="margin-top: 18px">
@@ -205,13 +251,6 @@ onMounted(load)
               <el-input v-model="form.apiKey" type="password" show-password placeholder="sk-..." />
             </el-form-item>
           </el-form>
-          <el-alert
-            v-if="customAllowed"
-            type="info"
-            :closable="false"
-            show-icon
-            title="平台默认模型由平台承担调用费用；切换到自有模型后 token 从你的套餐额度里扣。"
-          />
 
           <div class="actions">
             <el-button :loading="probing" @click="probe">测试连接</el-button>
@@ -232,11 +271,16 @@ onMounted(load)
         <el-card>
           <template #header><b>当前状态</b></template>
           <el-descriptions :column="1" border>
-            <el-descriptions-item label="来源">{{ current?.source === 'CUSTOM' ? '自有模型' : '平台默认' }}</el-descriptions-item>
+            <el-descriptions-item label="通道">{{ sourceLabel(current?.source) }}</el-descriptions-item>
             <el-descriptions-item label="Base URL">{{ current?.baseUrl || '未配置' }}</el-descriptions-item>
             <el-descriptions-item label="模型">{{ current?.model || '未配置' }}</el-descriptions-item>
             <el-descriptions-item label="Key">
-              {{ current?.keyMasked || (current?.source === 'CUSTOM' ? '不适用' : '未配置') }}
+              {{ current?.keyMasked || (current?.source === 'CUSTOM' ? '未配置' : '平台托管') }}
+            </el-descriptions-item>
+            <el-descriptions-item label="计费">
+              <span v-if="current?.source === 'CUSTOM'">token 只统计不计费，调用次数照常计</span>
+              <span v-else-if="current?.source === 'STABLE'">token 按 2 倍计入套餐额度</span>
+              <span v-else>token 按 1:1 计入套餐额度</span>
             </el-descriptions-item>
             <el-descriptions-item v-if="current?.source !== 'CUSTOM'" label="生成链路">
               <el-tag :type="current?.generateEnabled ? 'success' : 'info'" size="small">
@@ -266,8 +310,8 @@ onMounted(load)
         <el-table-column label="时间" width="165">
           <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
         </el-table-column>
-        <el-table-column label="来源" width="100">
-          <template #default="{ row }">{{ row.source === 'CUSTOM' ? '自有模型' : '平台默认' }}</template>
+        <el-table-column label="通道" width="110">
+          <template #default="{ row }">{{ sourceLabel(row.source) }}</template>
         </el-table-column>
         <el-table-column label="结果" width="110">
           <template #default="{ row }">
@@ -292,6 +336,45 @@ onMounted(load)
 </template>
 
 <style scoped>
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 10px;
+  margin: 16px 0 12px;
+}
+
+.tier {
+  border: 1px solid var(--faq-border);
+  border-radius: var(--faq-radius-md);
+  padding: 10px 12px;
+  background: var(--faq-bg-fill);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.tier.active {
+  border-color: var(--faq-primary);
+  background: var(--faq-primary-soft, rgba(45, 106, 230, 0.06));
+}
+
+.tier.disabled {
+  opacity: 0.55;
+}
+
+.tier-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.tier p {
+  margin: 6px 0 0;
+  color: var(--faq-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
 .actions {
   display: flex;
   justify-content: flex-end;
@@ -325,4 +408,3 @@ onMounted(load)
   line-height: 1.5;
 }
 </style>
-
