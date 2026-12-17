@@ -44,7 +44,16 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
     private static final String SOURCE_PLATFORM = "PLATFORM";
 
+    private static final String SOURCE_STABLE = "STABLE";
+
     private static final String SOURCE_CUSTOM = "CUSTOM";
+
+    /** 租户当前档位：平台保底 / 平台稳定 / 自有模型。 */
+    private static final String TIER_BASIC = "BASIC";
+
+    private static final String TIER_STABLE = "STABLE";
+
+    private static final String TIER_CUSTOM = "CUSTOM";
 
     private final JdbcTemplate jdbc;
 
@@ -60,6 +69,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
     private final PlatformModel platformModel;
 
+    /** 平台稳定档模型：与保底档共用同一套 OpenAI 兼容协议，仅模型与通道不同。 */
+    private final PlatformModel stableModel;
+
     private final Map<Long, CachedOverride> overrides = new ConcurrentHashMap<>();
 
     public TenantModelConfigService(
@@ -68,7 +80,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             ApplicationEventPublisher events,
             Duration cacheTtl,
             Duration probeTimeout) {
-        this(jdbc, cipher, events, cacheTtl, probeTimeout, PlatformModel.absent());
+        this(jdbc, cipher, events, cacheTtl, probeTimeout, PlatformModel.absent(), PlatformModel.absent());
     }
 
     public TenantModelConfigService(
@@ -78,6 +90,17 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             Duration cacheTtl,
             Duration probeTimeout,
             PlatformModel platformModel) {
+        this(jdbc, cipher, events, cacheTtl, probeTimeout, platformModel, PlatformModel.absent());
+    }
+
+    public TenantModelConfigService(
+            JdbcTemplate jdbc,
+            SecretCipher cipher,
+            ApplicationEventPublisher events,
+            Duration cacheTtl,
+            Duration probeTimeout,
+            PlatformModel platformModel,
+            PlatformModel stableModel) {
         this.jdbc = jdbc;
         this.cipher = cipher;
         this.events = events;
@@ -88,22 +111,29 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 .build();
         this.probeTimeout = probeTimeout;
         this.platformModel = platformModel == null ? PlatformModel.absent() : platformModel;
+        this.stableModel = stableModel == null ? PlatformModel.absent() : stableModel;
     }
 
-    /** 门户查询：没有有效配置时返回 PLATFORM 视图。 */
+    /**
+     * 门户查询：档位不是 CUSTOM 时统一回平台视图，避免"库里还留着旧的自有配置"造成界面与实际不一致。
+     */
     public ModelView current(long tenantId) {
+        String tier = modelTier(tenantId);
+        if (!TIER_CUSTOM.equals(tier)) {
+            return platformView(tenantId, tier);
+        }
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT id, source, provider, base_url, model, api_key_enc, enabled, last_check_at, "
                         + "last_check_ok, last_check_msg FROM tenant_model_config "
                         + "WHERE tenant_id = ? AND deleted = 0 ORDER BY id DESC LIMIT 1",
                 tenantId);
         if (rows.isEmpty()) {
-            return platformView(tenantId);
+            return platformView(tenantId, TIER_BASIC);
         }
         Map<String, Object> row = rows.get(0);
         return new ModelView(
                 toLong(row.get("id")),
-                String.valueOf(row.get("source")),
+                SOURCE_CUSTOM,
                 row.get("provider") == null ? "OPENAI_COMPAT" : String.valueOf(row.get("provider")),
                 row.get("base_url") == null ? "" : String.valueOf(row.get("base_url")),
                 row.get("model") == null ? "" : String.valueOf(row.get("model")),
@@ -113,27 +143,61 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                 row.get("last_check_ok") == null ? null : toBoolean(row.get("last_check_ok")),
                 row.get("last_check_msg") == null ? null : String.valueOf(row.get("last_check_msg")),
                 true,
-                customModelAllowed(tenantId));
+                customModelAllowed(tenantId),
+                tier,
+                stableModelAllowed(tenantId));
     }
 
-    /** 平台默认模型的视图：把平台侧实际配置的模型名与生成链路状态带给门户，便于自查。 */
-    private ModelView platformView(long tenantId) {
-        return ModelView.platform(platformModel, customModelAllowed(tenantId));
+    /** 平台侧模型的视图：把平台实际配置的模型名、生成链路状态与档位一起带给门户。 */
+    private ModelView platformView(long tenantId, String tier) {
+        PlatformModel model = TIER_STABLE.equals(tier) ? stableModel : platformModel;
+        return ModelView.platform(model, customModelAllowed(tenantId), stableModelAllowed(tenantId), tier);
     }
 
-    /** 保存配置：PLATFORM 只清掉自有配置；CUSTOM 校验套餐开关与必填项。 */
+    /** 租户当前档位；旧库没有 model_tier 列时按保底档处理。 */
+    public String modelTier(long tenantId) {
+        try {
+            List<Map<String, Object>> rows =
+                    jdbc.queryForList("SELECT model_tier FROM tenant WHERE id = ? AND deleted = 0", tenantId);
+            if (rows.isEmpty() || rows.get(0).get("model_tier") == null) {
+                return TIER_BASIC;
+            }
+            String tier = String.valueOf(rows.get(0).get("model_tier")).trim().toUpperCase(Locale.ROOT);
+            return TIER_STABLE.equals(tier) || TIER_CUSTOM.equals(tier) ? tier : TIER_BASIC;
+        } catch (RuntimeException ex) {
+            log.debug("读取租户模型档位失败，按保底档处理：tenantId={}", tenantId, ex);
+            return TIER_BASIC;
+        }
+    }
+
+    private void setTier(long tenantId, String tier) {
+        try {
+            jdbc.update("UPDATE tenant SET model_tier = ? WHERE id = ? AND deleted = 0", tier, tenantId);
+        } catch (RuntimeException ex) {
+            // 列还没上线时不阻断配置保存：模型仍然按新配置生效，只是档位统计不准
+            log.warn("[tenant={}] 更新模型档位失败，待执行 V33 迁移：{}", tenantId, ex.getMessage());
+        }
+        invalidate(tenantId);
+    }
+
+    /** 保存配置：PLATFORM 回到保底档；STABLE 切平台稳定档；CUSTOM 校验套餐开关与必填项。 */
     public ModelView save(long tenantId, SaveCommand command, Long operatorId) {
         String source = command.source() == null
                 ? SOURCE_PLATFORM
-                : command.source().trim().toUpperCase();
+                : command.source().trim().toUpperCase(Locale.ROOT);
         if (SOURCE_PLATFORM.equals(source)) {
-            jdbc.update("UPDATE tenant_model_config SET deleted = 1 WHERE tenant_id = ? AND deleted = 0", tenantId);
-            invalidate(tenantId);
+            setTier(tenantId, TIER_BASIC);
             publish("MODEL_CONFIG_RESET", tenantId, "source=PLATFORM", operatorId);
-            return platformView(tenantId);
+            return current(tenantId);
+        }
+        if (SOURCE_STABLE.equals(source)) {
+            requireStableModelAllowed(tenantId);
+            setTier(tenantId, TIER_STABLE);
+            publish("MODEL_CONFIG_SWITCH", tenantId, "source=STABLE", operatorId);
+            return current(tenantId);
         }
         if (!SOURCE_CUSTOM.equals(source)) {
-            throw new BizException(ErrorCode.PARAM_INVALID, "source 只能是 PLATFORM 或 CUSTOM");
+            throw new BizException(ErrorCode.PARAM_INVALID, "source 只能是 PLATFORM / STABLE / CUSTOM");
         }
         requireCustomModelAllowed(tenantId);
         String baseUrl = trimToNull(command.baseUrl());
@@ -186,7 +250,7 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     id,
                     tenantId);
         }
-        invalidate(tenantId);
+        setTier(tenantId, TIER_CUSTOM);
         publish("MODEL_CONFIG_SAVE", tenantId, "source=CUSTOM, model=" + model, operatorId);
         return current(tenantId);
     }
@@ -198,9 +262,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     public ProbeResult probe(long tenantId, SaveCommand command) {
         String source = command.source() == null
                 ? SOURCE_PLATFORM
-                : command.source().trim().toUpperCase();
+                : command.source().trim().toUpperCase(Locale.ROOT);
         if (SOURCE_PLATFORM.equals(source)) {
-            ProbeResult result = probePlatform();
+            ProbeResult result = probePlatform(platformModel, "平台保底档");
             recordProbe(
                     tenantId,
                     SOURCE_PLATFORM,
@@ -209,10 +273,22 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     result);
             return result;
         }
+        if (SOURCE_STABLE.equals(source)) {
+            ProbeResult result = stableModelAllowed(tenantId)
+                    ? probePlatform(stableModel, "平台稳定档")
+                    : ProbeResult.notConfigured("当前套餐未开放平台稳定档，请升级套餐后再试");
+            recordProbe(
+                    tenantId,
+                    SOURCE_STABLE,
+                    trimToNull(stableModel.baseUrl()),
+                    trimToNull(stableModel.model()),
+                    result);
+            return result;
+        }
         String baseUrl = trimToNull(command.baseUrl());
         String model = trimToNull(command.model());
         if (!customModelAllowed(tenantId)) {
-            ProbeResult result = ProbeResult.notConfigured("当前套餐不支持自有模型，请升级到专业版");
+            ProbeResult result = ProbeResult.notConfigured("当前套餐未开放自有模型，请先升级套餐");
             recordProbe(tenantId, SOURCE_CUSTOM, baseUrl, model, result);
             return result;
         }
@@ -290,23 +366,22 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
     }
 
-    /** 平台默认模型探测：按平台侧真实配置组装请求；缺项如实说明，配置齐全就发真实请求。 */
-    private ProbeResult probePlatform() {
-        String baseUrl = trimToNull(platformModel.baseUrl());
-        String model = trimToNull(platformModel.model());
-        String facts = "平台默认配置：模型=" + (model == null ? "未配置" : model)
+    /** 平台侧模型探测：按该档位真实配置组装请求；缺项如实说明，配置齐全就发真实请求。 */
+    private ProbeResult probePlatform(PlatformModel platform, String labelPrefix) {
+        String baseUrl = trimToNull(platform.baseUrl());
+        String model = trimToNull(platform.model());
+        String facts = labelPrefix + "配置：模型=" + (model == null ? "未配置" : model)
                 + "，Base URL=" + (baseUrl == null ? "未配置" : baseUrl)
-                + "，API Key=" + (platformModel.keyConfigured() ? "已配置" : "未配置");
+                + "，API Key=" + (platform.keyConfigured() ? "已配置" : "未配置");
         if (baseUrl == null || model == null) {
-            return ProbeResult.notConfigured(facts + "；缺 base-url 或 model（faq.plugin.llm.openai.*），无法发起测试");
+            return ProbeResult.notConfigured(facts + "；缺 base-url 或 model，无法发起测试");
         }
-        if (!platformModel.keyConfigured()) {
-            return ProbeResult.notConfigured(facts + "；缺 API Key（FAQ_LLM_API_KEY），无法发起真实请求");
+        if (!platform.keyConfigured()) {
+            return ProbeResult.notConfigured(facts + "；缺 API Key，无法发起真实请求");
         }
-        String label = "平台默认模型 " + model
-                + "（平台共享通道，供应商并发受限时可能排队等待或返回 429）"
-                + (platformModel.enabled() && platformModel.generateStepEnabled() ? "" : "；生成链路未启用，仅手动探测");
-        return sendProbe(baseUrl, model, platformModel.apiKey().trim(), label);
+        String label = labelPrefix + " " + model
+                + (platform.enabled() && platform.generateStepEnabled() ? "" : "；生成链路未启用，仅手动探测");
+        return sendProbe(baseUrl, model, platform.apiKey().trim(), label);
     }
 
     /** 发一条 8 token 的最小请求；label 非空时作为成功/失败消息前缀。 */
@@ -412,6 +487,14 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
     }
 
     private LlmOverride loadOverride(long tenantId) {
+        String tier = modelTier(tenantId);
+        if (TIER_STABLE.equals(tier)) {
+            // 稳定档走平台第二套模型：缺项时回落全局配置，不让一次漏配把生成打挂
+            return stableOverride();
+        }
+        if (!TIER_CUSTOM.equals(tier)) {
+            return null;
+        }
         String cipherText;
         String baseUrl;
         String model;
@@ -447,8 +530,17 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
     }
 
-    private Optional<String> storedKey(long tenantId) {
-        List<Map<String, Object>> rows = jdbc.queryForList(
+    /** 稳定档的平台模型覆盖；平台侧没配全时返回 null，由全局默认配置兜底。 */
+    private LlmOverride stableOverride() {
+        String baseUrl = trimToNull(stableModel.baseUrl());
+        String model = trimToNull(stableModel.model());
+        if (baseUrl == null || model == null || !stableModel.keyConfigured()) {
+            return null;
+        }
+        return new LlmOverride(baseUrl, model, stableModel.apiKey().trim());
+    }
+
+    private Optional<String> storedKey(long tenantId) {        List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT api_key_enc FROM tenant_model_config WHERE tenant_id = ? AND deleted = 0 "
                         + "ORDER BY id DESC LIMIT 1",
                 tenantId);
@@ -460,7 +552,27 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
 
     private void requireCustomModelAllowed(long tenantId) {
         if (!customModelAllowed(tenantId)) {
-            throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "当前套餐不支持自有模型，请升级到专业版");
+            throw new BizException(ErrorCode.BIL_PLAN_UNSUPPORTED, "当前套餐未开放自有模型，请先升级套餐");
+        }
+    }
+
+    private void requireStableModelAllowed(long tenantId) {
+        if (!stableModelAllowed(tenantId)) {
+            throw new BizException(ErrorCode.BIL_MODEL_TIER_NOT_ALLOWED, "当前套餐未开放平台稳定档，请升级套餐");
+        }
+    }
+
+    /** 套餐是否开放平台稳定档；列不存在或查询异常时按不开放处理（保守优先，不影响保底档可用）。 */
+    private boolean stableModelAllowed(long tenantId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT p.allow_stable_model FROM tenant t JOIN plan p ON p.code = t.plan_code "
+                            + "WHERE t.id = ? AND t.deleted = 0",
+                    tenantId);
+            return !rows.isEmpty() && toBoolean(rows.get(0).get("allow_stable_model"));
+        } catch (RuntimeException ex) {
+            log.debug("读取套餐稳定档开关失败，按不开放处理：tenantId={}", tenantId, ex);
+            return false;
         }
     }
 
@@ -581,6 +693,8 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
      * @param keyMasked          Key 永不回明文，只给一个固定掩码提示「已配置」
      * @param generateEnabled    平台默认模型是否接入生成链路；自有模型固定为 true，前端据此展示状态
      * @param customModelAllowed 当前套餐是否开放自有模型；false 时前端在切换来源时就提示，不必等保存/探测报错
+     * @param modelTier          当前档位：BASIC / STABLE / CUSTOM
+     * @param stableModelAllowed 当前套餐是否开放平台稳定档
      */
     public record ModelView(
             Long id,
@@ -594,7 +708,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
             Boolean lastCheckOk,
             String lastCheckMsg,
             Boolean generateEnabled,
-            Boolean customModelAllowed) {
+            Boolean customModelAllowed,
+            String modelTier,
+            Boolean stableModelAllowed) {
 
         public static ModelView platform() {
             return platform(PlatformModel.absent(), true);
@@ -605,10 +721,15 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
         }
 
         public static ModelView platform(PlatformModel platform, boolean customModelAllowed) {
+            return platform(platform, customModelAllowed, false, "BASIC");
+        }
+
+        public static ModelView platform(
+                PlatformModel platform, boolean customModelAllowed, boolean stableModelAllowed, String modelTier) {
             PlatformModel model = platform == null ? PlatformModel.absent() : platform;
             return new ModelView(
                     null,
-                    "PLATFORM",
+                    "BASIC".equals(modelTier) || modelTier == null ? "PLATFORM" : modelTier,
                     "OPENAI_COMPAT",
                     model.baseUrl() == null ? "" : model.baseUrl(),
                     model.model() == null ? "" : model.model(),
@@ -618,7 +739,9 @@ public class TenantModelConfigService implements TenantLlmConfigStore {
                     null,
                     null,
                     model.generateStepEnabled() && model.enabled(),
-                    customModelAllowed);
+                    customModelAllowed,
+                    modelTier == null ? "BASIC" : modelTier,
+                    stableModelAllowed);
         }
     }
 
