@@ -31,7 +31,8 @@ const router = createRouter({
         { path: 'plans', name: 'plans', component: () => import('@/views/PlanView.vue'), meta: { scope: 'platform', title: '套餐规则' } },
         { path: 'apps', name: 'apps', component: () => import('@/views/AppView.vue'), meta: { scope: 'platform', title: '接入凭据' } },
         { path: 'tokens', name: 'tokens', component: () => import('@/views/TokenView.vue'), meta: { scope: 'platform', title: '管理令牌' } },
-        { path: 'usage', name: 'usage', component: () => import('@/views/UsageView.vue'), meta: { scope: 'platform', title: '租户用量' } }
+        { path: 'usage', name: 'usage', component: () => import('@/views/UsageView.vue'), meta: { scope: 'platform', title: '租户用量' } },
+        { path: 'sms', name: 'sms', component: () => import('@/views/SmsView.vue'), meta: { scope: 'platform', title: '短信通道' } }
       ]
     },
     { path: '/:pathMatch(.*)*', redirect: '/' }

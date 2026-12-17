@@ -188,7 +188,8 @@ const groups: NavGroup[] = [
       { path: '/plans', label: '套餐规则', rail: '套餐' },
       { path: '/apps', label: '接入凭据', rail: '凭据' },
       { path: '/tokens', label: '管理令牌', rail: '令牌' },
-      { path: '/usage', label: '租户用量', rail: '用量' }
+      { path: '/usage', label: '租户用量', rail: '用量' },
+      { path: '/sms', label: '短信通道', rail: '短信' }
     ]
   },
   {
