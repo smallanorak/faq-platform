@@ -3,9 +3,16 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.6.0] - 2026-12-18
 
 ### Changed
+
+- 套餐与准入重构（2026-12-17）：TRIAL 试用与 PAYG 按量付费下线，注册即开通 FREE，不再有试用期；免费额度为 1,000 次生成 / 50 万 token / 500 条 FAQ / 5 QPS。
+- token 超量计价单位由「分 / 千 token」改为「分 / 百万 token」，默认 400 分/百万，账单金额与真实成本对齐。
+- BYOK 全档开放（FREE 限 1 个 Key），用自有模型时 token 只统计不计费，账单只算调用与容量；用量页把自有与平台 token 分开展示。
+- 平台模型分「保底」「稳定」两档，稳定档 2 倍单价，门户可切档。
+- 注册必须短信验证码，同一 IP 每日 2 次；短信改多通道池，按 priority 故障切换，单通道连续失败 5 次熔断 5 分钟。
+- 新增只读演示账套 `demo/Demo@2026`，任何写操作返回 40301；数据库迁移 V41–V46。
 
 - 门户视觉对齐（阶段一二三）：新建 `web/console/src/composables/useMediaQuery.ts` 与 `utils/labels.ts`、`utils/chart.ts`，门户与管理台共用同一套断点判断与枚举中文名；12 处 `el-col` 全部补 `:xs="24"` 断点，计费概览改等宽网格（560 以下两列、充值按钮整行），KPI 改固定四列、手机两列；弹窗/抽屉补 `max-width`。
 - 门户列表手机端卡片化：FAQ、接入凭据、账单、流水、敏感词、未命中 Top 10 在 768 以下切成 `.mobile-cards`，与操作同屏，桌面仍渲染表格，两套 DOM 互斥。
@@ -62,9 +69,9 @@
 - 平台支付配置接口：`GET/PUT /api/v1/platform/payment-channel`、`DELETE /api/v1/platform/payment-channel/{id}`，apiKey 只写不读（列表回 `******`），留空表示沿用旧密文。
 - 登录按 IP 限流：同一来源每分钟默认 10 次（`faq.console.login-per-ip-per-minute`），与账号级失败锁定叠加。
 - 短信通道动态配置：`faq.console.sms.mock-enabled` 默认 true，只把场景/手机号/验证码打到日志；切 false 后走 `faq.console.sms.url` 的 JSON 网关（可配 Bearer token、签名、模板、超时）。投递失败会作废本次验证码，避免立即重发被冷却卡住。
-- 试用到期降档：每天 01:30 把过期的 TRIAL 租户降到 FREE（`faq.billing.trial-expiry-enabled`、`trial-expiry-cron`），只改套餐/配额并清空到期时间，不删数据和余额。
+- 试用到期降档：每天 01:30 把过期的 TRIAL 租户降到 FREE（`faq.billing.trial-expiry-enabled`、`trial-expiry-cron`），只改套餐/配额并清空到期时间，不删数据和余额。**该能力随 0.6.0 下线 TRIAL 一并停用，保留作历史记录。**
 - 免费档额度改为调用与 token 双维度：V26 将 FREE 的 `included_tokens` 调整为 20 万（按约 2,000 token/次拟合 100 次），`BillingQuotaGate` 在任一额度触顶时拒绝生成。
-- 试用到期提醒：`/api/v1/console/auth/me` 回 `trialEndsAt`，门户在到期前 7 天起展示剩余天数与升级入口。
+- 试用到期提醒：`/api/v1/console/auth/me` 回 `trialEndsAt`，门户在到期前 7 天起展示剩余天数与升级入口。**该提示随 0.6.0 下线 TRIAL 一并移除。**
 - `application-prod.yml`：生产 profile 默认关闭短信 mock、沙箱支付与 devCode 回显，并开启 Secure Cookie。
 
 ### Fixed
@@ -83,7 +90,7 @@
 - mock 短信启动时打 WARN；真实模式只接受 http/https 绝对地址，避免配成相对路径后到发送时才失败。
 - 短信日志隐私：mock 模式手机号掩码，验证码默认不落日志；只有显式设置 `faq.console.sms.log-code=true` 才输出验证码。
 - 真实短信不再只看 HTTP 2xx：解析响应体 `code`（可配置字段与成功值）和 `success`，HTTP 200 + 业务错误码会按失败处理并作废本次验证码。
-- 试用降档任务不再硬编码 `TRIAL`：读取 `faq.billing.trial-plan`，与注册开通使用同一变量，避免配置漂移后扫不到租户。
+- 试用降档任务不再硬编码 `TRIAL`：读取 `faq.billing.trial-plan`，与注册开通使用同一变量，避免配置漂移后扫不到租户。**0.6.0 起 TRIAL 已下线，该任务不再有可处理租户。**
 
 ### Changed
 
