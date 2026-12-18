@@ -2,16 +2,16 @@
 
 [![build](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml/badge.svg)](https://github.com/smallanorak/faq-platform/actions/workflows/build.yml)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](http://www.nohub.site/console/)
+[![demo](https://img.shields.io/badge/demo-%E5%9C%A8%E7%BA%BF%E8%AF%95%E7%94%A8-2563eb)](https://www.nohub.site/console/)
 
 **一套自己部署的 FAQ + 智能客服。** 知识库集中维护，命中直接回答，没命中交给模型；带多轮会话、流式输出、网页客服挂件、多租户和套餐计费，可私有化也可托管。默认只依赖 MySQL，2C4G 能跑。
 
 ## 在线体验
 
-**先看效果**：[演示账号](http://www.nohub.site/console/) `demo` / `Demo@2026`，只读进入演示租户，不用注册就能提问。
+**先看效果**：[演示账号](https://www.nohub.site/console/) `demo` / `Demo@2026`，只读进入演示租户，不用注册就能提问。
 **注册就能用**：手机号 + 短信验证码注册，立刻开通免费档（1,000 次调用 / 50 万 token / 500 条 FAQ / 5 QPS，无试用期）。登录后自己申请接入凭据、导入 FAQ、配模型、看用量和账单，不用装环境，也不用找运营开账号。
 
-- [管理台](http://www.nohub.site/faq/admin/)：平台运营视角，FAQ 治理、租户管理、接入凭据与用量
+- [管理台](https://www.nohub.site/faq/admin/)：平台运营视角，FAQ 治理、租户管理、接入凭据与用量
 - [零安装静态演示](https://smallanorak.github.io/faq-platform/)：500 条演示 FAQ 跑在浏览器里，只看召回结果和未命中提示
 
 | 自助门户 · 开通引导 | 接入管理 · 自助凭据 | 用量与账单 |
@@ -38,10 +38,10 @@
 
 | 入口 | 地址 | 给谁用 |
 | --- | --- | --- |
-| 自助门户 | `http://www.nohub.site/console/` | 租户自己：注册、开通、建凭据、导 FAQ、看用量账单 |
-| 管理台 | `http://www.nohub.site/faq/admin/` | 平台运营：FAQ 治理、租户管理、接入凭据、管理令牌 |
-| 开放接口 | `http://www.nohub.site/openapi/v1/qa/ask` | 外部系统：AppKey + HMAC 签名调用 |
-| Agent 兼容接口 | `http://www.nohub.site/v1` | Dify / LangChain / OpenAI SDK：`Bearer sk-faq-<appId>.<secret>` |
+| 自助门户 | `https://www.nohub.site/console/` | 租户自己：注册、开通、建凭据、导 FAQ、看用量账单 |
+| 管理台 | `https://www.nohub.site/faq/admin/` | 平台运营：FAQ 治理、租户管理、接入凭据、管理令牌 |
+| 开放接口 | `https://www.nohub.site/openapi/v1/qa/ask` | 外部系统：AppKey + HMAC 签名调用 |
+| Agent 兼容接口 | `https://www.nohub.site/v1` | Dify / LangChain / OpenAI SDK：`Bearer sk-faq-<appId>.<secret>` |
 
 有 Docker 时不用装 JDK，镜像已在 GHCR，本地不编译：
 
@@ -289,7 +289,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1
 http://localhost:8080/admin/
 ```
 
-线上环境的入口是 `http://www.nohub.site/faq/admin/`（nginx 把 `/faq/` 反代到业务端口，管理口另起在 8085 仅供健康检查）。
+线上环境的入口是 `https://www.nohub.site/faq/admin/`（nginx 把 `/faq/` 反代到业务端口，管理口另起在 8085 仅供健康检查）。
 
 **产物基址**：仓库里提交的 `static/admin` 按 `/faq/admin/` 基址构建（CI 会逐字节比对，`ADMIN_BASE=/faq/admin/`）。因此 jar 单独起在 8080 时，页面能打开但资源指向 `/faq/admin/assets/*`，没有 nginx 剥前缀会 404——本地联调请用 `npm run dev`，或临时 `npm run build:only` 生成 `/admin/` 基址的产物。线上不需要额外处理，`/faq/` 落到的就是带前缀的那份。
 
@@ -383,7 +383,7 @@ http://localhost:8080/admin/
 
 ## 自助门户（Vue3）
 
-管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 FREE 租户（无试用期），登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。线上地址 `http://www.nohub.site/console/`，本地跑起来后是 `http://localhost:8080/console`。
+管理台给平台运营用，自助门户给租户自己用：手机号注册即开通 FREE 租户（无试用期），登录后自助建凭据、导 FAQ、配模型、看用量、充值与订阅。线上地址 `https://www.nohub.site/console/`，本地跑起来后是 `http://localhost:8080/console`。
 
 ### 新用户注册与开通
 
