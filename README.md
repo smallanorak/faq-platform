@@ -53,7 +53,7 @@ docker compose -f docker/docker-compose-ghcr.yml up -d
 
 约 40 秒后打开 `http://localhost:8080/`（根路径会跳到演示页）。
 
-不想 clone 源码：从 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载 `faq-platform-quickstart-0.5.0.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ。
+不想 clone 源码：到 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 下载最新版 `faq-platform-quickstart-<版本>.zip`，解压后 `sh start.sh`（Windows 用 `start.cmd`），包里已有 jar、启动脚本与 500 条演示 FAQ；具体版本号以 Release 标题为准。
 
 没有 Docker，用本机 JDK 17：
 
@@ -213,7 +213,7 @@ powershell -ExecutionPolicy Bypass -File scripts/demo-up.ps1    # Windows
 curl http://localhost:8080/api/v1/tenant/capabilities -H "X-Admin-Token: local-admin-token"
 # {"recall":true,"filters":true,"rerank":false,"generate":false,"streaming":false,"embedding":false,
 #  "statistics":true,"plugins":["sensitive-word","llm-openai(disabled)","memory"],
-#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"0.5.0"}
+#  "steps":{"filter":true,"rerank":false,"generate":false},"buildVersion":"<当前版本>"}
 ```
 
 插件清单中带 `(disabled)` 后缀表示已装配但被步骤开关关闭。
@@ -555,9 +555,11 @@ mvn -o install
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.5.0</version>
+  <version>0.6.0</version>
 </dependency>
 ```
+
+`version` 跟随发版，以 [Releases](https://github.com/smallanorak/faq-platform/releases/latest) 的最新 tag 为准。
 
 ```java
 try (FaqClient c = FaqClient.builder()
@@ -1098,7 +1100,7 @@ Windows 上重新打包前**必须先停掉正在运行的服务**：`java -jar`
 
 ### CI 与覆盖率门禁
 
-`.github/workflows/build.yml`：推送到 `main` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（当前 672 个用例，其中 6 个 Testcontainers 集成用例在无 Docker 环境自动跳过），并执行前端 `typecheck + lint + Vitest + build + Playwright` 与 K8s preflight。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`：先校验 tag 提交在 `main` 上、tag 版本与 `pom.xml` 一致，再执行 `mvn verify` 和格式门禁，最后构建 jar 与 quickstart 包并发布 Release，不再用 `-DskipTests` 跳过测试。
+`.github/workflows/build.yml`：推送到 `main` 与所有 PR 都执行格式门禁（`-Pqa spotless:check`）与 `mvn -B verify`（全量单元测试 + 基于 Testcontainers 的集成用例，在无 Docker 环境自动跳过；用例数量以 CI 报告为准），并执行前端 `typecheck + lint + Vitest + build + Playwright` 与 K8s preflight。CI 启动 `mysql:8.0` service 容器，集成测试（`com.faqplatform.it`）通过 `FAQ_IT_JDBC_URL` 真实连库；本机既没有 Docker 也未配置该变量时，这些用例自动跳过，不影响只有 JDK 的环境。推送到 `main` 时额外构建镜像、推送到 GHCR 并做 `java -version` 冒烟；其它分支只做本地 compose 冒烟，不推镜像。打 `v*` tag 触发 `release.yml`：先校验 tag 提交在 `main` 上、tag 版本与 `pom.xml` 一致，再执行 `mvn verify` 和格式门禁，最后构建 jar 与 quickstart 包并发布 Release，不再用 `-DskipTests` 跳过测试。
 
 ### 分支约定
 
