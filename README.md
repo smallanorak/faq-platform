@@ -555,7 +555,7 @@ mvn -o install
 <dependency>
   <groupId>com.faqplatform</groupId>
   <artifactId>faq-client</artifactId>
-  <version>0.6.0</version>
+  <version>0.6.1</version>
 </dependency>
 ```
 

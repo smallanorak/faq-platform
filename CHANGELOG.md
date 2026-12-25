@@ -3,6 +3,13 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.1] - 2026-12-25
+
+### Added
+
+- 门户公开接口 `GET /api/v1/console/auth/client-ip`：接入方在自己的服务器上调用即可拿到平台看到的出口 IP 与建议 CIDR（IPv4 补 `/32`、IPv6 补 `/128`），用于申请凭据时填 IP 白名单，不再靠猜或临时放开策略。
+- 接入指南补充「系统自动注册」路径：对端系统用手机号 + 短信验证码完成控制台注册/登录 → 调 `client-ip` → 申请凭据 → 落库并使用，LiteERP 系统设置页已按此实现。
+
 ## [0.6.0] - 2026-12-18
 
 ### Changed

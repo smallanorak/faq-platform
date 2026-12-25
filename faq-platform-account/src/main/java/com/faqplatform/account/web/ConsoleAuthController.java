@@ -68,6 +68,15 @@ public class ConsoleAuthController {
         this.clientIpResolver = clientIpResolver;
     }
 
+    @Operation(
+            summary = "探测请求来源 IP",
+            description = "公开接口：接入方在自己的服务器上调用，拿到平台看到的出口 IP 与建议 CIDR，用于申请凭据时填 IP 白名单")
+    @GetMapping("/client-ip")
+    public ApiResponse<ClientIpView> clientIp(HttpServletRequest http) {
+        String ip = clientIpResolver.resolve(http);
+        return ApiResponse.ok(new ClientIpView(ip, ip.contains(":") ? ip + "/128" : ip + "/32"));
+    }
+
     @Operation(summary = "发送短信验证码", description = "同号 60 秒一次、同 IP 每小时有上限；注册场景在 mock 通道下直接拒绝，只允许登录场景联调")
     @PostMapping("/sms/send")
     public ApiResponse<SendSmsResult> send(@Valid @RequestBody SendSmsRequest request, HttpServletRequest http) {
@@ -202,6 +211,12 @@ public class ConsoleAuthController {
      * @param mock       是否走了 mock 短信通道；前端据此提示「测试模式」
      */
     public record SendSmsResult(int ttlSeconds, String devCode, boolean mock) {}
+
+    /**
+     * @param clientIp     平台解析出的来源 IP
+     * @param suggestedCidr 归一化后的白名单写法（IPv4 补 /32，IPv6 补 /128）
+     */
+    public record ClientIpView(String clientIp, String suggestedCidr) {}
 
     /**
      * @param phone      手机号
