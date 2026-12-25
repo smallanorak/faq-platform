@@ -7,7 +7,7 @@
     <parent>
         <groupId>com.faqplatform</groupId>
         <artifactId>faq-platform</artifactId>
-        <version>0.6.0</version>
+        <version>0.6.1</version>
     </parent>
 
     <artifactId>faq-platform-plugin</artifactId>
@@ -23,3 +23,4 @@
         <module>rerank-openai</module>
     </modules>
 </project>
+

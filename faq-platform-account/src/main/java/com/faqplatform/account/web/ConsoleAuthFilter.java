@@ -47,6 +47,7 @@ public class ConsoleAuthFilter extends OncePerRequestFilter {
 
     private static final Set<String> PUBLIC_PATHS = Set.of(
             "/api/v1/console/auth/sms/send",
+            "/api/v1/console/auth/client-ip",
             "/api/v1/console/auth/register",
             "/api/v1/console/auth/login",
             "/api/v1/console/auth/reset-password");
