@@ -97,7 +97,7 @@ java -jar faq-platform-server/target/faq-platform-server.jar   # 健康检查 12
                       └─ 存储层（MySQL + 可选 ES / 向量库 / Redis）
 ```
 
-14 个 Maven 模块的职责与运行时能力开关见 [docs/架构与模块.md](docs/架构与模块.md)。
+11 个 Maven 模块（插件层下再分 memory-search / es-search / vector-search / llm-openai 四个子模块）的职责与运行时能力开关见 [docs/架构与模块.md](docs/架构与模块.md)。
 
 ## 功能地图
 
