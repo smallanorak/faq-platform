@@ -3,6 +3,17 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.3] - 2026-12-26
+
+### Added
+
+- 租户来源标识（V48）：`tenant.source` 取 `SELF` 自助注册 / `INVITE` 邀请开通 / `PLATFORM` 平台开通 / `DEMO` 演示账套，建 `idx_tenant_source` 索引；存量按「演示账套 → `DEMO`、无归属账号 → `PLATFORM`、其余 → `SELF`」回填。
+- 平台端租户列表支持 `?source=` 按来源筛选，开通接口支持 `source`（省略为 `PLATFORM`，`DEMO` 拒绝接口创建），管理台租户页新增来源列、来源筛选与自助注册计数，开通时可选平台开通或邀请开通。
+
+### Changed
+
+- 管理台「租户管理」副标题补来源口径说明：自助注册由门户短信验证码注册写入，演示账套只读，外部真实用户查 `source='SELF'` 即可。
+
 ## [0.6.2] - 2026-12-26
 
 ### Fixed

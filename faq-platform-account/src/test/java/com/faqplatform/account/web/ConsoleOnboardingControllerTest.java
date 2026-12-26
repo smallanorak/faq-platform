@@ -125,6 +125,6 @@ class ConsoleOnboardingControllerTest {
     private static TenantAdminService.SelfServiceTenant tenant(String mode, boolean onboarded) {
         Instant trialEnd = Instant.parse("2026-12-20T00:00:00Z");
         return new TenantAdminService.SelfServiceTenant(
-                11L, "t-11", "测试租户", mode, "TRIAL", "ENABLED", trialEnd, null, 100, 10, onboarded);
+                11L, "t-11", "测试租户", mode, "TRIAL", "ENABLED", trialEnd, null, 100, 10, onboarded, "SELF");
     }
 }

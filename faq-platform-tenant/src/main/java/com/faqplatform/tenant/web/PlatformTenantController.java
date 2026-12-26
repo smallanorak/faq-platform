@@ -34,17 +34,25 @@ public class PlatformTenantController {
         this.tenantAdminService = tenantAdminService;
     }
 
-    @Operation(summary = "租户列表")
+    @Operation(
+            summary = "租户列表",
+            description = "source 可选：SELF 自助注册 / INVITE 邀请开通 / PLATFORM 平台开通 / DEMO 演示账套，不传表示全部")
     @GetMapping
-    public ApiResponse<List<TenantAdminService.TenantRow>> list() {
-        return ApiResponse.ok(tenantAdminService.list());
+    public ApiResponse<List<TenantAdminService.TenantRow>> list(
+            @RequestParam(required = false) String source) {
+        return ApiResponse.ok(tenantAdminService.list(source));
     }
 
-    @Operation(summary = "开通租户（ID 由雪花生成）")
+    @Operation(summary = "开通租户（ID 由雪花生成）", description = "source 默认 PLATFORM；代客户邀请开通传 INVITE，DEMO 不接受接口创建")
     @PostMapping
     public ApiResponse<TenantAdminService.TenantRow> create(@Valid @RequestBody CreateRequest request) {
         return ApiResponse.ok(tenantAdminService.create(
-                request.code(), request.name(), request.maxFaq(), request.maxQps(), request.dailyTokenLimit()));
+                request.code(),
+                request.name(),
+                request.maxFaq(),
+                request.maxQps(),
+                request.dailyTokenLimit(),
+                request.source()));
     }
 
     @Operation(summary = "调整配额并失效本地缓存")
@@ -62,6 +70,15 @@ public class PlatformTenantController {
         return ApiResponse.ok(tenantAdminService.updateStatus(id, enabled));
     }
 
+    @Operation(
+            summary = "改租户来源",
+            description = "把内部造数租户从 SELF 拨回 PLATFORM，或把代客建账标成 INVITE；不接受改成 DEMO")
+    @PutMapping("/{id}/source")
+    public ApiResponse<TenantAdminService.TenantRow> updateSource(
+            @PathVariable Long id, @Valid @RequestBody SourceRequest request) {
+        return ApiResponse.ok(tenantAdminService.updateSource(id, request.source()));
+    }
+
     /** 手动失效本地租户缓存；多实例下其他实例仍需等 TTL 过期。 */
     @Operation(summary = "手动失效本地租户缓存")
     @PostMapping("/{id}/invalidate")
@@ -76,13 +93,15 @@ public class PlatformTenantController {
      * @param maxFaq         FAQ 条数上限
      * @param maxQps         每秒请求上限
      * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
+     * @param source         租户来源，空默认 PLATFORM；可选 INVITE
      */
     public record CreateRequest(
             @NotBlank String code,
             @NotBlank String name,
             @Min(1) int maxFaq,
             @Min(1) int maxQps,
-            @Min(0) long dailyTokenLimit) {}
+            @Min(0) long dailyTokenLimit,
+            String source) {}
 
     /**
      * @param maxFaq         FAQ 条数上限
@@ -90,4 +109,9 @@ public class PlatformTenantController {
      * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
      */
     public record QuotaRequest(@Min(1) int maxFaq, @Min(1) int maxQps, @Min(0) long dailyTokenLimit) {}
+
+    /**
+     * @param source 目标来源：SELF / INVITE / PLATFORM（DEMO 由迁移写入，不接受接口修改）
+     */
+    public record SourceRequest(@NotBlank String source) {}
 }

@@ -37,7 +37,8 @@ class UserAccountServiceTest {
             + "isolation VARCHAR(16) DEFAULT 'ROW', status VARCHAR(16) DEFAULT 'ENABLED', "
             + "mode VARCHAR(8) DEFAULT 'FAQ', plan_code VARCHAR(32), owner_user_id BIGINT, trial_ends_at TIMESTAMP, "
             + "max_faq INT DEFAULT 5000, max_qps INT DEFAULT 20, daily_token_limit BIGINT DEFAULT 0, "
-            + "expire_at TIMESTAMP, onboarded TINYINT DEFAULT 0, deleted TINYINT DEFAULT 0)";
+            + "expire_at TIMESTAMP, onboarded TINYINT DEFAULT 0, source VARCHAR(16) DEFAULT 'SELF', "
+            + "deleted TINYINT DEFAULT 0)";
 
     private static final String USER_DDL = "CREATE TABLE user_account ("
             + "id BIGINT PRIMARY KEY, phone_hash CHAR(64) NOT NULL UNIQUE, phone_enc VARCHAR(255), "
