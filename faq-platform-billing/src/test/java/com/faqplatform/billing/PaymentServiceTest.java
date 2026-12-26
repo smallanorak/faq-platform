@@ -166,10 +166,13 @@ class PaymentServiceTest {
 
         PaymentService.OrderView paid = payment.confirmManual(order.outTradeNo(), "ops");
         assertThat(paid.status()).isEqualTo("PAID");
-        assertThatThrownBy(() -> payment.confirmManual(order.outTradeNo(), "ops"))
-                .isInstanceOf(BizException.class);
+        // 运营重复点核销要幂等：返回同一笔已支付订单，既不报错也不重复入账
+        PaymentService.OrderView again = payment.confirmManual(order.outTradeNo(), "ops");
+        assertThat(again.outTradeNo()).isEqualTo(paid.outTradeNo());
+        assertThat(again.status()).isEqualTo("PAID");
         assertThat(jdbc.queryForObject("SELECT balance_after_cent FROM ledger_entry", Long.class))
                 .isEqualTo(5000L);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM ledger_entry", Long.class)).isEqualTo(1L);
     }
 
     @Test

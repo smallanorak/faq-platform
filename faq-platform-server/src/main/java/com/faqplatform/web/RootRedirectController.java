@@ -30,8 +30,11 @@ public class RootRedirectController {
         if (!adminUiEnabled) {
             return ResponseEntity.notFound().build();
         }
+        // 用相对地址：服务被挂在 /faq/ 这类子路径下反代时，
+        // 绝对地址 /demo.html 会跳出前缀（实际是 404）。相对地址由浏览器按当前目录补全，
+        // 直接访问根路径与经过 /faq/ 反代都能落到正确的演示页。
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create("/demo.html"))
+                .location(URI.create("demo.html"))
                 .build();
     }
 }
