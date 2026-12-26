@@ -1,0 +1,33 @@
+{
+  "schema": 4,
+  "required_executas": [
+    {
+      "tool_id": "bundled:faq-assistant",
+      "version": "latest"
+    }
+  ],
+  "tags": ["faq", "knowledge-base", "customer-support", "rag", "self-hosted"],
+  "ui": {
+    "bundle": {
+      "format": "static-spa",
+      "entry": "index.html",
+      "external_origins": []
+    },
+    "views": [
+      {
+        "name": "main",
+        "title": "FAQ Platform",
+        "default": true,
+        "default_size": { "w": 760, "h": 660 },
+        "min_size": { "w": 420, "h": 420 }
+      }
+    ],
+    "csp_overrides": {},
+    "state_merge": "last_writer_wins"
+  },
+  "dev": {
+    "fixtures": ["fixtures/*.jsonl"],
+    "seed_storage": {},
+    "user_id": 1
+  }
+}
