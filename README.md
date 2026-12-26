@@ -13,7 +13,7 @@
 
 企业手里通常已经有几十到几千条 FAQ，缺的不是又一个模型接口，而是一套能审、能查、能按租户收费的问答系统。FAQ Platform 把这些放在一起：知识库有状态流转、版本与审计，回答走「召回 → 阈值裁决 → 生成补位」，接入靠签名凭据与 IP 白名单，用量进套餐、账单和支付。默认只依赖 MySQL，2C4G 能跑。
 
-> 如果你也在为「FAQ 治理 + 多租户 + 计费」重复搭轮子，[点个 Star](https://github.com/smallanorak/faq-platform) 是最省力的支持。
+> 如果你也在为「FAQ 治理 + 多租户 + 计费」重复搭轮子，欢迎点个 [Star](https://github.com/smallanorak/faq-platform)，你的认可对我们很重要。
 
 ## 在线体验与界面
 
@@ -161,7 +161,7 @@ v0.6.1 在远端线上环境跑完 **122 条接口级用例**（P0 28 / P1 68 / 
 
 <div align="center">
 
-**如果 FAQ Platform 帮你省下了从零搭一套「FAQ 治理 + 多租户 + 计费」的两三周，点个 Star 让更多人看到它。**
+**如果 FAQ Platform 帮你省下了从零搭一套「FAQ 治理 + 多租户 + 计费」的两三周，欢迎点个 Star；每一份认可都是继续维护下去的动力。**
 
 [![Star](https://img.shields.io/github/stars/smallanorak/faq-platform?style=social)](https://github.com/smallanorak/faq-platform/stargazers)
 
