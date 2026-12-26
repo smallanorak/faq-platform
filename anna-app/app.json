@@ -1,0 +1,11 @@
+{
+  "name": "FAQ Platform Assistant",
+  "tagline": "Ask your own FAQ knowledge base, and see whether the answer came from a standard Q&A or the model.",
+  "description": "Connects an Anna window to a self-hosted FAQ Platform tenant. Every question goes to the tenant's own open API with appId/appSecret HMAC signing, so the knowledge base, the prompt and the billing stay inside the deployment you control. The reply shows which path answered: a directly matched standard Q&A, a model-generated answer over retrieved context, a fallback, or a safety rejection.",
+  "category": "productivity",
+  "bundled_executas": {
+    "faq-assistant": {
+      "path": "./executas/faq-platform-assistant"
+    }
+  }
+}

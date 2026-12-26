@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FAQ Platform</title>
+    <link rel="stylesheet" href="./app.css" />
+    <script src="anna-tool-ids.js" defer></script>
+    <script src="./app.js" type="module"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="dot"></span>
+        <div>
+          <h1>FAQ Platform</h1>
+          <p id="subtitle">答案来自你自己部署的知识库</p>
+        </div>
+      </div>
+      <span class="badge" id="status-badge">连接中…</span>
+    </header>
+
+    <main id="thread" class="thread">
+      <section class="intro" id="intro">
+        <h2>问一句，看它从哪来</h2>
+        <p>
+          问题会发到你配置的 FAQ Platform 租户开放接口（appId + appSecret 签名）。
+          命中标准问答就直接返回原文；没命中时由大模型基于召回内容生成，两种来源在答案下方标注。
+        </p>
+        <div class="chips">
+          <button class="chip" type="button">发票怎么开？</button>
+          <button class="chip" type="button">支持哪些付款方式？</button>
+          <button class="chip" type="button">怎么导出账单数据？</button>
+        </div>
+      </section>
+    </main>
+
+    <form id="composer" class="composer">
+      <textarea
+        id="question"
+        rows="1"
+        placeholder="输入问题，Enter 发送，Shift+Enter 换行"
+        maxlength="500"
+        autocomplete="off"
+      ></textarea>
+      <button id="send" type="submit">提问</button>
+    </form>
+
+    <template id="turn-template">
+      <article class="turn">
+        <p class="q"></p>
+        <div class="a">
+          <div class="a-head">
+            <span class="source"></span>
+            <span class="meta"></span>
+          </div>
+          <p class="answer"></p>
+          <p class="suggestion" hidden></p>
+          <details class="hits" hidden>
+            <summary>召回候选</summary>
+            <ol class="hit-list"></ol>
+          </details>
+          <p class="trace" hidden></p>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

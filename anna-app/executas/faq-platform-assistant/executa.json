@@ -1,0 +1,29 @@
+{
+  "slug": "faq-platform-assistant",
+  "name": "faq-platform-assistant",
+  "version": "0.1.0",
+  "executa_type": "tool",
+  "description": "Ask a self-hosted FAQ Platform tenant over its signed open API.",
+  "tool_id": "tool-dev-faq-platform-assistant",
+  "type": "python",
+  "distribution": {
+    "active": "binary",
+    "profiles": {
+      "local": {
+        "type": "local",
+        "supports_protocol": true
+      },
+      "binary": {
+        "type": "binary",
+        "supports_protocol": true,
+        "binary_artifacts": {
+          "linux-x86_64": {
+            "path": "dist/faq-platform-assistant-{version}-linux-x86_64.tar.gz",
+            "entrypoint": "faq-platform-assistant",
+            "format": "tar.gz"
+          }
+        }
+      }
+    }
+  }
+}
