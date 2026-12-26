@@ -97,7 +97,7 @@ java -jar faq-platform-server/target/faq-platform-server.jar   # 健康检查 12
                       └─ 存储层（MySQL + 可选 ES / 向量库 / Redis）
 ```
 
-11 个 Maven 模块（插件层下再分 memory-search / es-search / vector-search / llm-openai 四个子模块）的职责与运行时能力开关见 [docs/架构与模块.md](docs/架构与模块.md)。
+11 个 Maven 模块（插件层下再分 memory-search / es-search / vector-search / llm-openai / rerank-openai 五个子模块）的职责与运行时能力开关见 [docs/架构与模块.md](docs/架构与模块.md)。
 
 ## 功能地图
 
@@ -114,14 +114,22 @@ java -jar faq-platform-server/target/faq-platform-server.jar   # 健康检查 12
 
 接口清单在 [docs/接口-管理端.md](docs/接口-管理端.md)、[docs/接口-平台端.md](docs/接口-平台端.md)、[docs/接口-契约与错误码.md](docs/接口-契约与错误码.md)；调用示例见 [docs/接入示例.md](docs/接入示例.md)。
 
-## 边界
+## 可扩展能力（SPI 插件位，装配即用）
 
-- **不做文档 RAG 深度解析**：只支持 txt/md 导入辅助生成 FAQ 草稿，不做 PDF / Word 解析与文档级问答编排。
-- **不做人工坐席**：没有坐席工作台、全渠道接入、语音客服与工单流转，只做文本问答。
-- **不做开放式生成**：默认策略是 FAQ 命中直出、生成只做补位，没有知识来源的自由回答不在产品目标内。
-- **字面召回的极限**：字面完全不重合的换词型近义仍会偏题，需要补同义问法或接 `es-search` / `vector-search` 插件。
+检索、重排、生成、向量化、过滤、会话存储均为 SPI 接口，业务代码不绑定具体厂商；插件未装配时自动降级到默认行为，问答链路不中断，`/api/v1/tenant/capabilities` 如实披露当前实例实际装配了什么。
 
-以上几类需求选 Dify、RAGFlow、FastGPT 或商业客服 SaaS 更合适。逐条实现口径（阈值校准数据、幂等语义、多实例限制、时区处理等 30 余条）见 [docs/已知限制.md](docs/已知限制.md)。
+- **召回可插拔**：默认内存字面召回开箱即用；可叠加 `es-search`（Elasticsearch）、`vector-search`（向量语义召回），多插件按顺序退让，单个故障不影响整体问答。
+- **模型可替换**：`llm-openai` 走 OpenAI 兼容协议，DeepSeek / Qwen / 豆包 / 本地 vLLM 只改 `base-url` 与 `model`；按租户独立配置，密钥不入库。
+- **重排 / 改写 / 闲聊可选**：`rerank-openai` 重排、多轮查询改写、闲聊插件按需装配；不装就走默认召回顺序与兜底话术，不报错。
+
+## 产品边界（明确不在本中台范围）
+
+- **不做文档级 RAG 编排**：支持 txt/md 导入，由模型提炼 FAQ 草稿、经人工审核后发布；不做 PDF / Word 深度解析、长文档切块与文档级问答编排。
+- **不做人工坐席与全渠道客服**：面向接入方提供文本问答接口与网页挂件；不含坐席工作台、渠道消息接入、语音客服、工单流转与坐席质检。
+- **不做脱离知识来源的自由生成**：默认 FAQ 命中直出、生成只基于召回候选补位；无候选不凭空回答。需要「答得上优先于答得准」可切 `hybrid` 策略并接受幻觉风险。
+- **默认召回为轻量字面算法**：完全不共享词汇的近义句可能偏题；补同义问法，或装配 ES / 向量召回插件即可提升语义覆盖。
+
+若核心需求是「把一堆 PDF 变成问答机器人」，选通用 RAG 平台更直接；需要「几百坐席、全渠道、人工协同」，选商业客服 SaaS。逐条实现口径（阈值校准数据、幂等语义、多实例限制、时区处理等 30 余条）见 [docs/已知限制.md](docs/已知限制.md)。
 
 ## 文档
 
