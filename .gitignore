@@ -56,3 +56,6 @@ web/admin/coverage/
 
 # 自测脚本与临时账密（仅本机使用，不入库）
 .selftest/
+
+# 推广运营台账：只存本地私有目录，不入库
+docs/promo/
