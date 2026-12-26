@@ -19,12 +19,14 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
  */
 class TenantAdminServiceTest {
 
-    /** 与 V1 迁移保持同构：code 上有唯一键，否则「重复编码」用例会假通过。 */
+    /** 与 V1 / V34 / V48 迁移保持同构：code 上有唯一键，否则「重复编码」用例会假通过。 */
     private static final String DDL = "CREATE TABLE tenant ("
             + "id BIGINT PRIMARY KEY, code VARCHAR(64) NOT NULL UNIQUE, name VARCHAR(128) NOT NULL, "
             + "isolation VARCHAR(16) DEFAULT 'ROW', status VARCHAR(16) DEFAULT 'ENABLED', "
+            + "mode VARCHAR(8) DEFAULT 'FAQ', plan_code VARCHAR(32), owner_user_id BIGINT, "
+            + "trial_ends_at TIMESTAMP, onboarded TINYINT DEFAULT 0, "
             + "max_faq INT DEFAULT 5000, max_qps INT DEFAULT 20, daily_token_limit BIGINT DEFAULT 0, "
-            + "expire_at TIMESTAMP, deleted TINYINT DEFAULT 0)";
+            + "expire_at TIMESTAMP, source VARCHAR(16) DEFAULT 'SELF', deleted TINYINT DEFAULT 0)";
 
     private JdbcTemplate jdbc;
     private JdbcTenantRegistry registry;
@@ -146,5 +148,75 @@ class TenantAdminServiceTest {
         jdbc.update("UPDATE tenant SET deleted = 1 WHERE code = 'b'");
 
         assertThat(service.list()).extracting(TenantRow::code).containsExactly("a");
+    }
+
+    @Test
+    @DisplayName("来源：平台开通默认 PLATFORM，指定 INVITE 时按邀请开通落库")
+    void tagsCreatedTenantWithSource() {
+        TenantRow platform = service.create("plat", "平台开通", 100, 10, 0);
+        TenantRow invited = service.create("inv", "邀请开通", 100, 10, 0, "invite");
+
+        assertThat(platform.source()).isEqualTo(TenantAdminService.SOURCE_PLATFORM);
+        assertThat(invited.source())
+                .as("外部传小写也要归一化成大写，否则后台按来源筛选会漏")
+                .isEqualTo(TenantAdminService.SOURCE_INVITE);
+    }
+
+    @Test
+    @DisplayName("来源：DEMO 与未知来源都拒绝接口开通")
+    void rejectsDemoAndUnknownSource() {
+        assertThatThrownBy(() -> service.create("demo2", "假演示", 100, 10, 0, "DEMO"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("演示账套");
+        assertThatThrownBy(() -> service.create("bad", "错来源", 100, 10, 0, "PARTNER"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("来源");
+    }
+
+    @Test
+    @DisplayName("来源：自助注册开通固定记 SELF，且带上归属账号")
+    void tagsSelfServiceTenantAsSelf() {
+        Long id = service.createSelfService("u100", "自助租户", "FAQ", "FREE", 100L, null, 500, 5);
+
+        TenantRow row = service.list().stream()
+                .filter(item -> item.id().equals(id))
+                .findFirst()
+                .orElseThrow();
+        assertThat(row.source()).isEqualTo(TenantAdminService.SOURCE_SELF);
+        assertThat(jdbc.queryForObject("SELECT owner_user_id FROM tenant WHERE id = ?", Long.class, id))
+                .isEqualTo(100L);
+        assertThat(service.findByOwner(100L).orElseThrow().source()).isEqualTo(TenantAdminService.SOURCE_SELF);
+    }
+
+    @Test
+    @DisplayName("按来源筛选：只来自助注册租户，未知来源拒绝")
+    void filtersBySource() {
+        service.create("p1", "平台甲", 100, 10, 0);
+        service.createSelfService("u1", "自助甲", "FAQ", "FREE", 1L, null, 500, 5);
+        service.createSelfService("u2", "自助乙", "FAQ", "FREE", 2L, null, 500, 5);
+
+        assertThat(service.list("SELF")).extracting(TenantRow::code).containsExactlyInAnyOrder("u1", "u2");
+        assertThat(service.list("PLATFORM")).extracting(TenantRow::code).containsExactly("p1");
+        assertThat(service.list(null)).hasSize(3);
+        assertThatThrownBy(() -> service.list("DEMOO"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("来源");
+    }
+
+    @Test
+    @DisplayName("改来源：内部造数租户可从 SELF 拨回 PLATFORM，DEMO 与不存在的租户拒绝")
+    void updatesSource() {
+        service.createSelfService("u9", "造数租户", "FAQ", "FREE", 9L, null, 500, 5);
+        Long id = jdbc.queryForObject("SELECT id FROM tenant WHERE code = 'u9'", Long.class);
+
+        TenantRow updated = service.updateSource(id, "PLATFORM");
+        assertThat(updated.source()).isEqualTo(TenantAdminService.SOURCE_PLATFORM);
+
+        assertThatThrownBy(() -> service.updateSource(id, "DEMO"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("演示账套");
+        assertThatThrownBy(() -> service.updateSource(404L, "PLATFORM"))
+                .isInstanceOf(BizException.class)
+                .hasMessageContaining("租户不存在");
     }
 }

@@ -67,6 +67,8 @@ export interface PhraseImportReport {
   errors: { line: number; scene?: string; title?: string; message: string }[]
 }
 
+export type TenantSource = 'SELF' | 'INVITE' | 'PLATFORM' | 'DEMO'
+
 export interface Tenant {
   id: string
   code: string
@@ -76,6 +78,7 @@ export interface Tenant {
   maxQps: number
   dailyTokenLimit: number
   expireAt: string | null
+  source: TenantSource
 }
 
 export interface Plan {

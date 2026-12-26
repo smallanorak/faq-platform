@@ -4,8 +4,13 @@
       <div>
         <h2>租户管理</h2>
         <p>开通租户、调整配额、启停与只读查看 FAQ。平台端不提供代客户修改内容入口，查看会写 PLATFORM_VIEW_FAQ 审计。</p>
+        <p class="muted">来源区分外部与内部账套：自助注册由门户短信验证码注册写入，演示账套只读，平台开通与邀请开通在这里手工建。</p>
       </div>
       <div class="toolbar">
+        <el-select v-model="sourceFilter" placeholder="全部来源" clearable style="width: 150px" @change="load">
+          <el-option label="全部来源" value="" />
+          <el-option v-for="item in sourceOptions" :key="item.value" :label="item.label" :value="item.value" />
+        </el-select>
         <el-button @click="load">刷新</el-button>
         <el-button type="primary" @click="openCreate">开通租户</el-button>
       </div>
@@ -15,6 +20,7 @@
       <div class="kpi"><div class="v">{{ rows.length }}</div><div class="k">租户总数</div></div>
       <div class="kpi"><div class="v">{{ enabledCount }}</div><div class="k">启用中</div></div>
       <div class="kpi"><div class="v">{{ rows.length - enabledCount }}</div><div class="k">已停用</div></div>
+      <div class="kpi"><div class="v">{{ selfCount }}</div><div class="k">自助注册</div></div>
     </div>
 
     <div class="card">
@@ -30,6 +36,11 @@
         <el-table-column prop="id" label="ID" width="190" class-name="mono" />
         <el-table-column prop="code" label="编码" width="140" class-name="mono" />
         <el-table-column prop="name" label="名称" min-width="160" />
+        <el-table-column label="来源" width="110">
+          <template #default="{ row }">
+            <el-tag :type="sourceTagType(row.source)" effect="plain">{{ sourceLabel(row.source) }}</el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
             <el-tag :type="row.status === 'ENABLED' ? 'success' : 'info'" effect="light">
@@ -66,6 +77,13 @@
         </el-form-item>
         <el-form-item label="租户名称" required>
           <el-input v-model="createForm.name" placeholder="ACME 集团" />
+        </el-form-item>
+        <el-form-item label="租户来源">
+          <el-radio-group v-model="createForm.source">
+            <el-radio value="PLATFORM">平台开通</el-radio>
+            <el-radio value="INVITE">邀请开通</el-radio>
+          </el-radio-group>
+          <div class="field-tip">演示账套与自助注册租户由门户写入，这里不能手工指定。</div>
         </el-form-item>
         <div class="form-grid">
           <el-form-item label="FAQ 条数上限">
@@ -147,9 +165,16 @@ const { tableMax } = useTableFill(() => tableRef.value)
 
 const rows = ref<Tenant[]>([])
 const loading = ref(false)
+const sourceFilter = ref('')
+const sourceOptions = [
+  { value: 'SELF', label: '自助注册' },
+  { value: 'INVITE', label: '邀请开通' },
+  { value: 'PLATFORM', label: '平台开通' },
+  { value: 'DEMO', label: '演示账套' }
+]
 const createVisible = ref(false)
 const creating = ref(false)
-const createForm = reactive({ code: '', name: '', maxFaq: 1000, maxQps: 20, dailyTokenLimit: 0 })
+const createForm = reactive({ code: '', name: '', source: 'PLATFORM', maxFaq: 1000, maxQps: 20, dailyTokenLimit: 0 })
 
 const quotaVisible = ref(false)
 const quotaTarget = ref<Tenant | null>(null)
@@ -164,6 +189,18 @@ const tenantFaq = ref<Record<string, unknown>[]>([])
 const faqTotal = ref(0)
 
 const enabledCount = computed(() => rows.value.filter((row) => row.status === 'ENABLED').length)
+const selfCount = computed(() => rows.value.filter((row) => row.source === 'SELF').length)
+
+function sourceLabel(source?: string) {
+  return sourceOptions.find((item) => item.value === source)?.label || source || '—'
+}
+
+function sourceTagType(source?: string) {
+  if (source === 'SELF') return 'success'
+  if (source === 'DEMO') return 'info'
+  if (source === 'INVITE') return 'warning'
+  return ''
+}
 
 function formatTime(value?: string | null) {
   if (!value) return '—'
@@ -177,7 +214,7 @@ function statusLabel(status: string) {
 async function load() {
   loading.value = true
   try {
-    rows.value = (await platformApi.tenants()) || []
+    rows.value = (await platformApi.tenants(sourceFilter.value || undefined)) || []
   } catch (error) {
     notifyError(error, '加载租户失败：')
   } finally {
@@ -188,6 +225,7 @@ async function load() {
 function openCreate() {
   createForm.code = ''
   createForm.name = ''
+  createForm.source = 'PLATFORM'
   createForm.maxFaq = 1000
   createForm.maxQps = 20
   createForm.dailyTokenLimit = 0
@@ -202,6 +240,7 @@ async function create() {
     const created = await platformApi.createTenant({
       code: createForm.code.trim(),
       name: createForm.name.trim(),
+      source: createForm.source,
       maxFaq: createForm.maxFaq,
       maxQps: createForm.maxQps,
       dailyTokenLimit: createForm.dailyTokenLimit

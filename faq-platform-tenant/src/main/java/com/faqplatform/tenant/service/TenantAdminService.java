@@ -24,23 +24,39 @@ public class TenantAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(TenantAdminService.class);
 
+    /** 自助注册开通：门户注册时写入。 */
+    public static final String SOURCE_SELF = "SELF";
+    /** 邀请开通：平台代客户建账，但仍允许客户自己登录维护。 */
+    public static final String SOURCE_INVITE = "INVITE";
+    /** 平台开通：平台令牌直接建账，或验收造数。 */
+    public static final String SOURCE_PLATFORM = "PLATFORM";
+    /** 演示账套：只读体验，只由迁移写入。 */
+    public static final String SOURCE_DEMO = "DEMO";
+
+    private static final List<String> SOURCES =
+            List.of(SOURCE_SELF, SOURCE_INVITE, SOURCE_PLATFORM, SOURCE_DEMO);
+
     private static final String SQL_LIST =
-            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at "
+            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at, source "
                     + "FROM tenant WHERE deleted = 0 ORDER BY id";
 
+    private static final String SQL_LIST_BY_SOURCE =
+            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at, source "
+                    + "FROM tenant WHERE deleted = 0 AND source = ? ORDER BY id";
+
     private static final String SQL_FIND =
-            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at "
+            "SELECT id, code, name, status, max_faq, max_qps, daily_token_limit, expire_at, source "
                     + "FROM tenant WHERE id = ? AND deleted = 0";
 
     private static final String SQL_INSERT = "INSERT INTO tenant "
-            + "(id, code, name, isolation, status, max_faq, max_qps, daily_token_limit) "
-            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?)";
+            + "(id, code, name, isolation, status, max_faq, max_qps, daily_token_limit, source) "
+            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?, ?)";
 
-    /** 自助注册开通：多带接入模式、套餐、归属账号与试用到期。 */
+    /** 自助注册开通：多带接入模式、套餐、归属账号与试用到期；来源固定 SELF。 */
     private static final String SQL_INSERT_SELF_SERVICE = "INSERT INTO tenant "
             + "(id, code, name, isolation, status, mode, plan_code, owner_user_id, trial_ends_at, "
-            + "max_faq, max_qps, daily_token_limit, onboarded) "
-            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?, ?, ?, ?, 0, 0)";
+            + "max_faq, max_qps, daily_token_limit, onboarded, source) "
+            + "VALUES (?, ?, ?, 'ROW', 'ENABLED', ?, ?, ?, ?, ?, ?, 0, 0, 'SELF')";
 
     private static final String SQL_UPDATE_QUOTA =
             "UPDATE tenant SET max_faq = ?, max_qps = ?, daily_token_limit = ? " + "WHERE id = ? AND deleted = 0";
@@ -48,11 +64,11 @@ public class TenantAdminService {
     private static final String SQL_UPDATE_STATUS = "UPDATE tenant SET status = ? WHERE id = ? AND deleted = 0";
 
     private static final String SQL_FIND_BY_OWNER = "SELECT id, code, name, mode, plan_code, status, trial_ends_at, "
-            + "expire_at, max_faq, max_qps, onboarded FROM tenant "
+            + "expire_at, max_faq, max_qps, onboarded, source FROM tenant "
             + "WHERE owner_user_id = ? AND deleted = 0 ORDER BY id LIMIT 1";
 
     private static final String SQL_FIND_SELF_SERVICE = "SELECT id, code, name, mode, plan_code, status, "
-            + "trial_ends_at, expire_at, max_faq, max_qps, onboarded FROM tenant WHERE id = ? AND deleted = 0";
+            + "trial_ends_at, expire_at, max_faq, max_qps, onboarded, source FROM tenant WHERE id = ? AND deleted = 0";
 
     private static final RowMapper<SelfServiceTenant> SELF_SERVICE_MAPPER = (rs, rowNum) -> {
         Timestamp trialEndsAt = rs.getTimestamp("trial_ends_at");
@@ -68,7 +84,8 @@ public class TenantAdminService {
                 expireAt == null ? null : expireAt.toInstant(),
                 rs.getInt("max_faq"),
                 rs.getInt("max_qps"),
-                rs.getBoolean("onboarded"));
+                rs.getBoolean("onboarded"),
+                rs.getString("source"));
     };
 
     private static final RowMapper<TenantRow> ROW_MAPPER = (rs, rowNum) -> {
@@ -81,7 +98,8 @@ public class TenantAdminService {
                 rs.getInt("max_faq"),
                 rs.getInt("max_qps"),
                 rs.getLong("daily_token_limit"),
-                expireAt == null ? null : expireAt.toInstant());
+                expireAt == null ? null : expireAt.toInstant(),
+                rs.getString("source"));
     };
 
     private final JdbcTemplate jdbcTemplate;
@@ -104,10 +122,30 @@ public class TenantAdminService {
     }
 
     /**
+     * 按来源筛选租户。来源为空表示不过滤；传入未知来源直接拒绝，
+     * 避免把拼错的来源当成"没有租户"而误判线上没有外部用户。
+     */
+    public List<TenantRow> list(String source) {
+        if (source == null || source.isBlank()) {
+            return list();
+        }
+        return jdbcTemplate.query(SQL_LIST_BY_SOURCE, ROW_MAPPER, normalizeSource(source));
+    }
+
+    /**
      * 开通租户。配额必须为正数；扣减到 0 会让租户一条 FAQ 都建不了。
      * 每日 token 额度传 0 表示不限，非 0 时按每日生成 token 合计限额。
      */
     public TenantRow create(String code, String name, int maxFaq, int maxQps, long dailyTokenLimit) {
+        return create(code, name, maxFaq, maxQps, dailyTokenLimit, SOURCE_PLATFORM);
+    }
+
+    /**
+     * 平台端开通租户并显式指定来源：默认 PLATFORM，代客户邀请开通时传 INVITE。
+     * DEMO 只由演示账套迁移写入，不接受接口创建，避免后台随手造出第二个只读账套。
+     */
+    public TenantRow create(
+            String code, String name, int maxFaq, int maxQps, long dailyTokenLimit, String source) {
         if (code == null || code.isBlank()) {
             throw new BizException(ErrorCode.PARAM_INVALID, "code 不能为空");
         }
@@ -120,13 +158,18 @@ public class TenantAdminService {
         if (dailyTokenLimit < 0) {
             throw new BizException(ErrorCode.PARAM_INVALID, "dailyTokenLimit 不能为负数");
         }
+        String normalizedSource = normalizeSource(source);
+        if (SOURCE_DEMO.equals(normalizedSource)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "演示账套只由迁移写入，不能通过接口开通");
+        }
         long id = SnowflakeIds.next();
         try {
-            jdbcTemplate.update(SQL_INSERT, id, code.trim(), name.trim(), maxFaq, maxQps, dailyTokenLimit);
+            jdbcTemplate.update(
+                    SQL_INSERT, id, code.trim(), name.trim(), maxFaq, maxQps, dailyTokenLimit, normalizedSource);
         } catch (DuplicateKeyException ex) {
             throw new BizException(ErrorCode.PARAM_INVALID, "租户编码已存在：" + code.trim());
         }
-        log.info("[tenant={}] 平台端开通租户：code={}", id, code.trim());
+        log.info("[tenant={}] 平台端开通租户：code={} source={}", id, code.trim(), normalizedSource);
         return find(id);
     }
 
@@ -253,6 +296,7 @@ public class TenantAdminService {
      * @param maxFaq     FAQ 上限
      * @param maxQps     QPS 上限
      * @param onboarded  引导是否完成
+     * @param source     租户来源 SELF/INVITE/PLATFORM/DEMO
      */
     public record SelfServiceTenant(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
@@ -265,13 +309,45 @@ public class TenantAdminService {
             Instant expireAt,
             int maxFaq,
             int maxQps,
-            boolean onboarded) {}
+            boolean onboarded,
+            String source) {}
+
+    /**
+     * 改来源：把内部造数租户从 SELF 拨回 PLATFORM，或把代客建账的标成 INVITE。
+     * 只改标记不改配额，也不动门户侧会话；演示账套不允许被改走，避免把只读账套变成可写。
+     */
+    public TenantRow updateSource(Long id, String source) {
+        String normalized = normalizeSource(source);
+        Integer existing = jdbcTemplate.query(
+                "SELECT 1 FROM tenant WHERE id = ? AND deleted = 0", rs -> rs.next() ? 1 : null, id);
+        if (existing == null) {
+            throw new BizException(ErrorCode.TENANT_MISSING, "租户不存在：" + id);
+        }
+        if (SOURCE_DEMO.equals(normalized)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "演示账套的来源不能手工改成 DEMO");
+        }
+        int updated = jdbcTemplate.update("UPDATE tenant SET source = ? WHERE id = ? AND deleted = 0", normalized, id);
+        if (updated == 0) {
+            throw new BizException(ErrorCode.TENANT_MISSING, "租户不存在：" + id);
+        }
+        log.info("[tenant={}] 平台端变更租户来源：{}", id, normalized);
+        return find(id);
+    }
 
     /** 主动失效本地缓存：多实例部署时其他实例仍要等缓存 TTL 过期。 */
     public void invalidate(Long id) {
         if (registry != null) {
             registry.invalidate(id);
         }
+    }
+
+    /** 来源归一化：统一大写，未知来源按参数错误拒绝，不做静默兜底。 */
+    private static String normalizeSource(String source) {
+        String value = source == null ? "" : source.trim().toUpperCase();
+        if (!SOURCES.contains(value)) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "来源只能是 SELF / INVITE / PLATFORM / DEMO");
+        }
+        return value;
     }
 
     private TenantRow find(Long id) {
@@ -293,6 +369,7 @@ public class TenantAdminService {
      * @param maxQps    每秒请求上限
      * @param dailyTokenLimit 每日生成 token 额度，0 表示不限
      * @param expireAt  到期时间，空表示长期有效
+     * @param source    租户来源 SELF/INVITE/PLATFORM/DEMO
      */
     public record TenantRow(
             @JsonSerialize(using = ToStringSerializer.class) Long id,
@@ -302,5 +379,6 @@ public class TenantAdminService {
             int maxFaq,
             int maxQps,
             long dailyTokenLimit,
-            Instant expireAt) {}
+            Instant expireAt,
+            String source) {}
 }
