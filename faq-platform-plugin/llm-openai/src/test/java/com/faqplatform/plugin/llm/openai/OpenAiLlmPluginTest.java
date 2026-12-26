@@ -51,6 +51,18 @@ class OpenAiLlmPluginTest {
     }
 
     @Test
+    void sseWithoutDeltaConsumerStillCompletes() throws Exception {
+        String sse = "data: {\"choices\":[{\"delta\":{\"content\":\"一次性\"}}]}\n\n"
+                + "data: {\"choices\":[{\"delta\":{\"content\":\"答复\"}}]}\n\n"
+                + "data: [DONE]\n\n";
+        OpenAiLlmPlugin plugin = pluginWith(sse);
+
+        LlmCompletion completion = plugin.complete(request(), null);
+
+        assertEquals("一次性答复", completion.text(), "无 onDelta 时也要聚合完整答案");
+    }
+
+    @Test
     void payloadCarriesContextAndHistory() throws Exception {
         OpenAiLlmPlugin plugin = pluginWith("data: [DONE]\n\n");
         LlmRequest request = new LlmRequest(

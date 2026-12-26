@@ -266,7 +266,10 @@ public class OpenAiLlmPlugin implements LlmPlugin {
         StringBuilder answer = new StringBuilder();
         LlmUsage usage = readStream(response.body(), delta -> {
             answer.append(delta);
-            onDelta.accept(delta);
+            // 非流式调用方（/qa/ask 等一次性答复）不传 onDelta，这里不能空指针打断整段生成
+            if (onDelta != null) {
+                onDelta.accept(delta);
+            }
         });
         return new LlmCompletion(answer.toString(), usage);
     }
