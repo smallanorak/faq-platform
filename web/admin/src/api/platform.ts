@@ -2,7 +2,7 @@ import { request } from './http'
 import type { AdminToken, AppCredential, AuditRow, IssuedToken, Plan, SmsChannel, Tenant, UsageReport } from './types'
 
 export const platformApi = {
-  tenants: () => request<Tenant[]>({ url: '/api/v1/platform/tenant' }),
+  tenants: (source?: string) => request<Tenant[]>({ url: '/api/v1/platform/tenant', params: { source } }),
   createTenant: (body: Record<string, unknown>) => request<Tenant>({ url: '/api/v1/platform/tenant', method: 'POST', body }),
   updateQuota: (id: string, body: Record<string, unknown>) =>
     request<void>({ url: `/api/v1/platform/tenant/${id}/quota`, method: 'PUT', body }),
