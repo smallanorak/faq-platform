@@ -48,21 +48,25 @@ public class BillingMeterService implements UsageMeterPort {
 
     @Override
     @Transactional
-    public boolean tryReserve(long tenantId, String traceId) {
+    public ReserveOutcome reserve(long tenantId, String traceId) {
         if (tenantId <= 0) {
-            return true;
+            return ReserveOutcome.ALLOWED;
         }
         BillingService.PlanView plan = billing.currentPlan(tenantId).orElse(null);
         if (plan == null) {
-            return true;
+            return ReserveOutcome.ALLOWED;
         }
         BillingService.CycleUsage usage = billing.cycleUsage(tenantId);
+        boolean withinCalls = plan.includedCalls() <= 0 || usage.usedCalls() < plan.includedCalls();
+        boolean withinTokens = plan.includedTokens() <= 0 || usage.usedTokens() < plan.includedTokens();
         if ("TIME".equals(plan.billingMode())) {
-            boolean withinCalls = plan.includedCalls() <= 0 || usage.usedCalls() < plan.includedCalls();
-            boolean withinTokens = plan.includedTokens() <= 0 || usage.usedTokens() < plan.includedTokens();
             // 套餐内含额度内不占用预授权；只有可能产生超额费时才预留
             if (withinCalls && withinTokens) {
-                return true;
+                return ReserveOutcome.ALLOWED;
+            }
+            // 免费档是硬上限：超额单价为 0，充钱也买不到超额用量，只能升级套餐
+            if ("FREE".equals(plan.code()) && plan.overageCallsCent() <= 0 && plan.overageTokensCent() <= 0) {
+                return ReserveOutcome.QUOTA_EXCEEDED;
             }
         }
         long estimate = Math.max(1L, ceilDiv(plan.overageCallsCent(), 100L) + ceilDiv(plan.overageTokensCent(), 100L));
@@ -73,7 +77,7 @@ public class BillingMeterService implements UsageMeterPort {
             // 锁账户行：并发请求按同一份可用额度串行预留，避免各自都看到旧余额
             jdbc.queryForObject("SELECT id FROM billing_account WHERE tenant_id = ? FOR UPDATE", Long.class, tenantId);
             if (billing.availableCent(tenantId) < estimate) {
-                return false;
+                return ReserveOutcome.BALANCE_INSUFFICIENT;
             }
             jdbc.update(
                     "INSERT INTO billing_reservation (tenant_id, trace_id, reserved_cent, status, expires_at) "
@@ -83,10 +87,10 @@ public class BillingMeterService implements UsageMeterPort {
                     reservationTrace,
                     estimate,
                     Timestamp.valueOf(LocalDateTime.now().plusMinutes(5)));
-            return true;
+            return ReserveOutcome.ALLOWED;
         } catch (DataAccessException missingAccountTable) {
             log.warn("[tenant={}] 预授权表不可用，本次跳过预留：{}", tenantId, missingAccountTable.getMessage());
-            return true;
+            return ReserveOutcome.ALLOWED;
         }
     }
 

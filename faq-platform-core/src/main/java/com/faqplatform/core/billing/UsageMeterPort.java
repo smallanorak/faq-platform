@@ -9,13 +9,25 @@ package com.faqplatform.core.billing;
 public interface UsageMeterPort {
 
     /**
-     * 生成前预授权。实现按当前套餐估算一次调用的最大成本并占用额度；
-     * 返回 false 表示可用额度不足，调用方应拒绝生成。
+     * 生成前预授权。实现按当前套餐估算一次调用的最大成本并占用额度。
+     *
+     * <p>返回值区分「套餐额度已用尽」与「余额不足」：免费档是硬上限、余额再多也不能继续用，
+     * 付费档超额才需要余额兜底，调用方据此返回不同的错误码，避免把硬上限说成欠费。</p>
      *
      * @param tenantId 租户 ID
      * @param traceId  链路 ID，与计量事件共用幂等键
      */
-    boolean tryReserve(long tenantId, String traceId);
+    ReserveOutcome reserve(long tenantId, String traceId);
+
+    /** 预授权结果。 */
+    enum ReserveOutcome {
+        /** 允许生成。 */
+        ALLOWED,
+        /** 套餐内含额度已用尽，且当前套餐没有可买的超额（免费档），只能升级套餐。 */
+        QUOTA_EXCEEDED,
+        /** 超额部分需要余额兜底，但可用额度不足。 */
+        BALANCE_INSUFFICIENT
+    }
 
     /**
      * 记录一次问答计费事件。实现必须按 {@code tenantId + traceId} 幂等。

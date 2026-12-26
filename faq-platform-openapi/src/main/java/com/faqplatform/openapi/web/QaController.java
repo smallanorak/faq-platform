@@ -291,8 +291,11 @@ public class QaController {
                 TraceIds.put(traceId);
                 StringBuilder emitted = new StringBuilder();
                 try {
-                    if (!reserveUsage(info)) {
-                        send(emitter, closed, "error", Map.of("message", "可用额度不足，请充值后重试"));
+                    try {
+                        rejectIfNotReserved(info);
+                    } catch (BizException quota) {
+                        send(emitter, closed, "error",
+                                Map.of("code", quota.errorCode().name(), "message", quota.getMessage()));
                         emitter.complete();
                         return;
                     }
@@ -407,9 +410,7 @@ public class QaController {
     }
 
     private AnswerResult answer(TenantInfo info, String question, Integer topK, String sessionId) {
-        if (!reserveUsage(info)) {
-            throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "可用额度不足，请充值后重试");
-        }
+        rejectIfNotReserved(info);
         AnswerResult result = pipeline.answer(
                 new AskCommand(info.tenantId(), info.appId(), question, topK, sessionId, info.traceId()));
         recordUsage(info, result);
@@ -418,17 +419,25 @@ public class QaController {
     }
 
     /**
-     * 生成前预授权。返回 false 表示可用额度不足；基础设施异常向上抛出，不静默放行。
+     * 生成前预授权。免费档额度用尽返回「套餐额度已用尽（BIL2001）」，
+     * 付费档超额但可用额度不足才返回「余额不足（BIL2003）」；基础设施异常向上抛出，不静默放行。
      */
-    private boolean reserveUsage(TenantInfo info) {
+    private void rejectIfNotReserved(TenantInfo info) {
         if (usageMeter == null) {
-            return true;
+            return;
         }
+        UsageMeterPort.ReserveOutcome outcome;
         try {
-            return usageMeter.tryReserve(info.tenantId(), info.traceId());
+            outcome = usageMeter.reserve(info.tenantId(), info.traceId());
         } catch (RuntimeException ex) {
             log.error("[tenant={}][trace={}] 计费预授权失败", info.tenantId(), info.traceId(), ex);
             throw new BizException(ErrorCode.SYSTEM_ERROR, "计费预授权暂不可用，请稍后重试");
+        }
+        if (outcome == UsageMeterPort.ReserveOutcome.QUOTA_EXCEEDED) {
+            throw new BizException(ErrorCode.BIL_QUOTA_EXCEEDED, "本周期套餐额度已用尽，升级套餐后继续使用");
+        }
+        if (outcome == UsageMeterPort.ReserveOutcome.BALANCE_INSUFFICIENT) {
+            throw new BizException(ErrorCode.BIL_BALANCE_INSUFFICIENT, "可用额度不足，请充值后重试");
         }
     }
 

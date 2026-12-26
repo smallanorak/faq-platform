@@ -70,4 +70,31 @@ class BillingMeterServiceTest {
         assertThat(jdbc.queryForObject("SELECT completion_tokens FROM billing_meter_daily", Long.class))
                 .isEqualTo(60L);
     }
+
+    /** 免费档超额单价为 0，额度用尽应报「套餐额度已用尽」，不能报成「余额不足」。 */
+    @Test
+    void freePlanExhaustedReportsQuotaExceeded() {
+        jdbc.execute("CREATE TABLE plan (id BIGINT AUTO_INCREMENT PRIMARY KEY, code VARCHAR(32), name VARCHAR(64), "
+                + "billing_mode VARCHAR(16), price_cent BIGINT, period VARCHAR(16), included_calls BIGINT, "
+                + "included_tokens BIGINT, overage_calls_cent BIGINT, overage_tokens_cent BIGINT, max_qps INT, "
+                + "max_faq INT, allow_custom_model BOOLEAN, trial_days INT, allow_stable_model BOOLEAN, "
+                + "stable_token_multiplier INT, status VARCHAR(16), sort_no INT, deleted TINYINT DEFAULT 0)");
+        jdbc.execute("CREATE TABLE subscription (id BIGINT AUTO_INCREMENT PRIMARY KEY, tenant_id BIGINT, "
+                + "plan_code VARCHAR(32), status VARCHAR(16), start_at TIMESTAMP, end_at TIMESTAMP, "
+                + "auto_renew BOOLEAN, cancel_at_period_end BOOLEAN, canceled_at TIMESTAMP, deleted TINYINT DEFAULT 0)");
+        jdbc.execute("CREATE TABLE tenant (id BIGINT PRIMARY KEY, plan_code VARCHAR(32), model_tier VARCHAR(16))");
+        jdbc.update("INSERT INTO plan (code, name, billing_mode, price_cent, period, included_calls, included_tokens, "
+                + "overage_calls_cent, overage_tokens_cent, max_qps, max_faq, allow_custom_model, trial_days, "
+                + "allow_stable_model, stable_token_multiplier, status, sort_no) "
+                + "VALUES ('FREE','免费版','TIME',0,'MONTH',2,1000,0,0,5,500,TRUE,0,FALSE,100,'ENABLED',1)");
+        jdbc.update("INSERT INTO tenant (id, plan_code, model_tier) VALUES (7,'FREE','BASIC')");
+
+        assertThat(meter.reserve(7L, "trace-before"))
+                .isEqualTo(UsageMeterPort.ReserveOutcome.ALLOWED);
+        meter.record(new UsageMeterPort.UsageEvent(7L, "trace-1", 1, 10, 10, "FAQ"));
+        meter.record(new UsageMeterPort.UsageEvent(7L, "trace-2", 1, 10, 10, "FAQ"));
+
+        assertThat(meter.reserve(7L, "trace-after"))
+                .isEqualTo(UsageMeterPort.ReserveOutcome.QUOTA_EXCEEDED);
+    }
 }
