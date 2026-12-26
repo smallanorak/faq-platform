@@ -1,7 +1,11 @@
 package com.faqplatform.statistic;
 
+import com.faqplatform.core.web.Limits;
+import com.faqplatform.core.web.PageResult;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -49,6 +53,48 @@ public class CallLogQuery {
 
     public Optional<CallLogDetail> findByTraceId(String traceId) {
         return first(jdbcTemplate.query(SQL_ANY_TENANT, CallLogQuery::map, traceId));
+    }
+
+    /**
+     * 租户内按落库时间倒序分页检索。
+     *
+     * @param tenantId 必须由调用方绑定；为 null 时返回空页而不是全量
+     * @param source   来源过滤（FAQ / GENERATED / FALLBACK / REJECTED），空表示不过滤
+     * @param from     起始自然日（含），可空
+     * @param to       结束自然日（含），可空
+     */
+    public PageResult<CallLogDetail> page(
+            Long tenantId, String source, LocalDate from, LocalDate to, int page, int size) {
+        int safePage = Limits.page(page);
+        int safeSize = Limits.size(size);
+        if (tenantId == null) {
+            return PageResult.of(0, safePage, safeSize, List.of());
+        }
+        StringBuilder where = new StringBuilder(" WHERE l.tenant_id = ?");
+        List<Object> params = new ArrayList<>();
+        params.add(tenantId);
+        if (source != null && !source.isBlank()) {
+            where.append(" AND l.source = ?");
+            params.add(source.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+        if (from != null) {
+            where.append(" AND l.created_at >= ?");
+            params.add(Timestamp.valueOf(from.atStartOfDay()));
+        }
+        if (to != null) {
+            where.append(" AND l.created_at < ?");
+            params.add(Timestamp.valueOf(to.plusDays(1).atStartOfDay()));
+        }
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT COUNT(1) FROM qa_call_log l" + where, Long.class, params.toArray());
+        List<Object> pageParams = new ArrayList<>(params);
+        pageParams.add(safeSize);
+        pageParams.add((safePage - 1) * safeSize);
+        List<CallLogDetail> records = jdbcTemplate.query(
+                COLUMNS + where + " ORDER BY l.id DESC LIMIT ? OFFSET ?",
+                CallLogQuery::map,
+                pageParams.toArray());
+        return PageResult.of(total == null ? 0 : total, safePage, safeSize, records);
     }
 
     private static Optional<CallLogDetail> first(List<CallLogDetail> rows) {

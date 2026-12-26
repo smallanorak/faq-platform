@@ -422,6 +422,10 @@ public class PaymentService {
         List<OrderRow> rows =
                 jdbc.query("SELECT * FROM payment_order WHERE out_trade_no = ?", ORDER_MAPPER, outTradeNo);
         OrderRow order = rows.stream().findFirst().orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "订单不存在"));
+        if ("PAID".equals(order.status())) {
+            // 运营手滑重复点核销：已入账不再报错，直接回当前订单，避免把幂等操作变成失败提示
+            return toView(order);
+        }
         if (!"PENDING".equals(order.status()) && !"CLOSED".equals(order.status())) {
             throw new BizException(ErrorCode.PARAM_INVALID, "订单状态为 " + order.status() + "，不能核销");
         }

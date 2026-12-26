@@ -287,8 +287,12 @@ public class UserAccountService {
                 .findFirst()
                 .orElseThrow(() -> new BizException(ErrorCode.USR_LOGIN_REQUIRED));
         Long tenantId = firstTenant(userId);
+        // 先按 owner 找，找不着再按会话里的租户 ID 找：
+        // 演示账套（V44 造的 demo/demo）与平台直接建的租户都没有 owner_user_id，
+        // 只认 owner 会让「登录成功但 /me 报账号未绑定租户」。
         TenantAdminService.SelfServiceTenant tenant = tenantAdminService
                 .findByOwner(userId)
+                .or(() -> tenantAdminService.findSelfService(tenantId))
                 .orElseThrow(() -> new BizException(ErrorCode.TENANT_MISSING, "账号未绑定租户"));
         return new MeResult(
                 userId,

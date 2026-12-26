@@ -192,6 +192,33 @@ public class PlatformBillingController {
         return ApiResponse.ok(billingService.account(tenantId));
     }
 
+    @Operation(
+            summary = "运营直调租户套餐",
+            description = "线下收款、赠送或降档时使用：直接写 subscription 并对齐租户套餐字段；planCode=FREE 表示降档回免费")
+    @PutMapping("/tenants/{tenantId}/plan")
+    public ApiResponse<BillingService.SubscriptionView> assignPlan(
+            @PathVariable long tenantId, @RequestBody AssignPlanRequest request) {
+        if (request.planCode() == null || request.planCode().isBlank()) {
+            throw new BizException(ErrorCode.PARAM_INVALID, "planCode 不能为空");
+        }
+        BillingService.PlanView plan = billingService
+                .plan(request.planCode())
+                .orElseThrow(() -> new BizException(ErrorCode.NOT_FOUND, "套餐不存在：" + request.planCode()));
+        int months = request.months() == null ? 1 : request.months();
+        if ("FREE".equalsIgnoreCase(plan.code())) {
+            billingService.downgradeToFree(tenantId, plan);
+        } else {
+            billingService.activate(tenantId, plan, months);
+        }
+        eventPublisher.publishEvent(new FaqAuditEvent(
+                tenantId,
+                AuditAction.PLATFORM_BILLING_UPDATE.name(),
+                "billing-plan",
+                "planCode=" + plan.code() + ",months=" + months,
+                operator()));
+        return ApiResponse.ok(billingService.subscription(tenantId).orElse(null));
+    }
+
     @Operation(summary = "回填计费计量", description = "按切换日回填旧统计/明细到 billing_meter_daily；dryRun=true 只返回汇总")
     @PostMapping("/meter/rebuild")
     public ApiResponse<BillingMeterBackfillService.BackfillSummary> rebuildMeter(
@@ -233,4 +260,10 @@ public class PlatformBillingController {
     public record ResolveRefundRequest(String note) {}
 
     public record ResolveDiffRequest(String status, String note) {}
+
+    /**
+     * @param planCode 目标套餐编码，FREE 表示降档回免费
+     * @param months   付费套餐生效月数，默认 1
+     */
+    public record AssignPlanRequest(String planCode, Integer months) {}
 }

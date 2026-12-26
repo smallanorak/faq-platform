@@ -3,6 +3,20 @@
 本文件记录所有值得用户注意的变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.6.2] - 2026-12-26
+
+### Fixed
+
+- 根路径跳转不再丢前缀：`/faq/` 的 `Location` 由绝对路径 `/demo.html` 改为相对 `demo.html`，nginx 子路径部署下不再 404。
+- 演示账号 `/me` 恢复可用：`me()` 在按 `tenant.owner_user_id` 查不到时回退到自服务租户；迁移 V47 补齐演示账套的 owner_user_id。
+- FAQ 答案富文本入库前清洗：新增 `HtmlSanitizer`，在 FAQ 创建/更新/导入三条写入路径统一清除 `script/iframe/style` 等标签与内容、`on*` 事件属性、`javascript:`/`data:text/html` 伪协议，堵住存储型 XSS。
+- 订单人工核销改为幂等：运营重复点核销返回已支付订单，不再报「订单状态为 PAID，不能核销」，也不会二次入账。
+
+### Added
+
+- 租户调用日志分页接口 `GET /api/v1/tenant/call-log`（按来源与时间区间过滤），配套 V47 加 `tenant + created_at`、`tenant + source` 两个索引，解决日志只能按 traceId 单查的问题。
+- 平台运营可直调租户套餐 `PUT /api/v1/platform/billing/tenants/{tenantId}/plan`：线下收款、赠送或降档时直接写订阅并对齐租户配额，`planCode=FREE` 即降档回免费，写平台审计。
+
 ## [0.6.1] - 2026-12-25
 
 ### Added

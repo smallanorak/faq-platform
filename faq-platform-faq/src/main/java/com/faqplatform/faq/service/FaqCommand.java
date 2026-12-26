@@ -1,6 +1,7 @@
 package com.faqplatform.faq.service;
 
 import com.faqplatform.core.model.FaqDoc;
+import com.faqplatform.core.text.HtmlSanitizer;
 import java.time.Instant;
 import java.util.List;
 
@@ -32,6 +33,9 @@ public record FaqCommand(
 
     public FaqCommand {
         answerType = answerType == null ? FaqDoc.AnswerType.TEXT : answerType;
+        // 答案会原样回显给调用方与前台页面，入库前先清掉 <script> 之类可执行内容
+        question = HtmlSanitizer.clean(question);
+        answer = HtmlSanitizer.clean(answer);
         tags = tags == null ? List.of() : List.copyOf(tags);
         synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
         weight = weight == null ? 0 : Math.min(100, Math.max(0, weight));

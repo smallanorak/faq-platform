@@ -17,7 +17,8 @@ class RootRedirectControllerTest {
         ResponseEntity<Void> response = new RootRedirectController(true).root();
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FOUND);
-        assertThat(response.getHeaders().getLocation()).hasToString("/demo.html");
+        // 相对地址：挂在 /faq/ 子路径下反代时也不会丢前缀
+        assertThat(response.getHeaders().getLocation()).hasToString("demo.html");
     }
 
     @Test
