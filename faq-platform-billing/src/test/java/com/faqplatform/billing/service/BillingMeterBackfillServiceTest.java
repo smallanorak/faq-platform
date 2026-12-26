@@ -118,4 +118,31 @@ class BillingMeterBackfillServiceTest {
         assertThat(row.meterPromptTokens()).isEqualTo(row.expectedPromptTokens());
         assertThat(row.meterCompletionTokens()).isEqualTo(row.expectedCompletionTokens());
     }
+
+    @Test
+    void skipsDaysThatAlreadyHaveRuntimeMeterEvents() {
+        // 运行期已经为 11-14 写过真实计量事件，回填再插一次就会把用量算两遍
+        jdbc.update(
+                "INSERT INTO billing_meter_event (tenant_id, trace_id, calls, prompt_tokens, completion_tokens, "
+                        + "source, stat_date) VALUES (1, 'rt-1', 10, 100, 50, 'UNKNOWN', ?)",
+                Date.valueOf("2026-11-14"));
+        jdbc.update(
+                "INSERT INTO billing_meter_daily (tenant_id, stat_date, calls, prompt_tokens, completion_tokens) "
+                        + "VALUES (1, ?, 10, 100, 50)",
+                Date.valueOf("2026-11-14"));
+
+        BillingMeterBackfillService.BackfillSummary summary =
+                service.rebuild(LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 14), false);
+
+        assertThat(summary.tenantDays()).isZero();
+        assertThat(jdbc.queryForObject(
+                        "SELECT calls FROM billing_meter_daily WHERE stat_date = ?", Long.class,
+                        Date.valueOf("2026-11-14")))
+                .isEqualTo(10L);
+        BillingMeterBackfillService.CoverageRow row = service
+                .coverage(LocalDate.of(2026, 11, 14), LocalDate.of(2026, 11, 14))
+                .rows()
+                .get(0);
+        assertThat(row.meterCalls()).isEqualTo(row.expectedCalls());
+    }
 }

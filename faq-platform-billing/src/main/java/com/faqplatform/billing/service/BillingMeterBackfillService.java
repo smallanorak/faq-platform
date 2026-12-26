@@ -49,6 +49,10 @@ public class BillingMeterBackfillService {
                     if (alreadyApplied(tenantId, date, source)) {
                         continue;
                     }
+                    // 该租户当天已经有真实计量事件：再回填会把同一批用量算两遍，直接跳过
+                    if (meterHasEvents(tenantId, date)) {
+                        continue;
+                    }
                     Usage usage = date.isBefore(cutoverDate) ? statUsage(tenantId, date) : detailUsage(tenantId, date);
                     tenantDays++;
                     calls += usage.calls();
@@ -126,6 +130,20 @@ public class BillingMeterBackfillService {
                 Date.valueOf(date),
                 source);
         return count != null && count > 0;
+    }
+
+    /** 该租户当天是否已有真实计量事件（运行期写入或此前回填）；有就说明计量不缺，回填只会重复。 */
+    private boolean meterHasEvents(long tenantId, LocalDate date) {
+        try {
+            Integer count = jdbc.queryForObject(
+                    "SELECT COUNT(1) FROM billing_meter_event WHERE tenant_id = ? AND stat_date = ?",
+                    Integer.class,
+                    tenantId,
+                    Date.valueOf(date));
+            return count != null && count > 0;
+        } catch (DataAccessException missingTable) {
+            return false;
+        }
     }
 
     private Usage statUsage(long tenantId, LocalDate date) {
