@@ -29,7 +29,7 @@
 | `FAQ_ADMIN_TOKEN` | `local-admin-token` | 可读写任意租户 FAQ |
 | `FAQ_PLATFORM_TOKEN` | `local-platform-token` | 可签发接入凭据、跨租户检索审计 |
 | `FAQ_APP_SECRET_KEY` | 空 | 未配置时平台端无法加密存储凭据，只能依赖配置文件明文凭据 |
-| `docker-compose-lite.yml` 里的 MySQL 密码 | `root123456` / `faq123456` | 仅限本机开发 |
+| 各 `docker-compose-*.yml` 里的 MySQL 口令 | 示例占位 `example-root-pwd` / `example-app-pwd`，可由 `MYSQL_ROOT_PASSWORD` / `MYSQL_PASSWORD` 环境变量覆盖 | 仅限本机开发，生产必须在 `.env` 中改成强口令 |
 
 上线检查清单：
 

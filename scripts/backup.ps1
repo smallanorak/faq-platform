@@ -32,7 +32,7 @@ param(
     [int]$DbPort = 3306,
     [string]$Database = "faq_platform",
     [string]$User = $(if ($env:FAQ_DB_USER) { $env:FAQ_DB_USER } else { "faq" }),
-    [string]$Password = $(if ($env:FAQ_DB_PASSWORD) { $env:FAQ_DB_PASSWORD } else { "faq123456" }),
+    [string]$Password = $(if ($env:FAQ_DB_PASSWORD) { $env:FAQ_DB_PASSWORD } else { "example-app-pwd" }),
     [string]$MysqlBin = "",
     [bool]$NoTablespaces = $true
 )
