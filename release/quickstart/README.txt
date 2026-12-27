@@ -15,9 +15,11 @@
 
 ```sql
 CREATE DATABASE faq_platform DEFAULT CHARACTER SET utf8mb4;
-CREATE USER 'faq'@'%' IDENTIFIED BY 'faq123456';
+CREATE USER 'faq'@'%' IDENTIFIED BY 'example-app-pwd';
 GRANT ALL PRIVILEGES ON faq_platform.* TO 'faq'@'%';
 ```
+
+> 上面的口令为示例占位，实际请与 `FAQ_DB_PASSWORD` 环境变量保持一致；公网部署务必改成强口令。
 
 启动时 Flyway 会自动建表。
 
