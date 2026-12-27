@@ -46,7 +46,7 @@ function Resolve-MysqlTool([string]$name) {
     }
     $cmd = Get-Command "$name.exe" -ErrorAction SilentlyContinue
     if ($cmd) { return $cmd.Source }
-    foreach ($guess in @("D:\MySQL\MySQL Server 26.10\bin", "C:\Program Files\MySQL\MySQL Server 8.0\bin", "C:\Program Files\MySQL\MySQL Server 5.7\bin")) {
+    foreach ($guess in @("C:\Program Files\MySQL\MySQL Server 8.0\bin", "C:\Program Files\MySQL\MySQL Server 5.7\bin")) {
         $candidate = Join-Path $guess "$name.exe"
         if (Test-Path $candidate) { return $candidate }
     }

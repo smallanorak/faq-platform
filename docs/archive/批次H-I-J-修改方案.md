@@ -52,7 +52,7 @@
 - `.editorconfig`：UTF-8、LF、4 空格、Java 缩进、末尾换行、去尾空格。
 - `.gitattributes`：`* text=auto`、`*.java eol=lf`、`*.sh eol=lf`、`*.ps1 eol=crlf`、`*.jar binary`。解决 git 反复 `LF will be replaced by CRLF` 警告。
 - `pom.xml` 增加 `qa` profile，内含 `spotless-maven-plugin`（`palantir-java-format`）。
-  **离线仓库无 spotless / palantir**（`D:\maven-repository\com\diffplug` 不存在），故不绑定默认生命周期，`mvn -o verify` 不受影响；联网首次执行 `mvn -Pqa spotless:check` 才会解析插件。这是有意取舍，文档登记。
+  **离线仓库无 spotless / palantir**（本地 Maven 仓库中不存在该插件），故不绑定默认生命周期，`mvn -o verify` 不受影响；联网首次执行 `mvn -Pqa spotless:check` 才会解析插件。这是有意取舍，文档登记。
 
 ### H-3 / B-3：非法枚举参数返回 400
 
