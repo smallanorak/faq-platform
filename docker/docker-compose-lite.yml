@@ -5,10 +5,11 @@ services:
     image: mysql:8.0
     container_name: faq-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: root123456
+      # 以下为本地试用示例占位口令，生产部署必须在 .env 中改成强口令
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-example-root-pwd}
       MYSQL_DATABASE: faq_platform
       MYSQL_USER: faq
-      MYSQL_PASSWORD: faq123456
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-example-app-pwd}
       TZ: Asia/Shanghai
     command:
       - --character-set-server=utf8mb4
@@ -18,7 +19,7 @@ services:
     volumes:
       - faq-mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-pfaq123456"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-p${MYSQL_PASSWORD:-example-app-pwd}"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -36,7 +37,7 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       FAQ_DB_USER: faq
-      FAQ_DB_PASSWORD: faq123456
+      FAQ_DB_PASSWORD: ${MYSQL_PASSWORD:-example-app-pwd}
       # 凭据加密主密钥（64 位 hex）：配置后平台端才能签发/轮换接入凭据；留空则只能用配置文件凭据
       FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
       # 管理台页面开关：false 时 /admin/* 与 /admin.html 返回 404

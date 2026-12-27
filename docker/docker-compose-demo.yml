@@ -18,10 +18,11 @@ services:
     image: mysql:8.0
     container_name: faq-demo-mysql
     environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-root123456}
+      # 以下为本地试用示例占位口令，生产部署必须在 .env 中改成强口令
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-example-root-pwd}
       MYSQL_DATABASE: faq_platform
       MYSQL_USER: faq
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-faq123456}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-example-app-pwd}
       TZ: Asia/Shanghai
     command:
       - --character-set-server=utf8mb4
@@ -29,7 +30,7 @@ services:
     volumes:
       - faq-demo-mysql:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-p${MYSQL_PASSWORD:-faq123456}"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-ufaq", "-p${MYSQL_PASSWORD:-example-app-pwd}"]
       interval: 5s
       timeout: 3s
       retries: 40
@@ -43,7 +44,7 @@ services:
     environment:
       FAQ_DB_URL: jdbc:mysql://mysql:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false
       FAQ_DB_USER: faq
-      FAQ_DB_PASSWORD: ${MYSQL_PASSWORD:-faq123456}
+      FAQ_DB_PASSWORD: ${MYSQL_PASSWORD:-example-app-pwd}
       FAQ_APP_SECRET_KEY: ${FAQ_APP_SECRET_KEY:-}
       FAQ_ADMIN_UI_ENABLED: ${FAQ_ADMIN_UI_ENABLED:-true}
       FAQ_ADMIN_TOKEN: ${FAQ_ADMIN_TOKEN:-local-admin-token}
