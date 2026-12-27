@@ -59,3 +59,7 @@ web/admin/coverage/
 
 # 推广运营台账：只存本地私有目录，不入库
 docs/promo/
+
+# 含真实接入凭据/明文密钥的截图原图（私有，不入库）
+docs/assets/console-access-secret.png
+docs/assets/console-access.png

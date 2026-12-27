@@ -27,7 +27,7 @@
 
 | 开通引导 | 接入凭据 | 用量与账单 |
 | --- | --- | --- |
-| ![开通引导](docs/assets/console-onboarding.png) | ![接入凭据](docs/assets/console-access.png) | ![费用管理](docs/assets/console-billing.png) |
+| ![开通引导](docs/assets/console-onboarding.png) | ![申请接入凭据](docs/assets/console-access-create.png) | ![费用管理](docs/assets/console-billing.png) |
 
 | FAQ 治理 | 未命中待办 | 模型设置 |
 | --- | --- | --- |
