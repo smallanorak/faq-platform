@@ -13,8 +13,8 @@ spring:
     name: faq-platform
   datasource:
     url: ${FAQ_DB_URL:jdbc:mysql://localhost:3306/faq_platform?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&useSSL=false}
-    username: ${FAQ_DB_USER:faq}
-    password: ${FAQ_DB_PASSWORD:faq123456}
+    username: ${FAQ_DB_USER:}
+    password: ${FAQ_DB_PASSWORD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       # 连接池参数全部可环境化：容器内存/并发差异大，硬编码 10 会让小规格实例 OOM、大规格实例闲等

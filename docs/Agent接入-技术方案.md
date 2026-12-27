@@ -373,13 +373,13 @@ INFO  [plugin=llm-openai][tenant=1] 主用网关不可用，已切到 fallback#1
 | 配置 | 魔戒订阅写入 `/etc/mihomo/config.yaml`（600），`bind-address` 改成 `127.0.0.1`，`mixed-port 7890`，`external-controller 127.0.0.1:9090` |
 | Geo 数据 | `Country.mmdb`、`geosite.dat` 预置；GitHub 直连拿不到，不预置会卡在 `Can't find MMDB, start download` 永远起不来 |
 | 订阅刷新 | `mihomo-sub-update.timer` 每天 04:20（±5min），拉取失败保留旧配置，不把代理搞挂 |
-| 应用接入 | faq-platform 的 systemd drop-in 加 `JAVA_TOOL_OPTIONS`：`http(s).proxyHost=127.0.0.1`、`proxyPort=7890`、`nonProxyHosts=localhost|127.0.0.1|10.0.0.4|*.nohub.site` |
+| 应用接入 | faq-platform 的 systemd drop-in 加 `JAVA_TOOL_OPTIONS`：`http(s).proxyHost=127.0.0.1`、`proxyPort=7890`、`nonProxyHosts=localhost\|127.0.0.1\|*.nohub.site` |
 
 设计取舍：
 
 - **只给 faq-platform 加，不做全局代理**。其他服务（nginx、deploy-hub、LiteERP、TCM、修身记）继续直连；代理抖动只影响模型生成，不会放大成全站故障。
 - **不动 `/etc/hosts`**。代理用 `CONNECT apihub.agnes-ai.com:443` 把域名交给代理端解析，DNS 投毒与 SNI 阻断同时失效。
-- **JDBC 不受影响**。`java.net` 的 HTTP 代理只作用于 `HttpURLConnection`/`HttpClient`，MySQL 走 socket 直连 `10.0.0.4:3306`。
+- **JDBC 不受影响**。`java.net` 的 HTTP 代理只作用于 `HttpURLConnection`/`HttpClient`，MySQL 走 socket 直连本机 `127.0.0.1:3306`。
 - **订阅放 systemd timer 而不是一次写死**。机场节点会变，节点失效时代理会悄悄不可用；每天刷新一次，失败保留旧文件，比人工发现早。
 
 ### 12.3 实测
