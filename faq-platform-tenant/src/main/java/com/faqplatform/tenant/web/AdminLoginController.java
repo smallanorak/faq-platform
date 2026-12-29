@@ -3,13 +3,18 @@ package com.faqplatform.tenant.web;
 import com.faqplatform.core.exception.BizException;
 import com.faqplatform.core.exception.ErrorCode;
 import com.faqplatform.core.web.ApiResponse;
+import com.faqplatform.core.web.ClientIpResolver;
+import com.faqplatform.core.web.LoginAttemptLimiter;
 import com.faqplatform.tenant.service.AdminTokenService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -45,27 +50,42 @@ public class AdminLoginController {
     private static final String SQL_DROP_BY_HASH =
             "UPDATE admin_token SET deleted = 1, enabled = 0 WHERE token_hash = ? AND deleted = 0";
 
+    private static final String RATE_LIMIT_KEY_PREFIX = "admin-login:";
+
     private final AdminLoginProperties properties;
     private final AdminTokenService tokenService;
     private final AdminTokenStore store;
     private final JdbcTemplate jdbcTemplate;
+    private final LoginAttemptLimiter loginAttemptLimiter;
+    private final ClientIpResolver clientIpResolver;
 
     public AdminLoginController(
             AdminLoginProperties properties,
             AdminTokenService tokenService,
             AdminTokenStore store,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate,
+            LoginAttemptLimiter loginAttemptLimiter,
+            ClientIpResolver clientIpResolver) {
         this.properties = properties;
         this.tokenService = tokenService;
         this.store = store;
         this.jdbcTemplate = jdbcTemplate;
+        this.loginAttemptLimiter = loginAttemptLimiter;
+        this.clientIpResolver = clientIpResolver;
     }
 
     @Operation(summary = "账号密码登录", description = "成功后返回管理端令牌；配置了平台令牌时一并下发")
     @PostMapping("/login")
-    public ApiResponse<LoginResult> login(@Valid @RequestBody LoginCommand command) {
+    public ApiResponse<LoginResult> login(
+            @Valid @RequestBody LoginCommand command, HttpServletRequest http) {
         if (!properties.usable()) {
             throw new BizException(ErrorCode.NOT_FOUND, "账号密码登录未开放，请使用管理端令牌");
+        }
+        // 复用门户登录同一套限流（单实例内存 / 多实例 Redis）：按来源 IP + 用户名计数，防无限爆破
+        String ip = clientIpResolver.resolve(http);
+        if (!loginAttemptLimiter.tryAcquire(RATE_LIMIT_KEY_PREFIX + ip + ":" + digest(command.username()))) {
+            log.warn("管理台登录过于频繁，已限流：ip={}", ip);
+            throw new BizException(ErrorCode.RATE_LIMITED, "登录尝试过于频繁，请稍后再试");
         }
         boolean userOk = constantEquals(properties.username(), command.username());
         boolean passOk = constantEquals(properties.password(), command.password());
@@ -124,6 +144,17 @@ public class AdminLoginController {
 
     private static String blankToNull(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    /** 用户名摘要（12 位十六进制），限流键不落明文用户名，避免超长或特殊字符污染计数键。 */
+    private static String digest(String username) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                    .digest((username == null ? "" : username).getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hash, 0, 6);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
     }
 
     /** 登录入参。 */
