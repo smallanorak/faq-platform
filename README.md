@@ -167,6 +167,13 @@ java -jar faq-platform-server/target/faq-platform-server.jar   # 健康检查 12
 
 </div>
 
+## 联系与咨询
+
+- 联系邮箱：[cxb_work@aliyun.com](mailto:cxb_work@aliyun.com)
+- 可承接：软件定制、运维托管、生产问题排查
+- 了解更多：[smallanorak.github.io](https://smallanorak.github.io/)
+
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。变更记录见 [CHANGELOG.md](CHANGELOG.md)，安全策略见 [SECURITY.md](SECURITY.md)，问题与需求走 [Issues](https://github.com/smallanorak/faq-platform/issues)。
+
